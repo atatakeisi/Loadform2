@@ -900,3 +900,41 @@ dialog > .tools:last-child:not(:empty) {
 @media (any-pointer:coarse){#tags{top:64px}}
 @media (max-width:690px) and (pointer:fine){#tags{top:42px}}
 #scene canvas {width:100%;height:100%;display:block}
+.storage-lead { margin-top: 8px; color: #3d4f6b; }
+.storage-diagram {
+  margin: 14px 0 16px;
+  padding: 10px;
+  background: #f9fbfe;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.storage-diagram svg {
+  display: block;
+  width: 100%;
+  max-width: 680px;
+  height: auto;
+  margin: 0 auto;
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
+}
+.storage-cases {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 12px;
+}
+.storage-cases > div {
+  border-top: 4px solid var(--tone);
+  background: var(--wash);
+  padding: 13px 14px;
+  border-radius: 10px;
+}
+.case-local { --tone: #2259a1; --wash: #eef5ff; }
+.case-move { --tone: #087569; --wash: #ebf8f4; }
+.case-shared { --tone: #bc6800; --wash: #fff6e6; }
+.case-caution { --tone: #7043b1; --wash: #f6f2ff; }
+.storage-cases h3 { color: var(--tone); margin-bottom: 6px; }
+.storage-cases p { font-size: 13px; line-height: 1.65; }
+.storage-cases small { margin-top: 6px; line-height: 1.5; color: #4a5b74; }
+@media print {
+  .storage-guide { break-inside: avoid; }
+  .storage-cases { grid-template-columns: 1fr 1fr; }
+}
