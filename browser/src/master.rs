@@ -1,0 +1,507 @@
+use super::*;
+const COMMON: [(&str, &str); 9] = [
+    ("id", "ID"),
+    ("type", "型 ID"),
+    ("name", "名称"),
+    ("w", "幅 mm"),
+    ("d", "奥行 mm"),
+    ("h", "高さ mm"),
+    ("notes", "注意事項"),
+    ("evidence", "根拠"),
+    ("verified", "確認日"),
+];
+const UNIT: [(&str, &str); 8] = [
+    ("variant", "運搬仕様"),
+    ("category", "分類"),
+    ("maker", "メーカー"),
+    ("model", "型番"),
+    ("method", "取扱方法"),
+    ("g", "総重量 kg"),
+    ("stock", "在庫"),
+    ("group", "標準荷降組"),
+];
+const VEHICLE: [(&str, &str); 5] = [
+    ("plate", "車番"),
+    ("max", "最大積載量 kg"),
+    ("left", "開口左端 mm"),
+    ("door", "後部開口幅 mm"),
+    ("high", "後部開口高 mm"),
+];
+const DETAILS: [(&str, &str); 4] = [
+    ("rot", "許可回転 [0,1,2,3] × 90°"),
+    ("com", "重心 [x,y,z] または null"),
+    ("ties", "固定点 [[x,y,z]]"),
+    ("fragile", "注意面"),
+];
+const FACES: [&str; 6] = ["L", "R", "F", "B", "U", "T"];
+fn number(k: &str) -> bool {
+    matches!(
+        k,
+        "w" | "d" | "h" | "g" | "max" | "stock" | "left" | "door" | "high" | "group"
+    )
+}
+pub fn fields(tr: bool) -> Vec<(&'static str, &'static str)> {
+    let mut list = COMMON.to_vec();
+    list.extend_from_slice(if tr { &VEHICLE } else { &UNIT });
+    list
+}
+pub fn blank(tr: bool) -> V {
+    let mut v = if tr {
+        json!({"blocks":[],"side":[]})
+    } else {
+        json!({"rot":[0],"mode":["自由","自由"],"rank":[1,1],"q":0,"com":null,"ties":[],"fragile":[],"casters":[],"handles":[]})
+    };
+    for (k, _) in fields(tr) {
+        v[k] = if number(k) { json!(0) } else { json!("") }
+    }
+    v["revision"] = json!(1);
+    v["type"] = json!("CSV");
+    if !tr {
+        v["category"] = json!("未分類");
+        v["variant"] = json!("未確認");
+        v["method"] = json!("未確認");
+        v["group"] = json!(1)
+    }
+    v
+}
+pub fn block(a: &V) -> String {
+    let mut s = "<div class='form block-row'>".to_owned();
+    for (i, title) in ["左から X", "前から Y", "幅", "奥行"]
+        .into_iter()
+        .enumerate()
+    {
+        s += &label(title, field(&format!("block{i}"), txt(&a[i]), "number"))
+    }
+    s + &b("removeBlock", "この障害物を外す") + "</div>"
+}
+impl App {
+    pub fn list_key(&self) -> &'static str {
+        if self.page == 3 {
+            "trucks"
+        } else {
+            "units"
+        }
+    }
+    pub fn master(&self) -> String {
+        let mut s = format!(
+            "<section><div class='head bar'><h2>{}</h2><div class='tools'>",
+            TABS[self.page]
+        );
+        for (k, title) in [
+            ("add", "新規登録"),
+            ("csv", "CSV 出力"),
+            ("importcsv", "CSV 取込"),
+            ("template", "ひな形"),
+        ] {
+            s += &b(k, title)
+        }
+        s+="</div></div><div class='tools pad'><input id='filter' placeholder='ID・名称・メーカー検索'>";
+        s += &label(
+            "並び順",
+            options(
+                "sort",
+                &self.sort,
+                fields(self.page == 3)
+                    .into_iter()
+                    .map(|(k, title)| (k.into(), title.into())),
+            ),
+        );
+        s += "</div><div id='sheet'>";
+        s += &self.sheet("");
+        s + "</div></section>"
+    }
+    pub fn sheet(&self, search: &str) -> String {
+        let tr = self.page == 3;
+        let mut list = arr(&self.s[self.list_key()])
+            .iter()
+            .enumerate()
+            .collect::<Vec<_>>();
+        let key = self.sort.as_str();
+        list.sort_by(|(_, u), (_, v)| {
+            if number(key) {
+                n(&u[key]).cmp(&n(&v[key]))
+            } else {
+                t(&u[key]).cmp(t(&v[key]))
+            }
+        });
+        let mut rows = String::new();
+        for (i, u) in list {
+            if !fields(tr)
+                .into_iter()
+                .any(|(k, _)| txt(&u[k]).to_lowercase().contains(&search.to_lowercase()))
+            {
+                continue;
+            }
+            let summary = if tr {
+                format!("{} × {} mm　{}", u["door"], u["high"], e(&u["side"]))
+            } else {
+                format!(
+                    "在庫 {}　取っ手 {} / 車輪 {}",
+                    u["stock"],
+                    arr(&u["handles"]).len(),
+                    arr(&u["casters"]).len()
+                )
+            };
+            rows+=&format!("<tr><td>{}</td><td>{}<small>{} {}</small></td><td>{} × {} × {}</td><td>{}</td><td>{summary}</td><td>{}{}</td></tr>",e(&u["id"]),e(&u["name"]),e(&u["type"]),e(&u[if tr{"plate"}else{"variant"}]),u["w"],u["d"],u["h"],kg(n(&u[if tr{"max"}else{"g"}])),b(&format!("edit:{i}"),"詳細"),b(&format!("copy:{i}"),"複製"));
+        }
+        table("ID|名称・型|幅 × 奥行 × 高さ mm|重量 kg|仕様|操作", rows)
+    }
+    pub fn edit(&mut self, mode: &str, i: usize) -> R {
+        let tr = self.page == 3;
+        self.original = (mode == "edit").then_some(i);
+        let mut u = if mode == "add" {
+            blank(tr)
+        } else {
+            self.s[self.list_key()][i].clone()
+        };
+        if mode != "edit" {
+            for k in ["id", "name", "evidence", "verified"] {
+                u[k] = json!("")
+            }
+            u["revision"] = json!(0);
+            if tr {
+                u["plate"] = json!("")
+            } else {
+                u["q"] = json!(0)
+            }
+        }
+        let mut s = "<div class='form'>".to_owned();
+        for (k, title) in fields(tr) {
+            let val = if matches!(k, "g" | "max") {
+                kg(n(&u[k])).replace(',', "")
+            } else {
+                txt(&u[k])
+            };
+            let content = if k == "id" && mode == "edit" {
+                format!("<input name='id' readonly value='{}'>", esc(&val))
+            } else {
+                field(k, val, if number(k) { "number" } else { "text" })
+            };
+            s += &label(title, content)
+        }
+        s += "</div><div id='diagram'></div>";
+        if tr {
+            s += "<h3>ウイング開口</h3>";
+            for (key, name) in [("L", "左側"), ("R", "右側")] {
+                let rows = arr(&u["side"])
+                    .iter()
+                    .filter(|x| x[0] == key)
+                    .collect::<Vec<_>>();
+                need(rows.len() <= 1, "同じ側に複数の開口があり編集できません")?;
+                let a = rows.first().copied().unwrap_or(&V::Null);
+                s += "<div class='wing-row form'>";
+                s += &label(
+                    name,
+                    select(
+                        &format!("use{key}"),
+                        if a.is_null() { "無" } else { "有" },
+                        &["無", "有"],
+                    ),
+                );
+                for (j, title) in ["前端から mm", "開口長 mm", "高さ mm"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    s += &label(title, field(&format!("{key}{j}"), n(&a[j + 1]), "number"))
+                }
+                s += "</div>"
+            }
+            s += "<h3>障害物</h3><div id='blocks'>";
+            for a in arr(&u["blocks"]) {
+                s += &block(a)
+            }
+            s += "</div>";
+            s += &b("addBlock", "障害物を追加")
+        } else {
+            s += "<div class='tools'>";
+            s += &b("grip", "取っ手追加");
+            s += &b("wheel", "車輪追加");
+            s += &b("mirror", "左右反転コピー");
+            s += &select("pointKind", "取っ手", &["取っ手", "車輪"]);
+            s += "</div><div id='parts'></div><div class='form'>";
+            for (k, title) in DETAILS {
+                s += &format!(
+                    "<label>{title}<textarea name='{k}'>{}</textarea></label>",
+                    esc(&u[k].to_string())
+                )
+            }
+            s += "</div>"
+        }
+        self.draft = u;
+        modal(
+            if tr {
+                "車両詳細"
+            } else {
+                "運搬単位詳細"
+            },
+            s,
+            btn("commit", "登録して反映", "primary"),
+        );
+        self.parts();
+        self.diagram();
+        Ok(())
+    }
+    fn parts(&self) {
+        let mut s = String::new();
+        for (k, prefix, title) in [("handles", "h", "取っ手"), ("casters", "c", "車輪")] {
+            for (i, g) in arr(&self.draft[k]).iter().enumerate() {
+                let base = format!("{prefix}{i}");
+                s += &format!("<h3>{title} {}</h3><div class='form'>", i + 1);
+                for (j, x) in ["x", "y", "z"].iter().enumerate() {
+                    s += &label(x, field(&format!("{base}{x}"), &g["p"][j], "number"))
+                }
+                if k == "handles" {
+                    s += &label("面", select(&format!("{base}face"), t(&g["face"]), &FACES));
+                    s += &label(
+                        "工程",
+                        select(
+                            &format!("{base}phase"),
+                            t(&g["phase"]),
+                            &["積込", "荷降", "両方"],
+                        ),
+                    );
+                    for (a, l) in [("radius", "半径"), ("reach", "奥行")] {
+                        s += &label(l, field(&format!("{base}{a}"), &g[a], "number"))
+                    }
+                } else {
+                    s += &label(
+                        "旋回",
+                        field(&format!("{base}swivel"), &g["swivel"], "number"),
+                    );
+                    s += &label(
+                        "ロック",
+                        select(
+                            &format!("{base}lock"),
+                            if g["lock"] == true { "有" } else { "無" },
+                            &["無", "有"],
+                        ),
+                    )
+                }
+                s += &b(
+                    &format!("{}:{i}", if prefix == "h" { "dropH" } else { "dropC" }),
+                    "外す",
+                );
+                s += "</div>"
+            }
+        }
+        html("#parts", &s)
+    }
+    pub fn diagram(&self) {
+        let dim = |k: &str| int(k).unwrap_or(0).clamp(1, 100000) as f64;
+        let (w, d, h) = (dim("w"), dim("d"), dim("h"));
+        if self.page == 3 {
+            let mut s=format!("<div class='truck-plan'><svg class='diagram' viewBox='0 0 {w} {d}'><rect width='{w}' height='{d}' fill='#e3edfa'/>");
+            for key in ["L", "R"] {
+                if input(&format!("use{key}")) == "有" {
+                    s += &format!(
+                        "<path d='M{} {}v{}' stroke='#00866a' stroke-width='70'/>",
+                        if key == "L" { 0. } else { w },
+                        dim(&format!("{key}0")),
+                        dim(&format!("{key}1"))
+                    )
+                }
+            }
+            for a in read_blocks().unwrap_or_default() {
+                s += &format!(
+                    "<rect x='{}' y='{}' width='{}' height='{}' fill='#555'/>",
+                    a[0], a[1], a[2], a[3]
+                )
+            }
+            let high = dim("high");
+            s+=&format!("</svg><svg class='diagram' viewBox='0 0 {w} {h}'><rect width='{w}' height='{h}' fill='#dde6f0'/><rect x='{}' y='{}' width='{}' height='{high}' fill='#2f66cb'/></svg></div>",dim("left"),h-high,dim("door"));
+            html("#diagram", &s);
+            return;
+        }
+        let mut s="<small>面をクリックして取っ手・車輪を追加</small><svg class='diagram' viewBox='0 0 720 156'>".to_owned();
+        for (i, name) in ["左", "右", "前", "後", "底", "上"].iter().enumerate() {
+            let width = if i < 2 { d } else { w };
+            let height = if i < 4 { h } else { d };
+            let scale = 108. / width.max(height);
+            let x = (i * 120 + 4) as f64;
+            s+=&format!("<text x='{x}' y='18'>{name}</text><rect data-face='{i}' x='{x}' y='30' width='{}' height='{}' fill='#a8c2e8' stroke='#315685'/>",width*scale,height*scale);
+            for g in arr(&self.draft["handles"])
+                .iter()
+                .filter(|g| g["face"] == FACES[i])
+                .chain(arr(&self.draft["casters"]).iter().filter(|_| i == 4))
+            {
+                let p = &g["p"];
+                let px = x + n(&p[usize::from(i < 2)]) as f64 * scale;
+                let py = 30.
+                    + if i < 4 {
+                        h - n(&p[2]) as f64
+                    } else {
+                        n(&p[1]) as f64
+                    } * scale;
+                s+=&format!("<circle pointer-events='none' cx='{px}' cy='{py}' r='4' fill='{}' stroke='#223'/>",if g["face"].is_null(){"#223"}else{"white"})
+            }
+        }
+        html("#diagram", &(s + "</svg>"))
+    }
+    fn sync(&mut self) -> R {
+        let tr = self.page == 3;
+        let u = &mut self.draft;
+        for (k, _) in fields(tr) {
+            u[k] = if matches!(k, "g" | "max") {
+                json!(grams(&input(k))?)
+            } else if number(k) {
+                json!(int(k)?)
+            } else {
+                json!(input(k))
+            }
+        }
+        if tr {
+            let mut sides = arr(&u["side"])
+                .iter()
+                .filter(|v| !matches!(t(&v[0]), "L" | "R"))
+                .cloned()
+                .collect::<Vec<_>>();
+            for (key, name) in [("L", "左側"), ("R", "右側")] {
+                if input(&format!("use{key}")) == "有" {
+                    sides.push(json!([
+                        key,
+                        int(&format!("{key}0"))?,
+                        int(&format!("{key}1"))?,
+                        int(&format!("{key}2"))?
+                    ]));
+                    let mut test = u.clone();
+                    test["side"] = json!(sides);
+                    need(side(&test, name).is_some(), "開口寸法を確認してください")?
+                }
+            }
+            u["side"] = json!(sides);
+            u["blocks"] = json!(read_blocks()?);
+            return Ok(());
+        }
+        for (key, prefix) in [("handles", "h"), ("casters", "c")] {
+            for (i, g) in u[key].as_array_mut().unwrap().iter_mut().enumerate() {
+                let name = |k: &str| format!("{prefix}{i}{k}");
+                for (j, ax) in ["x", "y", "z"].iter().enumerate() {
+                    g["p"][j] = json!(int(&name(ax))?)
+                }
+                if key == "handles" {
+                    for k in ["phase", "face"] {
+                        g[k] = json!(input(&name(k)))
+                    }
+                    for k in ["radius", "reach"] {
+                        g[k] = json!(int(&name(k))?)
+                    }
+                } else {
+                    g["lock"] = json!(input(&name("lock")) == "有");
+                    g["swivel"] = json!(int(&name("swivel"))?)
+                }
+            }
+        }
+        Ok(())
+    }
+    pub fn point(&mut self, action: &str, i: usize, x: f64, y: f64) -> R {
+        self.sync()?;
+        let u = &mut self.draft;
+        let [w, d, h] = size(u, 0).map(|x| x as f64);
+        need(
+            w.min(d).min(h) > 0. && w.max(d).max(h) <= 100000.,
+            "寸法を先に入力してください",
+        )?;
+        match action {
+            "dropH" | "dropC" => {
+                u[if action == "dropH" {
+                    "handles"
+                } else {
+                    "casters"
+                }]
+                .as_array_mut()
+                .unwrap()
+                .remove(i);
+            }
+            "mirror" => {
+                for key in ["handles", "casters"] {
+                    let list = u[key].as_array_mut().unwrap();
+                    for mut g in list.clone() {
+                        g["p"][0] = json!((w as i64).saturating_sub(n(&g["p"][0])));
+                        if matches!(t(&g["face"]), "L" | "R") {
+                            g["face"] = json!(if g["face"] == "L" { "R" } else { "L" })
+                        }
+                        if !list.iter().any(|v| v["p"] == g["p"]) {
+                            list.push(g)
+                        }
+                    }
+                }
+            }
+            _ => {
+                let wheel = action == "wheel" || action == "face" && input("pointKind") == "車輪";
+                let f = match action {
+                    "grip" => 3,
+                    "wheel" => 4,
+                    _ => i,
+                };
+                need(!wheel || f == 4, "車輪は底面を選択してください")?;
+                let p = [
+                    if f < 2 { f as f64 * w } else { x * w },
+                    if f < 2 {
+                        x * d
+                    } else if f < 4 {
+                        (f - 2) as f64 * d
+                    } else {
+                        y * d
+                    },
+                    if f < 4 {
+                        h * (1. - y)
+                    } else {
+                        (f - 4) as f64 * h
+                    },
+                ]
+                .map(|a| a.round() as i64);
+                let list = u[if wheel { "casters" } else { "handles" }]
+                    .as_array_mut()
+                    .unwrap();
+                need(list.len() < 16, "16件までです")?;
+                list.push(if wheel {
+                    json!({"p":p,"swivel":60,"lock":false})
+                } else {
+                    json!({"p":p,"face":FACES[f],"radius":75,"reach":110,"phase":"両方"})
+                })
+            }
+        }
+        self.parts();
+        self.diagram();
+        Ok(())
+    }
+    pub fn commit(&mut self) -> R {
+        self.sync()?;
+        let mut v = self.draft.clone();
+        if self.page == 2 {
+            for (k, _) in DETAILS {
+                v[k] = parse(&input(k))?
+            }
+        }
+        v["revision"] = json!(n(&v["revision"]) + 1);
+        let mut s = self.s.clone();
+        let list = s[self.list_key()].as_array_mut().unwrap();
+        if let Some(i) = self.original {
+            list[i] = v
+        } else {
+            list.push(v)
+        }
+        self.changed(s)
+    }
+}
+fn read_blocks() -> R<Vec<V>> {
+    let nodes = el("#blocks").query_selector_all(".block-row").unwrap();
+    let mut rows = vec![];
+    for i in 0..nodes.length() {
+        let row: Element = nodes.get(i).unwrap().unchecked_into();
+        let mut vals = vec![];
+        for j in 0..4 {
+            let x = row
+                .query_selector(&format!("[name=block{j}]"))
+                .unwrap()
+                .unwrap();
+            vals.push(
+                prop(&x, "value")
+                    .parse::<i64>()
+                    .map_err(|_| "障害物の値を入力してください")?,
+            )
+        }
+        rows.push(json!(vals))
+    }
+    Ok(rows)
+}

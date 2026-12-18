@@ -1,0 +1,515 @@
+mod dom;
+mod exchange;
+mod graphics;
+mod history;
+mod interaction;
+mod master;
+mod model;
+mod planning;
+mod settings;
+mod view;
+use dom::*;
+use graphics::{Camera, Gpu};
+use model::*;
+use serde_json::{json, Value as V};
+use std::cell::RefCell;
+use view::{PHASE, TABS, VIEWS};
+use wasm_bindgen::prelude::*;
+use web_sys::{Element, Event};
+thread_local! {static APP:RefCell<Option<App>>=const{RefCell::new(None)};}
+struct App {
+    s: V,
+    page: usize,
+    view: usize,
+    phase: usize,
+    step: Option<usize>,
+    sel: Option<usize>,
+    dirty: bool,
+    modified: bool,
+    saving: bool,
+    editor: bool,
+    grouped: bool,
+    labels: bool,
+    undo: Vec<(V, Option<usize>)>,
+    hist: Vec<V>,
+    draft: V,
+    original: Option<usize>,
+    sort: String,
+    source: Vec<Vec<String>>,
+    imports: Vec<V>,
+    worker: Option<planning::Search>,
+    gpu: Option<Gpu>,
+    camera: Camera,
+    drag: Option<interaction::Drag>,
+    flow: bool,
+    paused: bool,
+    playing: bool,
+    finished: bool,
+    path: f64,
+    last_tick: f64,
+}
+impl App {
+    fn new(s: V) -> Self {
+        Self {
+            s,
+            page: 0,
+            view: 0,
+            phase: 0,
+            step: None,
+            sel: None,
+            dirty: false,
+            modified: false,
+            saving: false,
+            editor: false,
+            grouped: false,
+            labels: true,
+            undo: vec![],
+            hist: vec![],
+            draft: V::Null,
+            original: None,
+            sort: "id".into(),
+            source: vec![],
+            imports: vec![],
+            worker: None,
+            gpu: None,
+            camera: Camera::new(false),
+            drag: None,
+            flow: false,
+            paused: false,
+            playing: false,
+            finished: false,
+            path: 0.,
+            last_tick: 0.,
+        }
+    }
+    fn replace(&mut self, s: V, page: usize, dirty: bool) {
+        self.worker = None;
+        self.undo.clear();
+        self.reset_step();
+        self.sel = None;
+        self.page = page;
+        self.camera = Camera::new(s["entry"] == "右側");
+        self.s = s;
+        self.dirty = dirty;
+        self.modified = false;
+        close()
+    }
+    fn open(&mut self, v: V) -> R {
+        let next = valid(v)?;
+        if !self.dirty || confirm("未保存の作業を置き換えますか？") {
+            self.replace(next, 0, false);
+            self.render()
+        }
+        Ok(())
+    }
+    fn changed(&mut self, mut s: V) -> R {
+        s["choices"] = json!([]);
+        s["selected"] = json!(0);
+        self.replace(valid(s)?, self.page, true);
+        self.render();
+        toast("変更を反映しました。再計算してください");
+        Ok(())
+    }
+    fn action(&mut self, key: &str, target: &Element) -> R {
+        let (a, index) = key.split_once(':').unwrap_or((key, "0"));
+        let i = index.parse::<usize>().unwrap_or_default();
+        if self.worker.is_some() && a != "stop" {
+            return Err("探索を中断してから操作してください".into());
+        }
+        if self.modified && matches!(a, "page" | "new" | "duplicate") {
+            if a == "duplicate" {
+                self.apply()?
+            } else if !confirm("編集中の条件を破棄しますか？") {
+                return Ok(());
+            }
+        }
+        match a {
+            "page" => {
+                self.modified = false;
+                self.reset_step();
+                self.page = i;
+                if i == 5 {
+                    history::refresh(false)
+                }
+            }
+            "close" => {
+                close();
+                return Ok(());
+            }
+            "save" => return self.save(),
+            "open" => return self.open(self.hist.get(i).ok_or("履歴なし")?["s"].clone()),
+            "removeVersion" => return self.remove(i),
+            "sample" => return self.open(parse(SAMPLE)?),
+            "restore" | "importcsv" => {
+                upload(if a == "restore" { "json" } else { "csv" });
+                return Ok(());
+            }
+            "export" | "order" | "csv" | "template" => return self.export(a),
+            "new" | "duplicate" => {
+                let mut s = self.s.clone();
+                s["version"] = json!(1);
+                if a == "new" {
+                    s["name"] = json!("新規案件");
+                    s["venue"] = json!("");
+                    s["date"] = json!("");
+                    s["edges"] = json!([[], []]);
+                    s["choices"] = json!([]);
+                    for u in s["units"].as_array_mut().unwrap() {
+                        u["q"] = json!(0);
+                        u["rank"] = json!([1, n(&u["group"]).min(9999)]);
+                        u["mode"] = json!(["自由", "優先"])
+                    }
+                } else {
+                    s["name"] = json!(format!("{} 複製", t(&s["name"])))
+                }
+                self.replace(valid(s)?, 1, true)
+            }
+            "setSpacing" => {
+                let mm = self.preview().ok_or("試算する割合を確認してください")?;
+                set_value("[name=spacing]", &mm.to_string());
+                self.mark();
+                return Ok(());
+            }
+            "addRule" => {
+                let rules = el(&format!("#rules{i}"));
+                need(rules.child_element_count() < 100, "100組まで")?;
+                rules
+                    .insert_adjacent_html("beforeend", &self.rule(&V::Null))
+                    .map_err(js_error)?;
+                self.mark();
+                return Ok(());
+            }
+            "removeRule" => {
+                target.closest(".order-rule").unwrap().unwrap().remove();
+                self.mark();
+                return Ok(());
+            }
+            "applyOnly" => self.apply()?,
+            "apply" => {
+                self.apply()?;
+                return self.calculate(vec![]);
+            }
+            "run" => return self.calculate(vec![]),
+            "stop" => {
+                self.finish_search(true);
+                return Ok(());
+            }
+            "useTruck" => {
+                let mut s = self.s.clone();
+                s["vehicle"] = json!(input("switchTruck"));
+                s["entry"] = json!(input("switchEntry"));
+                if s == self.s {
+                    close();
+                    return Ok(());
+                }
+                s["choices"] = json!([]);
+                s["selected"] = json!(0);
+                let next = valid(s)?;
+                self.remember();
+                self.s = next;
+                self.camera = Camera::new(self.s["entry"] == "右側");
+                return self.calculate(vec![]);
+            }
+            "undo" => {
+                if let Some((mut s, sel)) = self.undo.pop() {
+                    s["version"] = self.s["version"].clone();
+                    self.s = s;
+                    self.sel = sel;
+                    self.dirty = true;
+                    self.reset_step();
+                    self.camera = Camera::new(self.s["entry"] == "右側")
+                }
+            }
+            "choose" => {
+                self.s["selected"] = json!(i);
+                self.undo.clear();
+                self.reset_step();
+                self.sel = None;
+                self.dirty = true;
+                close()
+            }
+            "compare" => {
+                self.compare();
+                return Ok(());
+            }
+            "axes" => {
+                modal("XYZ 図解", settings::AXES.into(), b("close", "閉じる"));
+                return Ok(());
+            }
+            "compact" => return self.compact(),
+            "repack" => return self.repack(&self.current().clone()),
+            "move" => return self.move_dialog(i),
+            "unit" => {
+                let a = units(&self.s);
+                let mut body = String::new();
+                for (j, u) in a.iter().enumerate() {
+                    if id(&u["n"]) == i {
+                        body += &b(&format!("move:{j}"), &e(&u["key"]))
+                    }
+                }
+                modal("機材の個体", body, String::new());
+                return Ok(());
+            }
+            "turn" => return self.turn(i),
+            "adjust" | "draft" | "pin" | "rotatePack" => return self.adjust(a, i),
+            "unpin" => {
+                let mut c = self.current().clone();
+                c["pins"] = json!(arr(&c["pins"])
+                    .iter()
+                    .filter(|x| id(x) != i)
+                    .collect::<Vec<_>>());
+                return self.commit_edit(self.sel, c, true);
+            }
+            "pick" => {
+                if self.sel == Some(i) && !dialog().open() {
+                    return self.move_dialog(i);
+                }
+                self.reset_step();
+                self.sel = Some(i);
+                close()
+            }
+            "labels" => self.labels = !self.labels,
+            "view" => {
+                self.view = i;
+                self.reset_step()
+            }
+            "phase" => {
+                self.phase = i;
+                self.reset_step();
+                self.sel = None
+            }
+            "listMode" => {
+                self.grouped = !self.grouped;
+                self.reset_step()
+            }
+            "next" | "prev" | "jump" => {
+                if self.seq().is_empty() {
+                    return Ok(());
+                }
+                let pos = match a {
+                    "next" => self.step.map_or(0, |x| x + 1),
+                    "prev" => self.step.unwrap_or(1).saturating_sub(1),
+                    _ => i,
+                };
+                self.reset_step();
+                self.sel = None;
+                self.step = Some(pos.min(self.seq().len() - 1))
+            }
+            "all" => {
+                self.reset_step();
+                self.sel = None
+            }
+            "flow" | "play" => return self.play(a == "flow"),
+            "plus" | "minus" | "reset" => {
+                if a == "reset" {
+                    self.camera = Camera::new(self.s["entry"] == "右側")
+                } else {
+                    self.camera.zoom =
+                        (self.camera.zoom * if a == "plus" { 1.2 } else { 1. / 1.2 }).clamp(0.3, 6.)
+                }
+                self.draw();
+                return Ok(());
+            }
+            "edit" | "copy" | "add" => return self.edit(a, i),
+            "commit" => return self.commit(),
+            "addBlock" => {
+                let list = el("#blocks");
+                need(list.child_element_count() < 100, "障害物は100件まで")?;
+                list.insert_adjacent_html("beforeend", &master::block(&json!([0, 0, null, null])))
+                    .map_err(js_error)?;
+                return Ok(());
+            }
+            "removeBlock" => {
+                target.closest(".block-row").unwrap().unwrap().remove();
+                self.diagram();
+                return Ok(());
+            }
+            "grip" | "wheel" | "mirror" | "dropH" | "dropC" => return self.point(a, i, 0.5, 0.5),
+            "accept" => return self.accept(),
+            "preview" => {
+                self.csv_preview();
+                return Ok(());
+            }
+            "print" => {
+                self.reset_step();
+                self.sel = None;
+                self.render();
+                win().print().map_err(js_error)?;
+                return Ok(());
+            }
+            _ => return Ok(()),
+        }
+        self.render();
+        Ok(())
+    }
+    fn mark(&mut self) {
+        self.modified = true;
+        let _ = el("#body").set_attribute("data-modified", "1");
+        text(".title .pill", "条件編集中");
+        self.preview();
+    }
+    fn input_event(&mut self, target: Element, change: bool) -> R {
+        let name = prop(&target, "name");
+        if target.id() == "upload" {
+            if change {
+                read_file()
+            }
+            return Ok(());
+        }
+        if name == "quickTruck" {
+            if change {
+                self.switch_dialog()
+            }
+            return Ok(());
+        }
+        if dialog().open() {
+            if name == "switchTruck" && change {
+                self.switch_info(&input("switchEntry"))
+            }
+            if find("#preview").is_some() && change {
+                self.csv_preview()
+            }
+            if find("#diagram").is_some() {
+                self.diagram()
+            }
+            if let Some(el) = find("#draft") {
+                let _ = el.set_attribute("hidden", "");
+                text("#editWarning", "")
+            }
+            text("dialog .error", "");
+            return Ok(());
+        }
+        if self.page == 1 {
+            if name == "ratio" {
+                self.preview();
+            } else {
+                self.mark()
+            }
+        }
+        if matches!(self.page, 2 | 3) {
+            self.sort = input("sort");
+            html("#sheet", &self.sheet(&val("#filter")))
+        }
+        Ok(())
+    }
+}
+fn event(f: impl FnOnce(&mut App) -> R) {
+    APP.with(|state| {
+        let Ok(mut app) = state.try_borrow_mut() else {
+            return;
+        };
+        if let Some(a) = app.as_mut() {
+            if let Err(msg) = f(a) {
+                if dialog().open() {
+                    text("dialog .error", &msg)
+                } else {
+                    toast(&msg)
+                }
+            }
+        }
+    })
+}
+fn element(ev: &Event) -> Option<Element> {
+    ev.target()?.dyn_into().ok()
+}
+#[wasm_bindgen]
+pub fn start() -> Result<(), JsValue> {
+    std::panic::set_hook(Box::new(|e| {
+        web_sys::console::error_1(&e.to_string().into())
+    }));
+    let s = valid(parse(SAMPLE)?)?;
+    APP.with(|state| *state.borrow_mut() = Some(App::new(s)));
+    on(&doc(), "click", |ev| {
+        let Some(target) = element(&ev) else { return };
+        if let Ok(Some(b)) = target.closest("[data-do]") {
+            let key = b.get_attribute("data-do").unwrap();
+            event(|a| a.action(&key, &b))
+        } else if let Some(face) = target.get_attribute("data-face") {
+            let rect = target.get_bounding_client_rect();
+            let ev: web_sys::MouseEvent = ev.unchecked_into();
+            event(|a| {
+                a.point(
+                    "face",
+                    face.parse().unwrap(),
+                    (ev.client_x() as f64 - rect.left()) / rect.width(),
+                    (ev.client_y() as f64 - rect.top()) / rect.height(),
+                )
+            })
+        }
+    });
+    for name in ["input", "change"] {
+        on(&doc(), name, move |ev| {
+            if let Some(target) = element(&ev) {
+                event(|a| a.input_event(target, name == "change"))
+            }
+        })
+    }
+    on(&win(), "beforeunload", |ev| {
+        event(|a| {
+            if a.dirty || a.modified {
+                ev.prevent_default();
+                ev.unchecked_ref::<web_sys::BeforeUnloadEvent>()
+                    .set_return_value(" ")
+            }
+            Ok(())
+        })
+    });
+    on(&win(), "resize", |_| {
+        event(|a| {
+            a.draw();
+            Ok(())
+        })
+    });
+    on(&doc(), "keydown", |ev| {
+        if element(&ev).is_some_and(|e| e.matches("input,textarea,select").unwrap_or(false)) {
+            return;
+        }
+        let key: web_sys::KeyboardEvent = ev.unchecked_into();
+        if !key.repeat() && !key.ctrl_key() && !key.alt_key() && !key.meta_key() {
+            event(|a| a.key(&key.code()))
+        }
+    });
+    for name in ["pointerdown", "pointermove", "pointerup", "pointercancel"] {
+        on(&doc(), name, |ev| event(|a| a.pointer(ev.unchecked_into())))
+    }
+    on(&el("main"), "wheel", |ev| {
+        if element(&ev).is_some_and(|e| e.tag_name() == "CANVAS") {
+            ev.prevent_default();
+            let wheel: web_sys::WheelEvent = ev.unchecked_into();
+            event(|a| {
+                a.camera.zoom = (a.camera.zoom * (-wheel.delta_y() * 0.001).exp()).clamp(0.3, 6.);
+                a.draw();
+                Ok(())
+            })
+        }
+    });
+    let tick = Closure::<dyn FnMut()>::new(|| {
+        event(|a| {
+            a.tick();
+            Ok(())
+        })
+    });
+    win().set_interval_with_callback_and_timeout_and_arguments_0(
+        tick.as_ref().unchecked_ref(),
+        33,
+    )?;
+    tick.forget();
+    event(|a| {
+        let q = win().location().search().unwrap_or_default();
+        if matches!(q.as_str(), "?wing=left" | "?wing=right") {
+            a.s["vehicle"] = json!("V03");
+            a.s["entry"] = json!(if q.ends_with("left") {
+                "左側"
+            } else {
+                "右側"
+            });
+            a.s["choices"] = json!([]);
+            a.camera = Camera::new(q.ends_with("right"));
+            return a.calculate(vec![]);
+        }
+        a.render();
+        Ok(())
+    });
+    history::refresh(true);
+    Ok(())
+}

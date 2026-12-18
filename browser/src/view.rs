@@ -1,0 +1,509 @@
+use super::*;
+use planning::{box_for, full};
+use settings::{plate, AXES};
+pub const PHASE: [&str; 2] = ["積み込み", "荷降ろし"];
+pub const TABS: [&str; 7] = [
+    "積載計画",
+    "案件・条件",
+    "機材マスター",
+    "車両",
+    "検証レポート",
+    "保存・履歴",
+    "作業手順書",
+];
+pub const VIEWS: [&str; 4] = ["3D", "上面", "側面", "後面"];
+fn status(c: &V) -> &'static str {
+    if c["report"]["hard"] != true {
+        "<span class='bad'>条件違反・仮配置</span>"
+    } else if !full(c) {
+        "<span class='bad'>未積載あり</span>"
+    } else {
+        "<span class='pass'>モデル内必須条件を通過</span>"
+    }
+}
+fn grips(r: &V) -> usize {
+    arr(&r["warnings"])
+        .iter()
+        .map(|v| format!("{}:{}", v[1], v[3]))
+        .collect::<std::collections::HashSet<_>>()
+        .len()
+}
+pub fn issue(v: &V, a: &[V]) -> String {
+    let key = |i: usize| a.get(id(&v[i])).map(|x| t(&x["key"])).unwrap_or("不明");
+    let x = key(1);
+    let y = key(2);
+    let phase = |i: usize| if v[i] == 1 { "荷降" } else { "積込" };
+    match t(&v[0]) {
+        "OVERLAP" => {
+            let overlap =
+                |i: usize| n(&v[3][i + 3]).min(n(&v[4][i + 3])) - n(&v[3][i]).max(n(&v[4][i]));
+            format!(
+                "{x} と {y} が重なっています（幅 {} mm × 奥行き {} mm）",
+                overlap(0),
+                overlap(1)
+            )
+        }
+        "SPACING" => format!("{x} と {y} の隙間 {} mm（必要 {} mm）", v[3], v[4]),
+        "BLOCKED" => format!("{y} が {x} の{}経路を遮っています", phase(3)),
+        "STRICT" => format!("厳守順に違反　{x} / {y}（{}）", phase(3)),
+        "GRIP" => format!("取っ手の空間不足　{x}（{}）", phase(2)),
+        "PATH_COLUMN" => format!("経路上に障害物　{x}（{}）", phase(2)),
+        "MASS" => format!("重量超過 {} / {} kg", kg(n(&v[1])), kg(n(&v[2]))),
+        code => format!(
+            "{x}　{}",
+            match code {
+                "COLUMN" => "障害物に重なっています",
+                "DOOR" => "開口の余裕不足",
+                "BOUNDS" => "荷室の範囲外",
+                "ROT" => "許可されていない回転",
+                _ => code,
+            }
+        ),
+    }
+}
+impl App {
+    pub fn issues(&self, c: &V) -> String {
+        let a = units(&self.s);
+        let r = &c["report"];
+        let mut messages = vec![];
+        for v in arr(&r["issues"]).iter().chain(arr(&r["warnings"])) {
+            let msg = issue(v, &a);
+            if !messages.contains(&msg) {
+                messages.push(msg)
+            }
+        }
+        if messages.is_empty() {
+            return String::new();
+        }
+        format!(
+            "<ul>{}</ul>",
+            messages
+                .iter()
+                .map(|msg| format!("<li>{}</li>", esc(msg)))
+                .collect::<String>()
+        )
+    }
+    pub fn wing(&self) -> bool {
+        side(truck(&self.s), t(&self.s["entry"])).is_some()
+    }
+    pub fn axis(&self) -> &'static str {
+        if self.wing() {
+            "使用幅 X"
+        } else {
+            "使用長 Y"
+        }
+    }
+    pub fn current(&self) -> &V {
+        &self.s["choices"][id(&self.s["selected"])]
+    }
+    pub fn seq(&self) -> &[V] {
+        arr(&self.current()["plan"]["order"][self.phase])
+    }
+    pub fn active(&self) -> Option<usize> {
+        self.step
+            .and_then(|p| self.seq().get(p))
+            .map(id)
+            .or(self.sel)
+    }
+    pub fn order_rows(&self) -> Vec<Vec<String>> {
+        let a = units(&self.s);
+        self.seq()
+            .iter()
+            .enumerate()
+            .map(|(pos, k)| {
+                let i = id(k);
+                let u = &a[i];
+                let bx = box_for(self.current(), i);
+                vec![
+                    (pos + 1).to_string(),
+                    txt(&u["key"]),
+                    txt(&u["name"]),
+                    txt(&bx["x"]),
+                    txt(&bx["y"]),
+                    (90 * n(&bx["r"])).to_string(),
+                    kg(n(&u["g"])).replace(',', ""),
+                    txt(&u["notes"]),
+                ]
+            })
+            .collect()
+    }
+    pub fn orders(&self, edit: bool) -> String {
+        let mut rows = String::new();
+        for (pos, row) in self.order_rows().into_iter().enumerate() {
+            let i = id(&self.seq()[pos]);
+            let mut cells = row.iter().map(|v| esc(v)).collect::<Vec<_>>();
+            if edit {
+                cells[1] = btn(&format!("move:{i}"), &cells[1], "link edit-row")
+            }
+            rows += &format!(
+                "<tr data-index='{i}' class='{}'><td>{}</td></tr>",
+                if self.active() == Some(i) {
+                    "selected"
+                } else {
+                    ""
+                },
+                cells.join("</td><td>")
+            )
+        }
+        table("順番|ID|機材|X mm|Y mm|回転 °|kg|注意", rows)
+    }
+    fn checks(&self) -> String {
+        self.current()["report"]["checks"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| {
+                format!(
+                    "<div class='item'>{}<span class='{}'>{}</span></div>",
+                    esc(k),
+                    match t(v) {
+                        "PASS" => "pass",
+                        "FAIL" => "bad",
+                        _ => "pill",
+                    },
+                    e(v)
+                )
+            })
+            .collect()
+    }
+    fn problems(&self) -> String {
+        let c = self.current();
+        let r = &c["report"];
+        let a = units(&self.s);
+        let mut s = String::new();
+        if !full(c) || !arr(&c["proof"]).is_empty() {
+            s += &format!("<section class='pad'>{} ", status(c));
+            if !arr(&r["missing"]).is_empty() {
+                s += "未積載　";
+                for x in arr(&r["missing"]) {
+                    s += &e(&a[id(x)]["key"]);
+                    s += " "
+                }
+            }
+            for proof in arr(&c["proof"]) {
+                s += &e(proof);
+                s += " "
+            }
+            if let Some(v) = arr(&r["issues"]).first() {
+                if v[0] != "MASS" || arr(&c["proof"]).is_empty() {
+                    s += &esc(&issue(v, &a))
+                }
+            }
+            s+="<small>現在の条件と探索予算での結果です。最適解は保証されません。</small></section>"
+        }
+        s
+    }
+    fn report(&self) -> String {
+        let c = self.current();
+        let r = &c["report"];
+        format!("{}<section><div class='head bar'><h2>独立検証　{}</h2>{}</div>{}</section><section class='pad'><h2>検証記録</h2>Engine 0.1.0　seed {}　予算 {}　試行 {}　{}<p>重量 {} / {} kg　片側余裕 {} mm　最小隙間 {} mm　逆転 {} 件</p>{}<details><summary>判定データ（工程 0＝積込、1＝荷降）</summary><pre>{}</pre></details></section>",self.problems(),status(c),b("print","印刷"),self.checks(),self.s["seed"],self.s["budget"],e(&c["trial"]),e(&c["state"]),kg(n(&r["mass"])),kg(n(&truck(&self.s)["max"])),self.s["gap"],self.s["spacing"],r["inversions"],self.issues(c),esc(&serde_json::to_string_pretty(&json!([r["issues"],r["warnings"]])).unwrap()))
+    }
+    fn instructions(&self) -> String {
+        format!("{}<section class='sheet'><div class='head bar'><h2>{}手順書　{} 点</h2>{}<div class='tools'>{}{}{}</div></div>{AXES}<div class='sheet-gaps'>通過時の片側余裕 {} mm　機材間の最小隙間 {} mm</div><div class='orders'>{}</div></section>",self.problems(),PHASE[self.phase],self.seq().len(),status(self.current()),tabs("phase",self.phase,&PHASE),b("order","順序 CSV"),btn("print","印刷 / PDF保存","primary"),self.s["gap"],self.s["spacing"],self.orders(false))
+    }
+    pub fn compare(&self) {
+        let mut rows = String::new();
+        for (i, c) in arr(&self.s["choices"]).iter().enumerate() {
+            let r = &c["report"];
+            rows+=&format!("<tr><td>{}{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",i+1,if c["manual"]==true{" 手動"}else{""},status(c),arr(&r["missing"]).len(),r["inversions"],grips(r),r["extent"],b(&format!("choose:{i}"),"表示"))
+        }
+        modal(
+            "配置候補",
+            table(
+                &format!("案|判定|未積載|逆転|取っ手干渉|{} mm|", self.axis()),
+                rows,
+            ),
+            String::new(),
+        )
+    }
+    fn controls(&self) -> String {
+        if self.worker.is_some() {
+            return btn(
+                "stop",
+                &format!(
+                    "<span id='progress'>探索中 0 / {}</span>　中断",
+                    self.s["budget"]
+                ),
+                "primary",
+            );
+        }
+        let mut out = "<div class='case-controls'>".to_string();
+        if self.page == 0 {
+            out += &self.picker()
+        }
+        if self.page != 1 {
+            out += &b("page:1", "条件編集")
+        }
+        out += &b("save", "保存");
+        out += "</div>";
+        if self.page == 0 {
+            out += "<div class='placement-tools'>";
+            if !self.undo.is_empty() {
+                out += &b("undo", "元に戻す")
+            }
+            if arr(&self.s["choices"]).len() > 1 {
+                out += &b("compare", "候補を比較")
+            }
+            out += "<div class='placement-pair'>";
+            if !self.current().is_null() {
+                let pins = arr(&self.current()["pins"]).len();
+                out+=&format!("<button data-do='repack' class='placement priority-action' {}><span><b>先積みを優先</b><small>{}</small></span></button>",if pins==0{"disabled"}else{""},if pins==0{"回転・移動で有効になります".into()}else{format!("{pins}点を寄せて残りを再配置")});
+                out += &btn(
+                    "compact",
+                    "<span><b>並びを保って詰める</b><small>向きを固定して反対側へ</small></span>",
+                    "placement compact-action",
+                )
+            }
+            out += &btn(
+                "run",
+                "<span><b>全体を自動配置</b><small>位置・向きをすべて再計算</small></span>",
+                "placement auto-action",
+            );
+            out += "</div></div>"
+        }
+        out
+    }
+    fn metrics(&self, a: &[V]) -> String {
+        let r = &self.current()["report"];
+        let v = truck(&self.s);
+        let count = self.seq().len();
+        if self.flow {
+            return format!("<div class='flow-info {}'><b>{}　{} / {count}</b><progress value='{}' max='{count}'></progress></div>",if self.paused{"paused"}else{""},PHASE[self.phase],self.step.unwrap_or(0)+1,self.step.unwrap_or(0)+1);
+        }
+        let mass = n(&r["mass"]);
+        let max = n(&v["max"]);
+        let total = a.iter().map(|u| n(&u["g"])).sum::<i64>() + n(&self.s["extra"]);
+        let missing = a.len() - count;
+        let area = self
+            .seq()
+            .iter()
+            .map(|i| {
+                let u = &a[id(i)];
+                n(&u["w"]) * n(&u["d"])
+            })
+            .sum::<i64>() as f64;
+        let mut summary = format!(
+            "<span class='{}'>{count} / {} 点{}</span>",
+            if missing > 0 { "notice" } else { "load-count" },
+            a.len(),
+            if missing > 0 {
+                format!("　未積載 {missing} 点")
+            } else {
+                String::new()
+            }
+        );
+        summary += &format!(
+            "<span class='load-weight'>{} / {} kg</span>",
+            kg(mass),
+            kg(max)
+        );
+        if total > max {
+            summary += &format!(
+                "<span class='bad'>{}重量超過 +{} kg</span>",
+                if mass > max { "" } else { "全数で" },
+                kg(if mass > max { mass - max } else { total - max })
+            )
+        }
+        format!("<details class='metrics'><summary>{summary}<span class='more-load'>詳細を見る</span></summary><div class='load-details'>床面利用率 {:.1}%　{} {} / {} mm　補助具 {} kg</div></details>",100.*area/(n(&v["w"])*n(&v["d"]))as f64,self.axis(),num(n(&r["extent"])),num(n(&v[if self.wing(){"w"}else{"d"}])),kg(n(&self.s["extra"])))
+    }
+    fn overview(&self) -> String {
+        let c = self.current();
+        let r = &c["report"];
+        let a = units(&self.s);
+        let seq = self.seq();
+        let active = self.active();
+        let mut s=format!("<div class='layout'><section><div class='head bar load-head'><div class='row'><h2>積載図</h2><span class='pill'>試作・実運搬不可</span></div>{}{}</div><div class='stage'><div id='scene' style='width:100%;height:100%'></div><div class='float tools'>{}{}{}",self.metrics(&a),tabs("view",self.view,&VIEWS),if self.flow{""}else{status(c)},btn("axes","XYZ 図解","compact"),btn("labels",if self.labels{"IDを隠す"}else{"IDを表示"},"compact"));
+        if let Some(i) = active.filter(|_| self.step.is_none()) {
+            s += &btn(
+                &format!("turn:{i}"),
+                &format!("↻ {} を90°回転", e(&a[i]["key"])),
+                "turn-button",
+            )
+        }
+        s += "</div><div id='dragInfo' hidden></div>";
+        if self.view == 0 {
+            s += &format!(
+                "<div class='zoom'>{}{}{}</div>",
+                b("plus", "＋"),
+                b("minus", "−"),
+                b("reset", "初期")
+            )
+        }
+        s += &format!(
+            "</div><div class='bottom bar'>{}<div class='tools'>{}",
+            tabs("phase", self.phase, &PHASE),
+            b("all", "全体")
+        );
+        if !self.flow && self.step.is_some() && self.view == 0 && full(c) && !self.finished {
+            s += &b("play", "経路再生")
+        }
+        s += &format!(
+            "{}<b>{} / {}</b>{}</div></div>",
+            b("prev", "‹"),
+            self.step.map_or("–".into(), |p| (p + 1).to_string()),
+            seq.len(),
+            b("next", "›")
+        );
+        if !arr(&c["pins"]).is_empty() {
+            s += "<div class='pad tools'>先積み";
+            for x in arr(&c["pins"]) {
+                s += &btn(
+                    &format!("unpin:{x}"),
+                    &format!("{} ×", e(&a[id(x)]["key"])),
+                    "compact",
+                )
+            }
+            s += "</div>"
+        }
+        s += "<small class='pad'>";
+        s += if self.step.is_none() {
+            "選択・再クリックで詳細・ドラッグで移動・Rで回転・Escで取消。背景をドラッグして視点を回転"
+        } else if self.flow {
+            "経路再生中"
+        } else if self.phase == 0 {
+            "配置後"
+        } else if self.finished {
+            "取出し済"
+        } else {
+            "取出し前"
+        };
+        s += &format!(
+            "</small></section><aside><section><div class='head bar'><h2>{} · {}点</h2>{}</div>",
+            if self.grouped {
+                "機材リスト"
+            } else {
+                PHASE[self.phase]
+            },
+            seq.len(),
+            btn(
+                "listMode",
+                if self.grouped {
+                    "順番別"
+                } else {
+                    "種類別"
+                },
+                "link"
+            )
+        );
+        if !self.grouped && self.view == 0 && full(c) && !seq.is_empty() {
+            s += &format!(
+                "<div class='flow-controls'>{}</div>",
+                btn(
+                    "flow",
+                    if !self.flow {
+                        "▶ 連続再生"
+                    } else if self.paused {
+                        "▶ 再開"
+                    } else {
+                        "Ⅱ 一時停止"
+                    },
+                    "primary"
+                )
+            )
+        }
+        if let Some(i) = active {
+            let u = &a[i];
+            let bx = box_for(c, i);
+            let [w, d, _] = size(u, n(&bx["r"]));
+            s+=&format!("<div class='pad'><h3>{}　{}</h3>{w} × {d} mm　{} kg<small>X {}　Y {} mm　{}　{}</small>{}</div>",e(&u["key"]),e(&u["name"]),kg(n(&u["g"])),bx["x"],bx["y"],e(&u["variant"]),e(&u["notes"]),btn(&format!("move:{i}"),"位置・向き・順番を修正","link"))
+        }
+        s += "<div class='list'>";
+        if self.grouped {
+            for (i, u) in arr(&self.s["units"]).iter().enumerate() {
+                if n(&u["q"]) > 0 {
+                    s += &format!(
+                        "<div class='item'>{} × {}</div>",
+                        btn(&format!("unit:{i}"), &e(&u["name"]), "link"),
+                        u["q"]
+                    )
+                }
+            }
+        } else {
+            for (pos, x) in seq.iter().enumerate() {
+                let i = id(x);
+                let u = &a[i];
+                let done = self
+                    .step
+                    .is_some_and(|p| pos < p || pos == p && self.finished);
+                let current = active == Some(i);
+                s += &btn(
+                    &format!("jump:{pos}"),
+                    &format!(
+                        "<span>{}</span><i class='dot' style='background:#{:06x}'></i><span><b>{}</b><small>{}</small></span><span>{}</span>",
+                        pos + 1,
+                        graphics::color(u),
+                        e(&u["key"]),
+                        e(&u["name"]),
+                        if done {
+                            "済".into()
+                        } else if current {
+                            "選択".into()
+                        } else {
+                            format!("{} kg", kg(n(&u["g"])))
+                        }
+                    ),
+                    &format!(
+                        "queue-row {} {}",
+                        if current { "current" } else { "" },
+                        if done { "done" } else { "" }
+                    ),
+                )
+            }
+        }
+        let v = truck(&self.s);
+        let volume = seq
+            .iter()
+            .map(|i| size(&a[id(i)], 0).iter().product::<i64>())
+            .sum::<i64>();
+        s+=&format!("</div><div class='bottom bar'>取っ手干渉 {} 箇所 {}</div></section><section class='pad'>配置候補 {} 案　表示中 {}<small>希望順の逆転 {} 件　容積利用率 {:.1}%</small><small>{}の未使用{} {} mm</small></section></aside></div>{}<details class='position-editor' {}><summary>機材の位置・向きを数値で編集</summary><div class='orders'>{}</div></details><div class='print'>{}</div>",grips(r),btn("page:4","検証結果 →","link"),arr(&self.s["choices"]).len(),id(&self.s["selected"])+1,r["inversions"],volume as f64*100./size(v,0).iter().product::<i64>()as f64,e(&self.s["entry"]),if self.wing(){"幅"}else{"長"},(n(&v[if self.wing(){"w"}else{"d"}])-n(&r["extent"])).max(0),self.problems(),if self.editor{"open"}else{""},self.orders(true),self.checks());
+        s
+    }
+    pub fn render(&mut self) {
+        if let Some(editor) = find(".position-editor") {
+            self.editor = editor.has_attribute("open")
+        }
+        let mut nav = "<strong>Loadform 2</strong><nav>".to_owned();
+        for i in [0, 6, 1, 2, 3, 4, 5] {
+            nav += &btn(
+                &format!("page:{i}"),
+                TABS[i],
+                if i == self.page { "on" } else { "" },
+            )
+        }
+        html("header",&(nav+"<a class='help-link' href='guide.html' target='_blank' rel='noopener'>使い方ガイド ↗</a></nav>"));
+        let s = &self.s;
+        let v = truck(s);
+        let body = match self.page {
+            1 => self.settings(),
+            2 | 3 => self.master(),
+            5 => self.history(),
+            _ if self.worker.is_some() => {
+                "<section class='pad'>候補を独立検証しています…</section>".into()
+            }
+            _ if self.current().is_null() => format!(
+                "<section class='pad'>配置未計算　{}</section>",
+                b("page:1", "案件・条件を確認")
+            ),
+            4 => self.report(),
+            6 => self.instructions(),
+            _ => self.overview(),
+        };
+        let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'><h1>{}</h1><span class='truck-tag'>{} · {}</span><span class='pill'>v{}</span>{}</div><div class='muted'>{}　{}　{}搬入出　{} × {} × {} mm</div></div><div class='case-actions'>{}</div></div>",e(&s["name"]),esc(plate(v)),e(&v["id"]),s["version"],if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),e(&s["entry"]),v["w"],v["d"],v["h"],self.controls());
+        self.drag = None;
+        html("main",&format!("{title}<div id='body'>{body}</div><footer>△　{NOTICE}　床置き・直進限定。軸重・固定・人体動作は未評価。 <a href='guide.html#terms'>利用条件・免責事項</a></footer>"));
+        if self.page == 1 {
+            self.preview();
+        }
+        if find("#scene").is_some() {
+            self.draw();
+            if let Some(row) = find(".queue-row.current") {
+                let list = el(".list");
+                list.set_scroll_top(
+                    (row.get_bounding_client_rect().top()
+                        - list.get_bounding_client_rect().top()
+                        - 45.) as i32,
+                )
+            }
+        }
+    }
+}

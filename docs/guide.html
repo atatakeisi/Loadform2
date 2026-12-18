@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>使い方ガイド・利用条件｜Loadform 2</title>
+<style>
+body{margin:auto;max-width:48rem;padding:1.4rem;color:#19263e;font:1rem/1.85 system-ui,sans-serif}
+a{color:#214ebc} h1,h2{line-height:1.45} h2{border-top:1px solid #cbd5e1;padding-top:1em;margin-top:1.7em;font-size:1.3rem}
+aside{padding:1em;background:#fff3dc;border-left:4px solid #bc6800}
+nav{display:flex;gap:1em;flex-wrap:wrap} dt{font-weight:bold;color:#164fa7} dd{margin:0 0 1em} li{margin-bottom:.6em}
+@media print{nav{display:none}h2,dt{break-after:avoid}li,dd{break-inside:avoid}}
+
+body{max-width:49rem;padding:clamp(14px,4vw,32px)}
+h1{font-size:1.9rem;margin-bottom:.4em}h2{scroll-margin-top:1rem}
+h2 span{color:#2459ae;margin-right:.6em;font-variant-numeric:tabular-nums}
+.route{padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:.5em}
+.route li{margin:0}.route a{display:block;background:#edf4ff;padding:.65em;border-radius:8px;text-decoration:none;font-weight:bold}
+.route a:hover,summary:hover{text-decoration:underline}
+figure{margin:1rem 0;padding:1rem;background:#f3f6fa;border:1px solid #e5eaf1;border-radius:12px;break-inside:avoid}
+svg,img{display:block;max-width:100%;height:auto;margin:auto}
+svg{font-size:15px;fill:#17365e;font-weight:600}
+.dim{fill:none;stroke:#205ec7;stroke-width:1.6}
+figcaption{color:#3b506a;font-size:.92rem;margin-top:.8em}
+.check{padding:.75rem 1rem;border-left:4px solid #087569;background:#ebf8f4}
+details{margin:1em 0;padding:.7em 1em;border:1px solid #c8d6ea;border-radius:10px}
+summary{cursor:pointer;font-weight:bold;color:#184b92}
+.columns{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
+.columns figure{margin:0;padding:.5rem}
+@media(max-width:620px){.columns{grid-template-columns:1fr}.route{grid-template-columns:1fr 1fr;font-size:.89rem}figure{padding:.6rem}}
+@media print{body{font-size:10pt;line-height:1.5;padding:0}.route{display:none}img{max-height:84mm}h2{break-after:avoid}.columns{grid-template-columns:1fr 1fr}}
+</style>
+<body>
+<nav><b>Loadform 2</b><a href="#save">保存と復元</a><a href="#terms">利用条件・免責事項</a></nav>
+<h1>使い方ガイド</h1>
+<p>最初に機材とトラックの寸法を確かめて保存します。その後は同じ寸法のまま、積み方を変えて比較できます。</p>
+<ol class="route">
+<li><a href="#gear">01　機材を測る</a></li>
+<li><a href="#truck">02　車両を測る</a></li>
+<li><a href="#layout">03　全体を自動配置</a></li>
+<li><a href="#adjust">04　必要な機材を修正</a></li>
+<li><a href="#review">05　連続再生で確認</a></li>
+<li><a href="#sheet">06　手順書を出力</a></li>
+</ol>
+<aside><strong>試作版・実運搬不可</strong>　以下の数値と画面は架空のデモです。手順書は検討用です。</aside>
+<h2 id="gear"><span>01</span>運搬する状態で機材を測る</h2>
+<p>「機材マスター」で対象機材の「詳細」を開きます。初めて登録する機材は「新規登録」を選びます。ケースを閉じ、台車や車輪など運搬時に一体になる部分を含めて、最も外に出ているところまで測ります。</p>
+<figure>
+<svg viewBox="0 0 360 216" role="img" aria-label="サブウーファーの外寸例。幅980、奥行760、車輪を含む高さ810ミリ">
+<path d="M60 64L124 23H273L209 64Z" fill="#80b5ec"/>
+<path d="M209 64L273 23V116L209 157Z" fill="#24538a"/>
+<rect x="60" y="64" width="149" height="93" rx="3" fill="#3974b6"/>
+<path d="M60 78H209L273 37M60 145H209L273 104" fill="none" stroke="#c7def6" stroke-width="4"/>
+<rect x="230" y="73" width="24" height="11" rx="3" fill="#142e54"/>
+<text x="110" y="117" fill="white">SUB-1</text>
+<g fill="#233852"><circle cx="77" cy="165" r="9"/><circle cx="191" cy="165" r="9"/><circle cx="257" cy="127" r="9"/></g>
+<path class="dim" d="M60 180V192M209 180V192M60 186H209M218 67L282 26M215 62L221 72M279 21L285 31M294 23H306M294 133H306M300 23V133"/>
+<text x="100" y="207">幅 980</text><text transform="translate(192 42) rotate(-32)">奥行 760</text>
+<text transform="translate(322 45) rotate(90)">高さ 810</text>
+<path d="M200 165H228" stroke="#087569"/><text x="231" y="171" fill="#087569">車輪込み</text>
+</svg>
+<figcaption>図1　ケースの外形を測る例（単位 mm）。重量もケースなどを含めた総重量を kg で入力します。</figcaption>
+</figure>
+<p>「幅」「奥行」「高さ」「総重量」「在庫」を入力し、許可する回転方向や取っ手の位置も確認します。「根拠」に測定方法や資料名を、「確認日」に日付を残して「登録して反映」を押します。</p>
+<details><summary>Excelの一覧から登録する場合</summary><p>マスターCSVの列に合わせてUTF-8のCSVに保存します。取り込み前にID、単位、ケース込みの寸法かどうかを確認してください。取り込み後は代表的な機材の「詳細」を元の表と照合します。</p></details>
+<h2 id="truck"><span>02</span>荷室と搬入口を別々に測る</h2>
+<p>「車両」から車番を照合し、「詳細」または「新規登録」を開きます。荷室の内側を測り、開口は扉や枠を除いて実際に通れる幅と高さを記録します。</p>
+<div class="columns">
+<figure><svg viewBox="0 0 300 214" role="img" aria-label="上面図。荷室内幅2350、内寸奥行6200、後部開口左端25ミリ">
+<text x="103" y="18">運転席側</text>
+<path d="M61 180V32H211V180" fill="#dceafa" stroke="#274c78" stroke-width="5"/>
+<path class="dim" d="M65 72H207M65 66V78M207 66V78M222 32H234M222 180H234M228 32V180"/>
+<text x="92" y="62">内幅 2,350</text><text transform="translate(250 64) rotate(90)">奥行 6,200</text>
+<path d="M61 180H76M196 180H211" stroke="#087569" stroke-width="7"/>
+<path d="M61 165V199M76 185V199M61 195H76" stroke="#087569"/><text x="82" y="201" fill="#087569">開口左端 25</text>
+</svg><figcaption>図2a　上から見た荷室。後部開口左端は左内壁から開口までの距離です。</figcaption></figure>
+<figure><svg viewBox="0 0 300 214" role="img" aria-label="後方図。荷室内高2350、後部開口幅2300、高さ2250ミリ">
+<rect x="56" y="28" width="174" height="148" fill="#c8daf2" stroke="#274c78" stroke-width="4"/>
+<rect x="68" y="46" width="150" height="130" fill="#eaf1ff" stroke="#2155d6" stroke-width="3"/>
+<path class="dim" d="M32 28H46M32 176H46M39 28V176M240 46H252M240 176H252M246 46V176M68 183V193M218 183V193M68 188H218"/>
+<text transform="translate(25 145) rotate(-90)">内高 2,350</text><text transform="translate(267 55) rotate(90)">開口高 2,250</text>
+<text x="93" y="115" fill="#2155d6">通れる範囲</text><text x="88" y="209">開口幅 2,300</text>
+</svg><figcaption>図2b　後ろから見た開口。高さ2,300 mmの機材は、この開口を立てたまま通せません。</figcaption></figure>
+</div>
+<p>図はデモ01号車の例です（単位 mm、縮尺は説明用）。最大積載量（kg）、柱などの障害物も登録します。ウイング車で横から入れる場合は、使う側の開口位置と寸法を設定します。「根拠」「確認日」を記入し、「登録して反映」を押します。</p>
+<p class="check"><b>寸法を確定する前の照合</b>　機材の外寸と重量、車番、荷室内寸、実際の開口を元の資料と照合し、右上の「保存」でマスターを含む版を残します。保存後も編集できます。変更した場合は配置を再計算してください。</p>
+<h2 id="layout"><span>03</span>条件を選び、全体の自動配置を見る</h2>
+<ol>
+<li>「案件・条件」で、数量をゼロから指定する場合は「新規」、既存の案を残して比べる場合は「案件複製」を選びます。デモを試す場合は初期の6種類16点をそのまま使えます。</li>
+<li>車番・搬入口と機材の数量を確認します。順位は小さい番号が先です。必ず守る前後関係は積み込みと荷降ろしの各欄で「順番を追加」から指定します。</li>
+<li>「反映して計算」または「反映して再計算」を押すと自動配置が始まります。すでに条件を反映済みなら「積載計画」の「全体を自動配置」からも実行できます。</li>
+</ol>
+<details><summary>通過余裕、機材間の隙間、探索回数とseedの決め方</summary>
+<p>「案件・条件」の「配置と探索の設定」に図解があります。</p>
+<dl>
+<dt>青／通過時の片側余裕</dt><dd>移動方向に対する左右それぞれの余裕です。幅980 mmで片側20 mmなら必要な通路幅は1,020 mmです。横積みでは車両の前後方向に余裕を取ります。</dd>
+<dt>緑／配置後の最小隙間</dt><dd>隣接する2点の間に残したい合計幅を指定します。例として厚さ3 mmの当て布を向かい合う面に1枚ずつ入れるなら6 mmです。すでに外寸に含めた厚みは重ねて入力しません。壁や柱との隙間には適用しません。通過余裕と同じ方向では大きい方を使います。</dd>
+<dt>割合から試す場合</dt><dd>選択した数量分の機材の底面短辺を並べ、中央の値（偶数なら中央2点の平均）を使います。割合を入力して「mm に換算して反映」を押すと、1 mm単位で切り上げた共通の隙間が入ります。保存されるのはmm値です。数量変更後は必要に応じて再換算してください。全機材に共通する安全な割合を示す機能ではありません。</dd>
+<dt>比較の手順</dt><dd>元の案を保存し、隙間を変更して「反映して再計算」を押します。積み残しと使用長を比較してください。隙間込みの面積比は、各機材と荷室の幅・奥行にそれぞれ隙間を足して面積を比較したものです。100%以下でも配置できる保証はありません。</dd>
+<dt>紫／探索回数とseed</dt><dd>探索回数は試す配置の数です。5回ごとに1回、seedから決めた並び順を使います。隙間の影響を比べるときは両方を固定してください。別の並び順を試すときは5回以上にしてseedを変えます。結果が同じこともあります。</dd>
+</dl>
+</details>
+<figure><img src="guide-plan.png" alt="デモの積載図。上部に16点中16点、重量1328 kg、上限3000 kg。手前が後方口"><figcaption>図3　上部で点数と重量、図で搬入口と機材の向きを確認します。「候補を比較」で他の案を見られます。</figcaption></figure>
+<p class="check">積み残しや重量超過がある場合は、車両と数量を見直します。配置に希望がなければ<a href="#review">05の連続再生</a>へ進みます。</p>
+<h2 id="adjust"><span>04</span>特別な扱いが必要な機材だけ修正する</h2>
+<p>比較用に自動配置案を「保存」します。例えば FOH-1 を先に積みたい場合は、3Dの「全体」に戻り、背景をドラッグして上から見下ろします。FOH-1 を希望位置へドラッグし、必要なら選択時に出るオレンジのボタンで90度ずつ回します。</p>
+<figure><img src="guide-buttons.png" alt="左から先積みを優先、並びを保って詰める、全体を自動配置"><figcaption>図4　左端の「先積みを優先」は、移動・回転で薄い紫から濃い紫に変わります。</figcaption></figure>
+<dl>
+<dt>特定の機材を先に積む → 先積みを優先</dt><dd>指定した機材を搬入口の反対側に寄せ、残りを配置します。先積み欄の × で指定を外せます。</dd>
+<dt>自分で決めた並びを生かす → 並びを保って詰める</dt><dd>向きを固定したまま奥へ詰めます。数値で直す場合は図の下の「機材の位置・向きを数値で編集」を開きます。</dd>
+<dt>全体をやり直す → 全体を自動配置</dt><dd>手動で決めた位置や向きも含めて計算し直します。</dd>
+</dl>
+<p>搬入先で最初に使う機材が決まっていれば「案件・条件」の荷降ろし順に指定します。現在の計算範囲は荷室と開口までです。会場内の動線や設置位置は含みません。</p>
+<h2 id="review"><span>05</span>積み込みと荷降ろしを連続再生する</h2>
+<figure><img src="guide-play.png" alt="積み込みを連続再生ボタン"><br><img src="guide-progress.png" alt="一時停止中。積み込みの16点中1点目"><figcaption>図5　再生を一時停止し、現在の機材と次の機材を照合します。図はデモの例です。</figcaption></figure>
+<ol>
+<li>「積載計画」で「3D」と「積み込み」を選択します。機材リストが種類別なら「順番別」に切り替え、「連続再生」を押します。</li>
+<li>希望の機材が先に入るか、途中で向きや順番に無理がないかを確認します。「全体」で戻り、「荷降ろし」に切り替えて「連続再生」を押し、最初に必要な機材が取り出せるか確認します。</li>
+<li>「検証レポート」で未積載、違反、警告、未評価の項目を読みます。全点を配置し必須条件を満たすまで連続再生はできません。</li>
+</ol>
+<p class="check"><b>問題があったら</b>　寸法や車両の違いは01・02、数量や順序は03、向きや重なりは04へ戻ります。修正後は両方向を再生し直し、確認した案を「保存」します。</p>
+<h2 id="sheet"><span>06</span>確認した案の手順書を出力する</h2>
+<figure><img src="guide-sheet.png" alt="積み込み手順書。積み込みと荷降ろしの切り替え、順序 CSV、印刷 / PDF保存"><figcaption>図6　「作業手順書」で対象の作業を選び、右端の「印刷 / PDF保存」を押します。</figcaption></figure>
+<p>案件名、車番、搬入口、点数、警告と先頭の機材を再生時の内容と照合します。位置は荷室の左奥下端から機材の左奥下端までの距離です。右がX、後方がY、上がZで、床置きではZは0です。</p>
+<p>印刷画面でPDF保存を選びます。積み込みと荷降ろしの両方が必要なら切り替えてそれぞれ保存し、車番と作業名をファイル名に入れると区別できます。「順序 CSV」で一覧も出力できます。</p>
+<h2 id="save">保存と復元</h2>
+<p>「保存」は案件とマスターを今のブラウザに記録します。「保存・履歴」から開けます。同じブラウザで同じホストの旧版を利用していた場合、保存履歴は共通です。片方で保存版を削除すると、もう片方からも開けなくなります。別の端末・ブラウザ・ホストには自動で引き継がれません。公開URLへの移行前やブラウザのデータ消去前に「完全 JSON 出力」で保管し、移行先で「JSON 復元」を使ってください。CSVだけでは完全復元できません。</p>
+<h2 id="terms">利用条件・免責事項</h2>
+<p><b>試用ライセンス（暫定版）</b>　© 2026 Loadform contributors. ブラウザでの評価・検証と、それに必要な端末への複製を許可します。権利のある出力物は検討用に保存・共有できます。法令で認められる場合を除き、独自コード・画面素材・文書の改変、再配布、再公開には権利者の別途の許可が必要です。<a href="third-party.txt">第三者のソフトウェア</a>には各ライセンスが適用されます。</p>
+<p><b>用途の制限</b>　実運搬や現場の作業指示に使用しないでください。床置き・指定開口からの直進を前提とし、軸重、荷崩れ、固定強度、作業者の動きなどは評価しません。検証通過は安全性や法令適合を証明しません。</p>
+<p><b>データ管理</b>　入力・共有の権限がある情報のみを使用してください。案件名、会場、車番、備考などが出力に含まれます。共有前に内容と宛先を確認し、必要なデータは別途バックアップしてください。</p>
+<p><b>保証と責任</b>　計算結果の正確性・完全性、特定目的への適合、継続提供、データの保持を保証しません。提供者の軽過失による損害賠償責任は、法令が許す範囲で通常かつ直接の損害に限ります。故意・重大な過失による場合や、法令上制限できない責任にはこの制限を適用しません。</p>
+</body></html>

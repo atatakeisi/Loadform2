@@ -1,0 +1,789 @@
+{
+  "schema": 1,
+  "engine": "0.1.0",
+  "notice": "試作・実運搬不可／参考シミュレーション",
+  "name": "サマーライブ 2027",
+  "venue": "ベイホール（架空）",
+  "date": "2027-07-24",
+  "vehicle": "V01",
+  "trucks": [
+    {
+      "id": "V01",
+      "name": "ボックス A",
+      "type": "T-V01",
+      "w": 2350,
+      "d": 6200,
+      "h": 2350,
+      "left": 25,
+      "door": 2300,
+      "high": 2250,
+      "max": 3000000,
+      "blocks": [],
+      "side": [],
+      "notes": "",
+      "revision": 1,
+      "evidence": "",
+      "verified": ""
+    },
+    {
+      "id": "V02",
+      "name": "ショート B",
+      "type": "T-V02",
+      "w": 1950,
+      "d": 4200,
+      "h": 2100,
+      "left": 25,
+      "door": 1900,
+      "high": 2000,
+      "max": 1500000,
+      "blocks": [],
+      "side": [],
+      "notes": "",
+      "revision": 1,
+      "evidence": "",
+      "verified": ""
+    }
+  ],
+  "units": [
+    {
+      "name": "ラインアレイ",
+      "id": "SP",
+      "type": "EQ-SP",
+      "category": "スピーカー",
+      "maker": "",
+      "model": "",
+      "variant": "フライトケース",
+      "method": "押し引き",
+      "w": 720,
+      "d": 840,
+      "h": 1040,
+      "g": 96000,
+      "q": 4,
+      "stock": 12,
+      "rot": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "rank": [
+        2,
+        3
+      ],
+      "mode": [
+        "自由",
+        "優先"
+      ],
+      "group": 3,
+      "handles": [
+        {
+          "face": "B",
+          "p": [
+            360,
+            840,
+            520
+          ],
+          "radius": 85,
+          "reach": 120,
+          "phase": "両方"
+        }
+      ],
+      "casters": [
+        {
+          "p": [
+            70,
+            70,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            70,
+            770,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            650,
+            70,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            650,
+            770,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        }
+      ],
+      "com": null,
+      "ties": [],
+      "fragile": [],
+      "notes": "",
+      "revision": 1,
+      "evidence": "",
+      "verified": ""
+    },
+    {
+      "name": "サブウーファー",
+      "id": "SUB",
+      "type": "EQ-SUB",
+      "category": "スピーカー",
+      "maker": "",
+      "model": "",
+      "variant": "フライトケース",
+      "method": "押し引き",
+      "w": 980,
+      "d": 760,
+      "h": 810,
+      "g": 115000,
+      "q": 2,
+      "stock": 12,
+      "rot": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "rank": [
+        4,
+        1
+      ],
+      "mode": [
+        "自由",
+        "優先"
+      ],
+      "group": 1,
+      "handles": [
+        {
+          "face": "B",
+          "p": [
+            490,
+            760,
+            405
+          ],
+          "radius": 85,
+          "reach": 120,
+          "phase": "両方"
+        }
+      ],
+      "casters": [
+        {
+          "p": [
+            70,
+            70,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            70,
+            690,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            910,
+            70,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            910,
+            690,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        }
+      ],
+      "com": null,
+      "ties": [],
+      "fragile": [],
+      "notes": "",
+      "revision": 1,
+      "evidence": "",
+      "verified": ""
+    },
+    {
+      "name": "アンプラック",
+      "id": "AMP",
+      "type": "EQ-AMP",
+      "category": "ラック",
+      "maker": "",
+      "model": "",
+      "variant": "フライトケース",
+      "method": "押し引き",
+      "w": 560,
+      "d": 720,
+      "h": 970,
+      "g": 84000,
+      "q": 3,
+      "stock": 12,
+      "rot": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "rank": [
+        3,
+        2
+      ],
+      "mode": [
+        "自由",
+        "優先"
+      ],
+      "group": 2,
+      "handles": [
+        {
+          "face": "B",
+          "p": [
+            280,
+            720,
+            485
+          ],
+          "radius": 85,
+          "reach": 120,
+          "phase": "両方"
+        }
+      ],
+      "casters": [
+        {
+          "p": [
+            70,
+            70,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            70,
+            650,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            490,
+            70,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            490,
+            650,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        }
+      ],
+      "com": null,
+      "ties": [],
+      "fragile": [],
+      "notes": "",
+      "revision": 1,
+      "evidence": "",
+      "verified": ""
+    },
+    {
+      "name": "ミキシング卓",
+      "id": "FOH",
+      "type": "EQ-FOH",
+      "category": "卓",
+      "maker": "",
+      "model": "",
+      "variant": "フライトケース",
+      "method": "押し引き",
+      "w": 1420,
+      "d": 660,
+      "h": 1050,
+      "g": 128000,
+      "q": 1,
+      "stock": 12,
+      "rot": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "rank": [
+        1,
+        4
+      ],
+      "mode": [
+        "自由",
+        "優先"
+      ],
+      "group": 4,
+      "handles": [
+        {
+          "face": "B",
+          "p": [
+            710,
+            660,
+            525
+          ],
+          "radius": 85,
+          "reach": 120,
+          "phase": "両方"
+        }
+      ],
+      "casters": [
+        {
+          "p": [
+            70,
+            70,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            70,
+            590,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            1350,
+            70,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            1350,
+            590,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        }
+      ],
+      "com": null,
+      "ties": [],
+      "fragile": [],
+      "notes": "",
+      "revision": 1,
+      "evidence": "",
+      "verified": ""
+    },
+    {
+      "name": "ケーブルケース",
+      "id": "CB",
+      "type": "EQ-CB",
+      "category": "配線",
+      "maker": "",
+      "model": "",
+      "variant": "フライトケース",
+      "method": "押し引き",
+      "w": 600,
+      "d": 520,
+      "h": 580,
+      "g": 55000,
+      "q": 4,
+      "stock": 12,
+      "rot": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "rank": [
+        3,
+        2
+      ],
+      "mode": [
+        "自由",
+        "優先"
+      ],
+      "group": 2,
+      "handles": [
+        {
+          "face": "B",
+          "p": [
+            300,
+            520,
+            290
+          ],
+          "radius": 85,
+          "reach": 120,
+          "phase": "両方"
+        }
+      ],
+      "casters": [
+        {
+          "p": [
+            70,
+            70,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            70,
+            450,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            530,
+            70,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            530,
+            450,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        }
+      ],
+      "com": null,
+      "ties": [],
+      "fragile": [],
+      "notes": "",
+      "revision": 1,
+      "evidence": "",
+      "verified": ""
+    },
+    {
+      "name": "工具ケース",
+      "id": "TOOL",
+      "type": "EQ-TOOL",
+      "category": "工具",
+      "maker": "",
+      "model": "",
+      "variant": "フライトケース",
+      "method": "押し引き",
+      "w": 540,
+      "d": 420,
+      "h": 440,
+      "g": 32000,
+      "q": 2,
+      "stock": 12,
+      "rot": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "rank": [
+        4,
+        1
+      ],
+      "mode": [
+        "自由",
+        "優先"
+      ],
+      "group": 1,
+      "handles": [
+        {
+          "face": "B",
+          "p": [
+            270,
+            420,
+            220
+          ],
+          "radius": 85,
+          "reach": 120,
+          "phase": "両方"
+        }
+      ],
+      "casters": [
+        {
+          "p": [
+            70,
+            70,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            70,
+            350,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            470,
+            70,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            470,
+            350,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        }
+      ],
+      "com": null,
+      "ties": [],
+      "fragile": [],
+      "notes": "",
+      "revision": 1,
+      "evidence": "",
+      "verified": ""
+    },
+    {
+      "name": "モニター",
+      "id": "MON",
+      "type": "EQ-MON",
+      "category": "スピーカー",
+      "maker": "",
+      "model": "",
+      "variant": "フライトケース",
+      "method": "押し引き",
+      "w": 750,
+      "d": 650,
+      "h": 750,
+      "g": 64000,
+      "q": 0,
+      "stock": 12,
+      "rot": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "rank": [
+        2,
+        3
+      ],
+      "mode": [
+        "自由",
+        "優先"
+      ],
+      "group": 3,
+      "handles": [
+        {
+          "face": "B",
+          "p": [
+            375,
+            650,
+            375
+          ],
+          "radius": 85,
+          "reach": 120,
+          "phase": "両方"
+        }
+      ],
+      "casters": [
+        {
+          "p": [
+            70,
+            70,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            70,
+            580,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            680,
+            70,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            680,
+            580,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        }
+      ],
+      "com": null,
+      "ties": [],
+      "fragile": [],
+      "notes": "",
+      "revision": 1,
+      "evidence": "",
+      "verified": ""
+    },
+    {
+      "name": "スタンドケース",
+      "id": "ST",
+      "type": "EQ-ST",
+      "category": "スタンド",
+      "maker": "",
+      "model": "",
+      "variant": "フライトケース",
+      "method": "押し引き",
+      "w": 1600,
+      "d": 450,
+      "h": 480,
+      "g": 45000,
+      "q": 0,
+      "stock": 12,
+      "rot": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "rank": [
+        1,
+        4
+      ],
+      "mode": [
+        "自由",
+        "優先"
+      ],
+      "group": 4,
+      "handles": [
+        {
+          "face": "B",
+          "p": [
+            800,
+            450,
+            240
+          ],
+          "radius": 85,
+          "reach": 120,
+          "phase": "両方"
+        }
+      ],
+      "casters": [
+        {
+          "p": [
+            70,
+            70,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            70,
+            380,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            1530,
+            70,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        },
+        {
+          "p": [
+            1530,
+            380,
+            0
+          ],
+          "swivel": 60,
+          "lock": true
+        }
+      ],
+      "com": null,
+      "ties": [],
+      "fragile": [],
+      "notes": "",
+      "revision": 1,
+      "evidence": "",
+      "verified": ""
+    }
+  ],
+  "edges": [
+    [],
+    []
+  ],
+  "entry": "後方",
+  "gap": 20,
+  "extra": 50000,
+  "budget": 10,
+  "seed": 42,
+  "version": 1,
+  "truck": {
+    "id": "V01",
+    "name": "ボックス A",
+    "type": "T-V01",
+    "w": 2350,
+    "d": 6200,
+    "h": 2350,
+    "left": 25,
+    "door": 2300,
+    "high": 2250,
+    "max": 3000000,
+    "blocks": [],
+    "side": [],
+    "notes": "",
+    "revision": 1,
+    "evidence": "",
+    "verified": ""
+  }
+}

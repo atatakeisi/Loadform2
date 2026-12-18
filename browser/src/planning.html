@@ -1,0 +1,33 @@
+<section class="pad"><h2>配置と探索の設定</h2>
+  <div class="planning">
+  <div class="transit"><h3>① 移動中の通路</h3>
+  <label>通過時の片側余裕（mm）<input name="gap" value="@gap@" type="number" min="0" max="10000"></label>
+  <svg viewBox="0 0 300 97" role="img" aria-label="機材の進行方向に対して左右それぞれに余裕を追加">
+  <path d="M42 5V91M258 5V91" stroke="#386595"/>
+  <path d="M43 15H257V83H43Z" fill="#c6defc"/>
+  <rect x="89" y="15" width="122" height="68" rx="4" fill="#2459ae"/>
+  <path d="M150 52V23m-7 7 7-7 7 7" stroke="white"/>
+  <text x="122" y="71" fill="white">進行方向</text>
+  <text x="51" y="54">↔</text><text x="222" y="54">↔</text></svg>
+  <b id="passWidth"></b><p>横積みでは車両の前後に余裕を取ります。開口・障害物・通路上の機材を確認します。</p></div>
+  <div class="parked"><h3>② 配置後の隙間</h3>
+  <label>機材間の最小隙間（mm）<input name="spacing" value="@spacing@" type="number" min="0" max="10000"></label>
+  <svg viewBox="0 0 300 97" role="img" aria-label="隣り合う機材の間に一つ分の隙間">
+  <rect x="14" y="15" width="105" height="68" rx="4" fill="#087569"/>
+  <rect x="181" y="15" width="105" height="68" rx="4" fill="#087569"/>
+  <text x="44" y="54" fill="white">機材 A</text><text x="211" y="54" fill="white">機材 B</text>
+  <path d="M124 50H176m-7 -5 7 5-7 5M131 45l-7 5 7 5" stroke="#087569"/></svg>
+  <b id="spaceSize"></b><p>前後・左右の機材間に確保します。壁は対象外です。通路と重なる部分は大きい方を採用します。</p></div>
+  <div class="searching"><h3>③ 探索方法</h3>
+  <div class="search-fields"><label>探索回数（1〜60）<input name="budget" value="@budget@" type="number" min="1" max="60"></label><label>乱数の初期値（seed）<input name="seed" value="@seed@" type="number" min="0" max="4294967295"></label></div>
+  <svg viewBox="0 0 300 97" role="img" aria-label="乱数を使う回の例。同じseedなら同じ並び、別のseedなら別の並びも試せます">
+  <text x="5" y="26">seed 42</text><text x="5" y="69">seed 43</text>
+  <path d="M75 21H132m-7 -5 7 5-7 5M75 64H132m-7 -5 7 5-7 5" stroke="#7043b1"/>
+<text x="154" y="26" fill="#7043b1">A　B　C</text><text x="154" y="69" fill="#7043b1">C　A　B</text></svg>
+  <b id="trialHint"></b><p>図は試す順番の例です。同じ条件と seed で再現できます。変えても最終案が同じ場合があります。</p></div>
+  </div>
+  <div class="space-calc"><b>隙間の目安を計算</b>　緩衝材の厚みが分かる場合は必要な合計厚を直接入力してください。割合は比較用です。
+  <div class="tools"><label>短辺の中央値に対する割合（%）<input type="number" name="ratio" step="0.1" min="0"></label>
+  <span id="ratioPreview"></span><button type="button" id="setSpacing" data-do="setSpacing">mm に換算して反映</button></div>
+  <div id="floorHint" aria-live="polite"></div></div>
+  <details><summary>座標の読み方（X・Y・Z）</summary>@axes@</details></section>
