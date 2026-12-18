@@ -183,6 +183,7 @@ fn solve(j: Job) -> Value {
             || u.handles.len() > 16
             || u.rank.iter().any(|v| !(0..=9999).contains(v))
             || u.rot.iter().any(|r| !(0..4).contains(r))
+            || u.rot.iter().collect::<HashSet<_>>().len() != u.rot.len()
             || u.mode
                 .iter()
                 .any(|m| !matches!(m.as_str(), "自由" | "優先" | "厳守"))

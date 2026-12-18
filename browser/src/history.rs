@@ -72,7 +72,12 @@ async fn run(action: &Action) -> Result<(Vec<V>, i64), JsValue> {
             JsFuture::from(Promise::all(&both)).await?;
             let keys = Array::from(&b.result()?);
             for (i, item) in Array::from(&a.result()?).iter().enumerate() {
-                let mut row = decode(&item)?;
+                let Ok(mut row) = decode(&item) else {
+                    continue;
+                };
+                if !row.is_object() || !row["s"].is_object() {
+                    continue;
+                }
                 row["key"] = json!(keys.get(i as u32).as_f64().unwrap_or_default() as u32);
                 rows.push(row);
             }
@@ -89,7 +94,12 @@ async fn run(action: &Action) -> Result<(Vec<V>, i64), JsValue> {
                 let insert = || -> Result<(), JsValue> {
                     let mut next = n(&snapshot["version"]);
                     for row in Array::from(&r.result()?).iter() {
-                        let v = js_sys::Reflect::get(&row, &"s".into())?;
+                        let Ok(v) = js_sys::Reflect::get(&row, &"s".into()) else {
+                            continue;
+                        };
+                        if !v.is_object() {
+                            continue;
+                        }
                         if prop(&v, "name") == t(&snapshot["name"]) {
                             next = next.max(
                                 js_sys::Reflect::get(&v, &"version".into())?
@@ -176,7 +186,7 @@ impl App {
             return Ok(());
         }
         if self.modified {
-            self.apply()?
+            self.apply(false)?
         }
         self.saving = true;
         start(Action::Save(self.s.clone()), false);

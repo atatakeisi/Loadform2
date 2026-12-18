@@ -181,6 +181,11 @@ fn priority_respects_rotation_opening_and_obstacles() {
         json!({"i":0,"x":50,"y":0,"z":0,"r":1})
     );
     j["truck"]["blocks"] = json!([[70, 80, 30, 50]]);
+    assert_eq!(
+        run(&j)["plan"]["boxes"][0],
+        json!({"i":0,"x":50,"y":130,"z":0,"r":1})
+    );
+    j["truck"]["blocks"] = json!([[70, 220, 30, 50]]);
     assert!(run(&j)["error"].is_string());
 }
 
@@ -315,4 +320,64 @@ fn lean_clearance_vectors() {
         assert_eq!(has("SPACING"), fields[3] == "SPACING", "{line}");
         assert_eq!(has("BOUNDS"), fields[4] == "true", "{line}");
     }
+}
+
+#[test]
+fn rear_grip_respects_door_opening_frame() {
+    let mut j = base();
+    j["truck"] = json!({"w":2000,"d":3000,"h":2000,"door":1000,"left":500,"high":1000,"max":1000000,"blocks":[],"side":[],"evidence":"ok"});
+    j["units"] = json!([{"id":"A","w":500,"d":500,"h":1000,"g":1000,"q":1,"stock":1,"rot":[0],"rank":[1,1],"mode":["自由","自由"],"handles":[{"face":"B","p":[250,500,960],"radius":80,"reach":200,"phase":"両方"}],"evidence":"ok"}]);
+    j["plan"] = json!({"boxes":[{"i":0,"x":500,"y":2500,"z":0,"r":0}],"order":[[0],[0]]});
+    let over_high = run(&j);
+    assert_eq!(over_high["checks"]["取っ手空間"], "FAIL");
+    assert_eq!(over_high["warnings"].as_array().unwrap().len(), 2);
+    j["units"][0]["handles"][0]["p"] = json!([40, 500, 500]);
+    assert_eq!(run(&j)["checks"]["取っ手空間"], "FAIL");
+    j["units"][0]["handles"][0]["p"] = json!([250, 500, 500]);
+    assert_eq!(run(&j)["checks"]["取っ手空間"], "PASS");
+}
+
+#[test]
+fn transitive_order_cycle_avoided_during_search() {
+    // When another valid lane exists, avoiding the transitive cycle A -> B -> C -> A finds a full plan.
+    let mut j = base();
+    j["truck"] = json!({"w":1500,"d":2000,"h":1000,"door":1500,"left":0,"high":1000,"max":100000,"blocks":[],"side":[],"evidence":""});
+    j["units"] = json!([
+        {"id":"D","w":500,"d":1500,"h":500,"g":1000,"q":1,"stock":1,"rot":[0],"rank":[1,1],"mode":["自由","自由"],"handles":[],"evidence":""},
+        {"id":"A","w":500,"d":1000,"h":500,"g":1000,"q":1,"stock":1,"rot":[0],"rank":[1,1],"mode":["自由","自由"],"handles":[],"evidence":""},
+        {"id":"B","w":1000,"d":450,"h":500,"g":1000,"q":1,"stock":1,"rot":[0],"rank":[1,1],"mode":["自由","自由"],"handles":[],"evidence":""},
+        {"id":"C","w":500,"d":400,"h":500,"g":1000,"q":1,"stock":1,"rot":[0],"rank":[1,1],"mode":["自由","自由"],"handles":[],"evidence":""}
+    ]);
+    j["edges"] = json!([[["C", "A"]], []]);
+    j["trial"] = json!(2);
+    let r = run(&j);
+    assert_eq!(r["report"]["hard"], true, "{r}");
+    assert_eq!(r["state"], "found", "{r}");
+
+    // When B blocks the entire truck width, C is skipped rather than creating a STRICT violation.
+    let mut tight = base();
+    tight["truck"] = json!({"w":1000,"d":2000,"h":1000,"door":1000,"left":0,"high":1000,"max":100000,"blocks":[],"side":[],"evidence":""});
+    tight["units"] = json!([
+        {"id":"A","w":500,"d":1000,"h":500,"g":1000,"q":1,"stock":1,"rot":[0],"rank":[1,1],"mode":["自由","自由"],"handles":[],"evidence":""},
+        {"id":"B","w":1000,"d":450,"h":500,"g":1000,"q":1,"stock":1,"rot":[0],"rank":[1,1],"mode":["自由","自由"],"handles":[],"evidence":""},
+        {"id":"C","w":500,"d":400,"h":500,"g":1000,"q":1,"stock":1,"rot":[0],"rank":[1,1],"mode":["自由","自由"],"handles":[],"evidence":""}
+    ]);
+    tight["edges"] = json!([[["C", "A"]], []]);
+    tight["trial"] = json!(2);
+    let rt = run(&tight);
+    assert_eq!(rt["report"]["hard"], true, "{rt}");
+    assert_eq!(rt["state"], "partial", "{rt}");
+}
+
+#[test]
+fn duplicate_rot_and_tampered_duplicate_id() {
+    let mut j = base();
+    j["units"][0]["rot"] = json!([0, 0]);
+    assert!(run(&j)["error"].is_string());
+    let mut t = base();
+    t["plan"] = json!({"boxes":[{"i":0,"r":3,"x":0,"y":0,"z":0},{"i":0,"r":0,"x":0,"y":0,"z":0}],"order":[[0],[0]]});
+    let r = run(&t);
+    assert_eq!(r["mass"], 100);
+    assert!(r["issues"].as_array().unwrap().iter().any(|v| v[0] == "ROT"));
+    assert!(r["issues"].as_array().unwrap().iter().any(|v| v[0] == "ID"));
 }

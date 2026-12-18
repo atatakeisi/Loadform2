@@ -1,4 +1,30 @@
 use super::*;
+type Bits = [u64; 5];
+fn bit_has(b: &Bits, i: usize) -> bool {
+    (b[i / 64] & (1u64 << (i % 64))) != 0
+}
+fn bit_set(b: &mut Bits, i: usize) {
+    b[i / 64] |= 1u64 << (i % 64);
+}
+fn bit_or(dst: &mut Bits, src: &Bits) {
+    for (d, s) in dst.iter_mut().zip(src.iter()) {
+        *d |= *s;
+    }
+}
+fn add_edge(reach: &mut [Bits], from: usize, to: usize) {
+    if bit_has(&reach[from], to) {
+        return;
+    }
+    let tail = reach[to];
+    bit_set(&mut reach[from], to);
+    bit_or(&mut reach[from], &tail);
+    let updated = reach[from];
+    for row in reach.iter_mut() {
+        if bit_has(row, from) {
+            bit_or(row, &updated);
+        }
+    }
+}
 // Precedence edges are rebuilt for each operation after packing.
 fn topo(j: &Job, a: &Items, ids: &[usize], k: usize, geom: &[(usize, usize)]) -> Vec<usize> {
     let mut out = vec![vec![]; a.len()];
@@ -84,11 +110,33 @@ pub(super) fn pack(j: &Job, a: &Items, door: &Door) -> Result<Plan, usize> {
         .blocks
         .iter()
         .map(|[x, y, w, d]| match door.dir {
-            Direction::Rear => (*x, x + w, *y, None),
+            Direction::Rear => (*x, x + w, y + d, None),
             Direction::Left => (*y, y + d, t.w - x, None),
             Direction::Right => (*y, y + d, x + w, None),
         })
         .collect();
+    let mut reach = [vec![[0u64; 5]; a.len()], vec![[0u64; 5]; a.len()]];
+    for (k, table) in reach.iter_mut().enumerate() {
+        let mut any = false;
+        for u in 0..a.len() {
+            for v in 0..a.len() {
+                if before(j, a[u], a[v], k) {
+                    bit_set(&mut table[u], v);
+                    any = true;
+                }
+            }
+        }
+        if any {
+            for m in 0..a.len() {
+                let mid = table[m];
+                for row in table.iter_mut() {
+                    if bit_has(row, m) {
+                        bit_or(row, &mid);
+                    }
+                }
+            }
+        }
+    }
     let mut geom = vec![];
     for i in ids {
         let u = a[i];
@@ -96,9 +144,7 @@ pub(super) fn pack(j: &Job, a: &Items, door: &Door) -> Result<Plan, usize> {
         if pin.is_some()
             && (mass + u.g > t.max
                 || u.h > door.high
-                || a.iter()
-                    .enumerate()
-                    .any(|(n, other)| fixed[n].is_none() && before(j, other, u, 0)))
+                || (0..a.len()).any(|n| fixed[n].is_none() && bit_has(&reach[0][n], i)))
         {
             return Err(i);
         }
@@ -141,14 +187,10 @@ pub(super) fn pack(j: &Job, a: &Items, door: &Door) -> Result<Plan, usize> {
                         continue;
                     }
                     let Some(o) = other else {
-                        if door.dir != Direction::Rear {
-                            y = y.max(h);
-                            continue;
-                        }
-                        ok = false;
-                        break;
+                        y = y.max(h);
+                        continue;
                     };
-                    if before(j, u, a[o], 0) || before(j, a[o], u, 1) {
+                    if x + w + c > b && e + c > x && (bit_has(&reach[0][i], o) || bit_has(&reach[1][o], i)) {
                         ok = false;
                         break;
                     }
@@ -195,7 +237,9 @@ pub(super) fn pack(j: &Job, a: &Items, door: &Door) -> Result<Plan, usize> {
             for &(l, b, _, o) in &segments {
                 if x + w + c > l && x < b + c {
                     if let Some(o) = o {
-                        geom.push((o, i))
+                        geom.push((o, i));
+                        add_edge(&mut reach[0], o, i);
+                        add_edge(&mut reach[1], i, o);
                     }
                 }
             }

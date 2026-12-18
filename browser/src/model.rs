@@ -58,9 +58,10 @@ pub fn num(x: i64) -> String {
     out
 }
 pub fn kg(x: i64) -> String {
-    let mut s = num(x / 1000);
-    if x % 1000 != 0 {
-        s.push_str(format!(".{:03}", x % 1000).trim_end_matches('0'))
+    let abs = x.unsigned_abs();
+    let mut s = format!("{}{}", if x < 0 { "-" } else { "" }, num((abs / 1000) as i64));
+    if !abs.is_multiple_of(1000) {
+        s.push_str(format!(".{:03}", abs % 1000).trim_end_matches('0'))
     }
     s
 }
@@ -212,6 +213,7 @@ pub fn master_ok(v: &V, is_truck: bool) -> R {
             && range(&v["group"], 0, 100000)
             && (1..=4).contains(&arr(&v["rot"]).len())
             && arr(&v["rot"]).iter().all(|r| range(r, 0, 3))
+            && arr(&v["rot"]).iter().map(n).collect::<HashSet<_>>().len() == arr(&v["rot"]).len()
             && arr(&v["rank"]).len() == 2
             && arr(&v["mode"]).len() == 2
             && (0..2).all(|i: usize| {
@@ -376,10 +378,10 @@ pub fn rank(results: &mut Vec<V>, candidate: V, pinned: bool) {
         (
             r["hard"] != true,
             arr(&r["missing"]).len(),
-            if pinned { 0 } else { n(&r["length"]) },
+            if pinned { 0 } else { n(&r["extent"]) },
             n(&r["inversions"]),
             arr(&r["warnings"]).len(),
-            n(&r["length"]),
+            n(&r["extent"]),
         )
     });
     if results[0]["report"]["hard"] == true {
@@ -416,5 +418,25 @@ mod tests {
     fn decimal() {
         assert_eq!(grams("32.125"), Ok(32125));
         assert!(grams("32.1234").is_err());
+        assert_eq!(kg(-500), "-0.5");
+        assert_eq!(kg(1250), "1.25");
+    }
+    #[test]
+    fn wing_rank_uses_extent_and_rot_rejects_duplicates() {
+        let mut s = valid(parse(SAMPLE).unwrap()).unwrap();
+        s["units"][0]["rot"] = json!([0, 0]);
+        assert!(valid(s).is_err());
+        let mut results = vec![];
+        rank(
+            &mut results,
+            json!({"plan":{"boxes":[1]},"report":{"hard":true,"missing":[],"length":5920,"extent":1900,"inversions":33,"warnings":[1,2]}}),
+            false,
+        );
+        rank(
+            &mut results,
+            json!({"plan":{"boxes":[2]},"report":{"hard":true,"missing":[],"length":6080,"extent":1560,"inversions":0,"warnings":[]}}),
+            false,
+        );
+        assert_eq!(results[0]["report"]["extent"], 1560);
     }
 }

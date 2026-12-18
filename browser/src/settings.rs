@@ -228,7 +228,8 @@ impl App {
             .parse::<f64>()
             .ok()
             .filter(|r| r.is_finite() && *r >= 0.)
-            .map(|r| (r * median / 100.).ceil() as i64);
+            .map(|r| (r * median / 100.).ceil() as i64)
+            .filter(|m| *m <= 10000);
         text(
             "#ratioPreview",
             &format!(
@@ -236,9 +237,9 @@ impl App {
                 mm.map(|m| format!("→ {m} mm")).unwrap_or_default()
             ),
         );
-        mm.filter(|m| *m <= 10000)
+        mm
     }
-    pub fn apply(&mut self) -> R {
+    pub fn apply(&mut self, notify: bool) -> R {
         let mut s = self.s.clone();
         for k in ["name", "venue", "date", "vehicle", "entry"] {
             s[k] = json!(input(k))
@@ -308,7 +309,9 @@ impl App {
                 solve(&j)?;
             }
             self.replace(next, 1, true);
-            toast("変更を反映しました。再計算してください")
+            if notify {
+                toast("変更を反映しました。再計算してください")
+            }
         }
         self.modified = false;
         Ok(())

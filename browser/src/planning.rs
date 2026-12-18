@@ -25,15 +25,20 @@ pub fn update(c: &mut V, bx: V) {
         *x = bx
     }
 }
+pub fn next_rotation(u: &V, cur: i64) -> Option<(i64, i64)> {
+    let allowed = arr(&u["rot"]);
+    (1..=3)
+        .map(|step| (step, (cur + step) % 4))
+        .find(|(_, r)| allowed.contains(&json!(r)))
+}
 pub fn rotate(u: &V, bx: &mut V) -> R {
-    let r = (n(&bx["r"]) + 1) % 4;
-    need(
-        arr(&u["rot"]).contains(&json!(r)),
-        "この向きへの回転は許可されていません",
-    )?;
+    let cur = n(&bx["r"]);
+    let (_, r) = next_rotation(u, cur)
+        .ok_or_else(|| "他の向きへの回転は許可されていません".to_string())?;
+    let [ow, od, _] = size(u, cur);
     let [w, d, _] = size(u, r);
-    bx["x"] = json!(n(&bx["x"]) + (d - w) / 2);
-    bx["y"] = json!(n(&bx["y"]) + (w - d) / 2);
+    bx["x"] = json!(n(&bx["x"]) + (ow - w) / 2);
+    bx["y"] = json!(n(&bx["y"]) + (od - d) / 2);
     bx["r"] = json!(r);
     Ok(())
 }
@@ -71,6 +76,8 @@ pub struct Search {
 }
 impl Drop for Search {
     fn drop(&mut self) {
+        self.worker.set_onmessage(None);
+        self.worker.set_onerror(None);
         self.worker.terminate()
     }
 }
@@ -370,5 +377,26 @@ impl App {
                 .cloned()
                 .collect(),
         )
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rotate_skips_disallowed_angles() {
+        let u = json!({"w":1000,"d":600,"h":500,"rot":[0,2]});
+        let mut bx = json!({"i":0,"x":100,"y":200,"z":0,"r":0});
+        rotate(&u, &mut bx).unwrap();
+        assert_eq!(bx, json!({"i":0,"x":100,"y":200,"z":0,"r":2}));
+        rotate(&u, &mut bx).unwrap();
+        assert_eq!(bx, json!({"i":0,"x":100,"y":200,"z":0,"r":0}));
+        let u2 = json!({"w":1000,"d":600,"h":500,"rot":[0,1,3]});
+        rotate(&u2, &mut bx).unwrap();
+        assert_eq!(bx, json!({"i":0,"x":300,"y":0,"z":0,"r":1}));
+        rotate(&u2, &mut bx).unwrap();
+        assert_eq!(bx, json!({"i":0,"x":300,"y":0,"z":0,"r":3}));
+        let fixed = json!({"w":1000,"d":600,"h":500,"rot":[0]});
+        bx["r"] = json!(0);
+        assert!(rotate(&fixed, &mut bx).is_err());
     }
 }

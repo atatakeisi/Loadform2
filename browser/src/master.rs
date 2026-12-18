@@ -413,6 +413,7 @@ impl App {
                 .remove(i);
             }
             "mirror" => {
+                let mut capped = false;
                 for key in ["handles", "casters"] {
                     let list = u[key].as_array_mut().unwrap();
                     for mut g in list.clone() {
@@ -421,9 +422,16 @@ impl App {
                             g["face"] = json!(if g["face"] == "L" { "R" } else { "L" })
                         }
                         if !list.iter().any(|v| v["p"] == g["p"]) {
+                            if list.len() >= 16 {
+                                capped = true;
+                                break;
+                            }
                             list.push(g)
                         }
                     }
+                }
+                if capped {
+                    toast("上限16件に達したため一部を省略しました")
                 }
             }
             _ => {

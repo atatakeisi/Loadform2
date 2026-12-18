@@ -314,9 +314,11 @@ impl App {
         let active = self.active();
         let mut s=format!("<div class='layout'><section><div class='head bar load-head'><div class='row'><h2>積載図</h2><span class='pill'>試作・実運搬不可</span></div>{}{}</div><div class='stage'><div id='scene' style='width:100%;height:100%'></div><div class='float tools'>{}{}{}",self.metrics(&a),tabs("view",self.view,&VIEWS),if self.flow{""}else{status(c)},btn("axes","XYZ 図解","compact"),btn("labels",if self.labels{"IDを隠す"}else{"IDを表示"},"compact"));
         if let Some(i) = active.filter(|_| self.step.is_none()) {
+            let step = planning::next_rotation(&a[i], n(&box_for(c, i)["r"]))
+                .map_or(1, |(s, _)| s);
             s += &btn(
                 &format!("turn:{i}"),
-                &format!("↻ {} を90°回転", e(&a[i]["key"])),
+                &format!("↻ {} を{}°回転", e(&a[i]["key"]), step * 90),
                 "turn-button",
             )
         }

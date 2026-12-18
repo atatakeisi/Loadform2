@@ -118,7 +118,7 @@ impl App {
         }
         if self.modified && matches!(a, "page" | "new" | "duplicate") {
             if a == "duplicate" {
-                self.apply()?
+                self.apply(false)?
             } else if !confirm("編集中の条件を破棄しますか？") {
                 return Ok(());
             }
@@ -184,9 +184,9 @@ impl App {
                 self.mark();
                 return Ok(());
             }
-            "applyOnly" => self.apply()?,
+            "applyOnly" => self.apply(true)?,
             "apply" => {
-                self.apply()?;
+                self.apply(false)?;
                 return self.calculate(vec![]);
             }
             "run" => return self.calculate(vec![]),

@@ -37,6 +37,7 @@ pub(super) fn audit(j: &Job, a: &Items, p: &Plan, door: &Door) -> Value {
     let mut length = 0;
     let mut extent = 0;
     let mut rect = vec![None; a.len()];
+    let mut seen_box = vec![false; a.len()];
     let mut inv = 0;
     let obs: Vec<_> = t
         .blocks
@@ -46,10 +47,11 @@ pub(super) fn audit(j: &Job, a: &Items, p: &Plan, door: &Door) -> Value {
     macro_rules! fail{($($x:expr),*)=>{if issues.len()<500{issues.push(json!([$($x),*]))}}}
     for b in &p.boxes {
         let i = b.i;
-        if i >= a.len() || rect[i].is_some() {
+        if i >= a.len() || seen_box[i] {
             fail!("ID", i);
             continue;
         }
+        seen_box[i] = true;
         let u = a[i];
         mass += u.g;
         if !u.rot.contains(&b.r) {
@@ -162,7 +164,16 @@ pub(super) fn audit(j: &Job, a: &Items, p: &Plan, door: &Door) -> Value {
                 }
                 let g = access(u, b, h);
                 let outside = match door.dir {
-                    Direction::Rear => g[0] < 0 || g[1] < 0 || g[3] > t.w,
+                    Direction::Rear => {
+                        let through = g[4] > t.d;
+                        g[0] < 0
+                            || g[1] < 0
+                            || g[3] > t.w
+                            || (through
+                                && (g[0] < door.start
+                                    || g[3] > door.start + door.span
+                                    || g[5] > door.high))
+                    }
                     Direction::Left | Direction::Right => {
                         let through = g[0] < 0 || g[3] > t.w;
                         g[1] < 0

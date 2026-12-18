@@ -37,6 +37,7 @@ impl App {
         need(matches!(self.page, 2 | 3), "マスター画面を開いてください")?;
         let mut reader = csv::ReaderBuilder::new()
             .has_headers(false)
+            .flexible(true)
             .from_reader(s.trim_start_matches('\u{feff}').as_bytes());
         let mut rows = vec![];
         for row in reader.records() {
