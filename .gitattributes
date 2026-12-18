@@ -1,3 +1,5 @@
 docs/pkg/loadform.js linguist-generated=true
 docs/pkg/loadform_bg.wasm binary
 *.png binary
+formal/*.lean linguist-language=lean4
+tests/*.mjs linguist-vendored=true
