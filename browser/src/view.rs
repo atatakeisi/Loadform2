@@ -193,13 +193,27 @@ impl App {
         }
         s
     }
+    fn heavy_notice(&self) -> String {
+        let heavy: Vec<_> = arr(&self.s["units"])
+            .iter()
+            .filter(|u| n(&u["q"]) > 0 && n(&u["g"]) >= 100_000)
+            .map(|u| format!("{}（{} kg）", t(&u["id"]), kg(n(&u["g"]))))
+            .collect();
+        if heavy.is_empty() {
+            return String::new();
+        }
+        format!(
+            "<div class='law-note' role='note'><b>法令参考（単体 100 kg 以上の機材）：</b>{}が含まれます。実車の積卸し作業では、労働安全衛生規則第151条の70等により積卸し作業指揮者の選任等が必要になる場合があります（本アプリは法令適合を判定しません）。</div>",
+            esc(&heavy.join("、"))
+        )
+    }
     fn report(&self) -> String {
         let c = self.current();
         let r = &c["report"];
-        format!("{}<section><div class='head bar'><h2>独立検証　{}</h2>{}</div><div class='legend-bar'><b>判定の意味：</b><span><span class='pass'>PASS</span> モデル内OK</span><span><span class='bad'>FAIL</span> 違反・干渉あり</span><span><span class='pill'>UNKNOWN</span> 情報不足</span><span><span class='pill'>NOT_EVALUATED</span> 対象外・未評価</span><span><span class='pill'>UNSUPPORTED</span> 未対応</span></div>{}<p class='hint-box'>「取っ手空間」は警告扱いのため、FAIL でもモデル内必須条件の通過判定・連続再生には影響しません。</p></section><section class='pad'><h2>検証記録</h2>Engine 0.1.0　seed {}　予算 {}　試行 {}　{}<p>重量 {} / {} kg　片側余裕 {} mm　最小隙間 {} mm　逆転 {} 件</p>{}<details><summary>判定データ（工程 0＝積込、1＝荷降）</summary><pre>{}</pre></details></section>",self.problems(),status(c),b("print","印刷"),self.checks(),self.s["seed"],self.s["budget"],e(&c["trial"]),e(&c["state"]),kg(n(&r["mass"])),kg(n(&truck(&self.s)["max"])),self.s["gap"],self.s["spacing"],r["inversions"],self.issues(c),esc(&serde_json::to_string_pretty(&json!([r["issues"],r["warnings"]])).unwrap()))
+        format!("{}{}<section><div class='head bar'><h2>独立検証　{}</h2>{}</div><div class='legend-bar'><b>判定の意味：</b><span><span class='pass'>PASS</span> モデル内OK</span><span><span class='bad'>FAIL</span> 違反・干渉あり</span><span><span class='pill'>UNKNOWN</span> 情報不足</span><span><span class='pill'>NOT_EVALUATED</span> 対象外・未評価</span><span><span class='pill'>UNSUPPORTED</span> 未対応</span></div>{}<p class='hint-box'>「取っ手空間」は警告扱いのため、FAIL でもモデル内必須条件の通過判定・連続再生には影響しません。</p></section><section class='pad'><h2>検証記録</h2>Engine 0.1.0　seed {}　予算 {}　試行 {}　{}<p>重量 {} / {} kg　片側余裕 {} mm　最小隙間 {} mm　逆転 {} 件</p>{}<details><summary>判定データ（工程 0＝積込、1＝荷降）</summary><pre>{}</pre></details></section>",self.problems(),self.heavy_notice(),status(c),b("print","印刷"),self.checks(),self.s["seed"],self.s["budget"],e(&c["trial"]),e(&c["state"]),kg(n(&r["mass"])),kg(n(&truck(&self.s)["max"])),self.s["gap"],self.s["spacing"],r["inversions"],self.issues(c),esc(&serde_json::to_string_pretty(&json!([r["issues"],r["warnings"]])).unwrap()))
     }
     fn instructions(&self) -> String {
-        format!("{}<section class='sheet'><div class='head bar'><h2>{}手順書　{} 点</h2>{}<div class='tools'>{}{}{}</div></div>{AXES}<div class='sheet-gaps'>通過時の片側余裕 {} mm　機材間の最小隙間 {} mm</div><div class='orders'>{}</div></section>",self.problems(),PHASE[self.phase],self.seq().len(),status(self.current()),tabs("phase",self.phase,&PHASE),b("order","順序 CSV"),btn("print","印刷 / PDF保存","primary"),self.s["gap"],self.s["spacing"],self.orders(false))
+        format!("{}{}<section class='sheet'><div class='head bar'><h2>{}手順書　{} 点</h2>{}<div class='tools'>{}{}{}</div></div>{AXES}<div class='sheet-gaps'>通過時の片側余裕 {} mm　機材間の最小隙間 {} mm</div><div class='orders'>{}</div></section>",self.problems(),self.heavy_notice(),PHASE[self.phase],self.seq().len(),status(self.current()),tabs("phase",self.phase,&PHASE),b("order","順序 CSV"),btn("print","印刷 / PDF保存","primary"),self.s["gap"],self.s["spacing"],self.orders(false))
     }
     pub fn compare(&self) {
         let mut rows = String::new();
@@ -463,7 +477,7 @@ impl App {
             .iter()
             .map(|i| size(&a[id(i)], 0).iter().product::<i64>())
             .sum::<i64>();
-        s+=&format!("</div><div class='bottom bar'>取っ手干渉 {} 箇所 {}</div></section><section class='pad'>配置候補 {} 案　表示中 {}<small>希望順の逆転 {} 件　容積利用率 {:.1}%</small><small>{}の未使用{} {} mm</small></section></aside></div>{}<details class='position-editor' {}><summary>機材の位置・向きを数値で編集</summary><div class='orders'>{}</div></details><div class='print'>{}</div>",grips(r),btn("page:4","検証結果 →","link"),arr(&self.s["choices"]).len(),id(&self.s["selected"])+1,r["inversions"],volume as f64*100./size(v,0).iter().product::<i64>()as f64,e(&self.s["entry"]),if self.wing(){"幅"}else{"長"},(n(&v[if self.wing(){"w"}else{"d"}])-n(&r["extent"])).max(0),self.problems(),if self.editor{"open"}else{""},self.orders(true),self.checks());
+        s+=&format!("</div><div class='bottom bar'>取っ手干渉 {} 箇所 {}</div></section><section class='pad'>配置候補 {} 案　表示中 {}<small>希望順の逆転 {} 件　容積利用率 {:.1}%</small><small>{}の未使用{} {} mm</small></section></aside></div>{}{}<details class='position-editor' {}><summary>機材の位置・向きを数値で編集</summary><div class='orders'>{}</div></details><div class='print'>{}</div>",grips(r),btn("page:4","検証結果 →","link"),arr(&self.s["choices"]).len(),id(&self.s["selected"])+1,r["inversions"],volume as f64*100./size(v,0).iter().product::<i64>()as f64,e(&self.s["entry"]),if self.wing(){"幅"}else{"長"},(n(&v[if self.wing(){"w"}else{"d"}])-n(&r["extent"])).max(0),self.problems(),self.heavy_notice(),if self.editor{"open"}else{""},self.orders(true),self.checks());
         s
     }
     pub fn render(&mut self) {

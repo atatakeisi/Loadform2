@@ -993,6 +993,20 @@ dialog > .tools:last-child:not(:empty) {
   border-radius: 6px;
   font-size: 12px;
 }
+.law-note {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border: 1px solid #f0d7a7;
+  border-left: 4px solid #bc6800;
+  background: #fff8eb;
+  color: #6b4308;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.law-note b {
+  color: #8f4f00;
+}
 .legend-bar {
   display: flex;
   flex-wrap: wrap;
