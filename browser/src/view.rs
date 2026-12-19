@@ -196,7 +196,7 @@ impl App {
     fn report(&self) -> String {
         let c = self.current();
         let r = &c["report"];
-        format!("{}<section><div class='head bar'><h2>独立検証　{}</h2>{}</div>{}<p class='pad'><small>「取っ手空間」は警告扱いのため、FAIL でもモデル内必須条件の通過判定・連続再生には影響しません。</small></p></section><section class='pad'><h2>検証記録</h2>Engine 0.1.0　seed {}　予算 {}　試行 {}　{}<p>重量 {} / {} kg　片側余裕 {} mm　最小隙間 {} mm　逆転 {} 件</p>{}<details><summary>判定データ（工程 0＝積込、1＝荷降）</summary><pre>{}</pre></details></section>",self.problems(),status(c),b("print","印刷"),self.checks(),self.s["seed"],self.s["budget"],e(&c["trial"]),e(&c["state"]),kg(n(&r["mass"])),kg(n(&truck(&self.s)["max"])),self.s["gap"],self.s["spacing"],r["inversions"],self.issues(c),esc(&serde_json::to_string_pretty(&json!([r["issues"],r["warnings"]])).unwrap()))
+        format!("{}<section><div class='head bar'><h2>独立検証　{}</h2>{}</div><div class='legend-bar'><b>判定の意味：</b><span><span class='pass'>PASS</span> モデル内OK</span><span><span class='bad'>FAIL</span> 違反・干渉あり</span><span><span class='pill'>UNKNOWN</span> 情報不足</span><span><span class='pill'>NOT_EVALUATED</span> 対象外・未評価</span><span><span class='pill'>UNSUPPORTED</span> 未対応</span></div>{}<p class='hint-box'>「取っ手空間」は警告扱いのため、FAIL でもモデル内必須条件の通過判定・連続再生には影響しません。</p></section><section class='pad'><h2>検証記録</h2>Engine 0.1.0　seed {}　予算 {}　試行 {}　{}<p>重量 {} / {} kg　片側余裕 {} mm　最小隙間 {} mm　逆転 {} 件</p>{}<details><summary>判定データ（工程 0＝積込、1＝荷降）</summary><pre>{}</pre></details></section>",self.problems(),status(c),b("print","印刷"),self.checks(),self.s["seed"],self.s["budget"],e(&c["trial"]),e(&c["state"]),kg(n(&r["mass"])),kg(n(&truck(&self.s)["max"])),self.s["gap"],self.s["spacing"],r["inversions"],self.issues(c),esc(&serde_json::to_string_pretty(&json!([r["issues"],r["warnings"]])).unwrap()))
     }
     fn instructions(&self) -> String {
         format!("{}<section class='sheet'><div class='head bar'><h2>{}手順書　{} 点</h2>{}<div class='tools'>{}{}{}</div></div>{AXES}<div class='sheet-gaps'>通過時の片側余裕 {} mm　機材間の最小隙間 {} mm</div><div class='orders'>{}</div></section>",self.problems(),PHASE[self.phase],self.seq().len(),status(self.current()),tabs("phase",self.phase,&PHASE),b("order","順序 CSV"),btn("print","印刷 / PDF保存","primary"),self.s["gap"],self.s["spacing"],self.orders(false))
@@ -356,6 +356,12 @@ impl App {
                 )
             }
             s += "</div>"
+        }
+        if !self.last_action.is_empty() {
+            s += &format!(
+                "<div class='action-log' role='status' aria-live='polite'><b>直近の操作：</b>{}</div>",
+                esc(&self.last_action)
+            )
         }
         s += "<small class='pad'>";
         s += if self.step.is_none() {

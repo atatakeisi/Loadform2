@@ -189,6 +189,17 @@ impl App {
             if !work.pins.is_empty() {
                 self.remember()
             }
+            self.last_action = if cancel {
+                "探索を中断しました".into()
+            } else if !work.pins.is_empty() {
+                format!(
+                    "先積み {} 点を優先して再配置しました（候補 {} 案）",
+                    work.pins.len(),
+                    work.results.len()
+                )
+            } else {
+                format!("全体を自動配置しました（候補 {} 案）", work.results.len())
+            };
             self.s["choices"] = json!(work.results);
             self.s["selected"] = json!(0);
             self.dirty = true
@@ -251,6 +262,11 @@ impl App {
         )?;
         packed["pins"] = json!(arr(&c["pins"]));
         let extent = n(&packed["report"]["extent"]);
+        self.last_action = format!(
+            "並びと向きを保って詰めました（{} {} mm）",
+            self.axis(),
+            num(extent)
+        );
         self.commit_edit(self.sel, packed, false)?;
         toast(&format!(
             "並びを維持して再検証しました。{} {} mm",
@@ -261,8 +277,12 @@ impl App {
     }
     pub fn placement(&mut self, i: usize, bx: V) -> R {
         let mut c = self.current().clone();
+        let u = &units(&self.s)[i];
+        let key = txt(&u["key"]);
+        let (x, y, deg) = (n(&bx["x"]), n(&bx["y"]), n(&bx["r"]) * 90);
         update(&mut c, bx);
         pin(&mut c, i);
+        self.last_action = format!("{key} を X {x} / Y {y} mm・{deg}° に移動（先積みに追加）");
         self.commit_edit(Some(i), c, true)
     }
     pub fn turn(&mut self, i: usize) -> R {
@@ -365,6 +385,14 @@ impl App {
         if action == "rotatePack" {
             return self.repack(&c);
         }
+        let key = txt(&units(&self.s)[i]["key"]);
+        self.last_action = if action == "pin" {
+            format!("{key} を先積みに追加しました（仮配置）")
+        } else if action == "draft" {
+            format!("{key} を違反を残したまま仮配置に反映しました")
+        } else {
+            format!("{key} の位置・向き・順序を更新して再検証しました")
+        };
         self.commit_edit(Some(i), c, action != "adjust")
     }
     pub fn repack(&mut self, c: &V) -> R {

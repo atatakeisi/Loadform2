@@ -47,6 +47,7 @@ struct App {
     finished: bool,
     path: f64,
     last_tick: f64,
+    last_action: String,
 }
 impl App {
     fn new(s: V) -> Self {
@@ -80,6 +81,7 @@ impl App {
             finished: false,
             path: 0.,
             last_tick: 0.,
+            last_action: String::new(),
         }
     }
     fn replace(&mut self, s: V, page: usize, dirty: bool) {
@@ -92,6 +94,7 @@ impl App {
         self.s = s;
         self.dirty = dirty;
         self.modified = false;
+        self.last_action.clear();
         close()
     }
     fn open(&mut self, v: V) -> R {
@@ -217,7 +220,8 @@ impl App {
                     self.sel = sel;
                     self.dirty = true;
                     self.reset_step();
-                    self.camera = Camera::new(self.s["entry"] == "右側")
+                    self.camera = Camera::new(self.s["entry"] == "右側");
+                    self.last_action = "直前の操作を取り消して元の配置に戻しました".into();
                 }
             }
             "choose" => {
@@ -226,6 +230,7 @@ impl App {
                 self.reset_step();
                 self.sel = None;
                 self.dirty = true;
+                self.last_action = format!("配置候補 {} を表示しました", i + 1);
                 close()
             }
             "compare" => {
@@ -258,6 +263,8 @@ impl App {
                     .iter()
                     .filter(|x| id(x) != i)
                     .collect::<Vec<_>>());
+                let key = txt(&units(&self.s)[i]["key"]);
+                self.last_action = format!("{key} の先積み指定を解除しました");
                 return self.commit_edit(self.sel, c, true);
             }
             "pick" => {

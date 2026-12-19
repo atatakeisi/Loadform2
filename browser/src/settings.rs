@@ -112,7 +112,7 @@ impl App {
             opts.push("側面")
         }
         out += &label("積込・荷降の開口", select("entry", t(&s["entry"]), &opts));
-        out+="</div><p id='entryInfo'></p>順位は小さいほど先。厳守同士のみ必須、自由を含むペアは評価外です。</section>";
+        out+="</div><p id='entryInfo' class='hint-box'></p><div class='mode-guide'><div class='mode-free'><b>自由</b>順位を評価せず、配置しやすい順に入れます。</div><div class='mode-pref'><b>優先</b>小さい番号を先に狙います（必要なら逆転可）。</div><div class='mode-hard'><b>厳守</b>厳守同士は必ず小さい番号を先にします。</div></div></section>";
         let mut plan = include_str!("planning.html").replace("@axes@", AXES);
         for k in ["gap", "spacing", "seed", "budget"] {
             plan = plan.replace(&format!("@{k}@"), &txt(&s[k]))
@@ -157,7 +157,9 @@ impl App {
                 b(&format!("addRule:{k}"), "順番を追加")
             )
         }
+        out += "<div class='apply-bar'>";
         out += &b("applyOnly", "条件のみ反映");
+        out += "<small>※ 現在の配置をクリアして条件だけ反映します（自動配置は右上の「反映して再計算」）</small></div>";
         out + "</div></section>"
     }
     pub fn preview(&self) -> Option<i64> {

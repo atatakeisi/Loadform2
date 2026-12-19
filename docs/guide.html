@@ -86,8 +86,8 @@ summary{cursor:pointer;font-weight:bold;color:#184b92}
 <h2 id="layout"><span>03</span>条件を選び、全体の自動配置を見る</h2>
 <ol>
 <li>「案件・条件」で、数量をゼロから指定する場合は「新規」、既存の案を残して比べる場合は「案件複製」を選びます。デモを試す場合は初期の6種類16点をそのまま使えます。</li>
-<li>車番・搬入口と機材の数量を確認します。順位は小さい番号が先です。必ず守る前後関係は積み込みと荷降ろしの各欄で「順番を追加」から指定します。</li>
-<li>「反映して再計算」を押すと自動配置が始まります。すでに条件を反映済みなら「積載計画」の「全体を自動配置」からも実行できます。</li>
+<li>車番・搬入口と機材の数量を確認します。順位は小さい番号が先です（<strong>自由</strong>＝評価外、<strong>優先</strong>＝なるべく先、<strong>厳守</strong>＝厳守同士は必須）。必ず守る前後関係は積み込みと荷降ろしの各欄で「順番を追加」から指定します。</li>
+<li>「反映して再計算」を押すと自動配置が始まります（下部の「条件のみ反映」は現在の配置をクリアして条件だけ反映します）。すでに条件を反映済みなら「積載計画」の「全体を自動配置」からも実行できます。</li>
 </ol>
 <details><summary>通過余裕、機材間の隙間、探索回数とseedの決め方</summary>
 <p>「案件・条件」の「配置と探索の設定」に図解があります。</p>
@@ -104,6 +104,45 @@ summary{cursor:pointer;font-weight:bold;color:#184b92}
 <h2 id="adjust"><span>04</span>特別な扱いが必要な機材だけ修正する</h2>
 <p>比較用に自動配置案を「保存」します。例えば FOH-1 を先に積みたい場合は、3Dの「全体」に戻り、背景をドラッグして上から見下ろします。FOH-1 を希望位置へドラッグし、必要なら選択時に出るオレンジのボタンで90度ずつ回します。</p>
 <figure><img src="guide-buttons.png" alt="左から先積みを優先、並びを保って詰める、全体を自動配置"><figcaption>図4　左端の「先積みを優先」は、移動・回転で薄い紫から濃い紫に変わります。</figcaption></figure>
+<figure>
+<svg viewBox="0 0 680 148" role="img" aria-label="3つの配置ボタンの違い。先積みを優先は指定機材を奥へ寄せて残りを再配置、並びを保って詰めるは向きと横位置を保って奥へ詰め直し、全体を自動配置は位置と向きをすべて再計算します。">
+  <rect x="8" y="8" width="212" height="132" rx="10" fill="#f6f2ff" stroke="#cbb8e8"/>
+  <text x="114" y="31" text-anchor="middle" fill="#5e32a1" font-size="14">先積みを優先（紫）</text>
+  <rect x="24" y="46" width="76" height="58" rx="4" fill="#ffffff" stroke="#b9a5da"/>
+  <rect x="30" y="54" width="24" height="20" rx="2" fill="#7043b1"/>
+  <rect x="60" y="74" width="28" height="20" rx="2" fill="#9fb6d8"/>
+  <path d="M106 75 H122 m-5 -5 5 5 -5 5" fill="none" stroke="#5e32a1" stroke-width="2"/>
+  <rect x="128" y="46" width="76" height="58" rx="4" fill="#ffffff" stroke="#b9a5da"/>
+  <rect x="134" y="50" width="24" height="20" rx="2" fill="#7043b1"/>
+  <rect x="164" y="50" width="32" height="18" rx="2" fill="#6b93c9"/>
+  <rect x="134" y="74" width="28" height="20" rx="2" fill="#6b93c9"/>
+  <text x="114" y="126" text-anchor="middle" fill="#463861" font-size="11.5">指定機材を奥へ＋残りを再配置</text>
+
+  <rect x="234" y="8" width="212" height="132" rx="10" fill="#ebf8f4" stroke="#9fd7ca"/>
+  <text x="340" y="31" text-anchor="middle" fill="#087569" font-size="14">並びを保って詰める（緑）</text>
+  <rect x="250" y="46" width="76" height="58" rx="4" fill="#ffffff" stroke="#9fd7ca"/>
+  <rect x="256" y="72" width="26" height="22" rx="2" fill="#087569"/>
+  <rect x="290" y="64" width="28" height="22" rx="2" fill="#5da89f"/>
+  <path d="M332 75 H348 m-5 -5 5 5 -5 5" fill="none" stroke="#087569" stroke-width="2"/>
+  <rect x="354" y="46" width="76" height="58" rx="4" fill="#ffffff" stroke="#9fd7ca"/>
+  <rect x="360" y="50" width="26" height="22" rx="2" fill="#087569"/>
+  <rect x="394" y="50" width="28" height="22" rx="2" fill="#5da89f"/>
+  <text x="340" y="126" text-anchor="middle" fill="#21534d" font-size="11.5">横位置・向きは固定して奥へ</text>
+
+  <rect x="460" y="8" width="212" height="132" rx="10" fill="#eef5ff" stroke="#a6c4f0"/>
+  <text x="566" y="31" text-anchor="middle" fill="#2155d6" font-size="14">全体を自動配置（青）</text>
+  <rect x="476" y="46" width="76" height="58" rx="4" fill="#ffffff" stroke="#a6c4f0"/>
+  <rect x="484" y="58" width="28" height="20" rx="2" fill="#9fb6d8"/>
+  <rect x="518" y="76" width="26" height="20" rx="2" fill="#9fb6d8"/>
+  <path d="M558 75 H574 m-5 -5 5 5 -5 5" fill="none" stroke="#2155d6" stroke-width="2"/>
+  <rect x="580" y="46" width="76" height="58" rx="4" fill="#ffffff" stroke="#a6c4f0"/>
+  <rect x="586" y="50" width="20" height="28" rx="2" fill="#2155d6"/>
+  <rect x="610" y="50" width="38" height="18" rx="2" fill="#5d8be3"/>
+  <rect x="610" y="72" width="30" height="20" rx="2" fill="#5d8be3"/>
+  <text x="566" y="126" text-anchor="middle" fill="#234272" font-size="11.5">位置も向きもすべて再計算</text>
+</svg>
+<figcaption>図4b　3つの配置ボタンによる動きの違い（上が荷室の奥側）。</figcaption>
+</figure>
 <dl>
 <dt>特定の機材を先に積む → 先積みを優先</dt><dd>指定した機材を搬入口の反対側に寄せ、残りを配置します。先積み欄の × で指定を外せます。</dd>
 <dt>自分で決めた並びを生かす → 並びを保って詰める</dt><dd>向きを固定したまま奥へ詰めます。数値で直す場合は図の下の「機材の位置・向きを数値で編集」を開きます。</dd>
