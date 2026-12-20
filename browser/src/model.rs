@@ -208,6 +208,7 @@ pub fn master_ok(v: &V, is_truck: bool) -> R {
         ["maker", "model", "category", "method", "variant"]
             .iter()
             .all(|k| v[*k].is_string())
+            && v.get("zone").is_none_or(|z| z.is_string())
             && range(&v["stock"], 0, 100000)
             && range(&v["q"], 0, 300.min(n(&v["stock"])))
             && range(&v["group"], 0, 100000)
@@ -372,6 +373,63 @@ pub fn remove_dispatch(s: &mut V, target: usize) -> R {
     }
     Ok(())
 }
+pub fn dispatch_zones(s: &V, d: &V) -> Vec<String> {
+    let mut zones = vec![];
+    for u in arr(&s["units"]) {
+        let q = d["q"].get(t(&u["id"])).map(n).unwrap_or(0);
+        let z = t(&u["zone"]).trim();
+        if q > 0 && !z.is_empty() && !zones.iter().any(|x| x == z) {
+            zones.push(z.to_string());
+        }
+    }
+    zones
+}
+pub fn move_overflow_to_next_dispatch(s: &mut V) -> R<usize> {
+    sync_active_dispatch(s);
+    let cur = id(&s["active_dispatch"]);
+    let sel = id(&s["selected"]);
+    let missing = arr(&s["choices"][sel]["report"]["missing"]).to_vec();
+    need(!missing.is_empty(), "未積載の機材はありません")?;
+    let a = units(s);
+    let mut counts: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+    for m in &missing {
+        if let Some(u) = a.get(id(m)) {
+            *counts.entry(txt(&u["id"])).or_insert(0) += 1;
+        }
+    }
+    need(!counts.is_empty(), "移せる未積載機材がありません")?;
+    let total_moved: usize = counts.values().sum::<i64>() as usize;
+    if let Some(list) = s["units"].as_array_mut() {
+        for u in list {
+            let key = txt(&u["id"]);
+            if let Some(&sub) = counts.get(&key) {
+                u["q"] = json!((n(&u["q"]) - sub).max(0));
+            }
+        }
+    }
+    s["choices"] = json!([]);
+    s["selected"] = json!(0);
+    sync_active_dispatch(s);
+    let len = arr(&s["dispatches"]).len();
+    let target = if cur + 1 < len {
+        cur + 1
+    } else {
+        add_dispatch(s)?
+    };
+    if let Some(slot) = s["dispatches"].get_mut(target) {
+        if !slot["q"].is_object() {
+            slot["q"] = json!({});
+        }
+        for (key, add_q) in counts {
+            let prev = slot["q"].get(&key).map(n).unwrap_or(0);
+            slot["q"][key] = json!(prev + add_q);
+        }
+        slot["choices"] = json!([]);
+        slot["selected"] = json!(0);
+    }
+    switch_dispatch(s, target)?;
+    Ok(total_moved)
+}
 pub fn plate_parts(plate: &str) -> (&str, &str) {
     let trimmed = plate.trim();
     if let Some((head, tail)) = trimmed.rsplit_once(|c: char| c.is_whitespace() || c == '　') {
@@ -418,6 +476,13 @@ pub fn valid(mut s: V) -> R<V> {
             && matches!(t(&s["entry"]), "後方" | "左側" | "右側" | "側面"),
         "案件・探索条件を確認してください",
     )?;
+    if let Some(list) = s["units"].as_array_mut() {
+        for u in list {
+            if u.get("zone").is_none() {
+                u["zone"] = json!("");
+            }
+        }
+    }
     for k in ["units", "trucks"] {
         let list = arr(&s[k]);
         let mut ids = HashSet::new();

@@ -161,14 +161,57 @@ impl App {
             plan = plan.replace(&format!("@{k}@"), &txt(&s[k]))
         }
         out += &plan;
+        out += "<datalist id='zoneList'><option value='ステージ'><option value='FOH'><option value='モニター'><option value='電源・卓'><option value='共通'></datalist>";
+        let mut head_cols = vec!["運搬単位".to_string(), "設置場所".to_string()];
+        for (d, disp) in dispatches.iter().enumerate() {
+            let lbl = if t(&disp["label"]).is_empty() {
+                format!("{}号車", d + 1)
+            } else {
+                txt(&disp["label"])
+            };
+            head_cols.push(if d == active_idx {
+                format!("{lbl}（編集中）")
+            } else {
+                lbl
+            });
+        }
+        head_cols.extend([
+            "合計 / 在庫".into(),
+            "積込順位".into(),
+            "積込条件".into(),
+            "荷降順位".into(),
+            "荷降条件".into(),
+        ]);
         let mut rows = String::new();
         for (i, u) in arr(&s["units"]).iter().enumerate() {
+            let uid = t(&u["id"]);
+            let stock = n(&u["stock"]);
+            let mut sum = 0i64;
             rows += &format!(
-                "<tr><td>{} <small>{}</small></td><td>{}</td><td>{}</td>",
+                "<tr><td>{} <small>{}</small></td><td><input name='zone{i}' list='zoneList' value='{}' placeholder='例：ステージ' style='width:105px'></td>",
                 e(&u["name"]),
                 e(&u["id"]),
-                u["stock"],
-                field(&format!("q{i}"), &u["q"], "number")
+                e(&u["zone"])
+            );
+            for (d, disp) in dispatches.iter().enumerate() {
+                let q_val = if d == active_idx {
+                    n(&u["q"])
+                } else {
+                    disp["q"].get(uid).map(n).unwrap_or(0)
+                };
+                sum += q_val;
+                let fname = if d == active_idx {
+                    format!("q{i}")
+                } else {
+                    format!("dq_{d}_{i}")
+                };
+                rows += &format!("<td>{}</td>", field(&fname, q_val, "number"));
+            }
+            let over = sum > stock;
+            rows += &format!(
+                "<td><span id='stockSum{i}' class='{}'>{sum} / {stock}{}</span></td>",
+                if over { "bad" } else { "pill" },
+                if over { " 超過" } else { "" }
             );
             for k in 0..2usize {
                 rows += &format!(
@@ -184,10 +227,7 @@ impl App {
             rows += "</tr>"
         }
         out += "<section>";
-        out += &table(
-            "運搬単位|在庫|数量|積込順位|積込条件|荷降順位|荷降条件",
-            rows,
-        );
+        out += &table(&head_cols.join("|"), rows);
         out += "<div class='pad'>";
         for k in 0..2usize {
             out += &format!(
@@ -235,13 +275,28 @@ impl App {
                 format!("{budget}回のうち {} 回で seed を使用", budget / 5)
             },
         );
+        let active_idx = id(&self.s["active_dispatch"]);
+        let d_len = arr(&self.s["dispatches"]).len();
         let mut dims = vec![];
         for (i, u) in arr(&self.s["units"]).iter().enumerate() {
+            let cur_q = int(&format!("q{i}")).unwrap_or(0).clamp(0, 300);
+            let mut sum = cur_q;
+            for d in 0..d_len {
+                if d != active_idx {
+                    sum += int(&format!("dq_{d}_{i}")).unwrap_or(0).max(0);
+                }
+            }
+            let stock = n(&u["stock"]);
+            if let Some(badge) = find(&format!("#stockSum{i}")) {
+                let over = sum > stock;
+                badge.set_class_name(if over { "bad" } else { "pill" });
+                badge.set_text_content(Some(&format!(
+                    "{sum} / {stock}{}",
+                    if over { " 超過" } else { "" }
+                )));
+            }
             let [w, d, _] = size(u, 0);
-            dims.extend(std::iter::repeat_n(
-                (w, d),
-                int(&format!("q{i}")).unwrap_or(0).clamp(0, 300) as usize,
-            ))
+            dims.extend(std::iter::repeat_n((w, d), cur_q as usize))
         }
         dims.sort_by_key(|&(w, d)| w.min(d));
         let len = dims.len();
@@ -305,11 +360,48 @@ impl App {
             s[k] = json!(int(k)?)
         }
         s["extra"] = json!(grams(&input("extra"))?);
+        let d_len = arr(&s["dispatches"]).len();
+        let unit_ids: Vec<(String, String, i64)> = arr(&s["units"])
+            .iter()
+            .map(|u| (txt(&u["id"]), txt(&u["name"]), n(&u["stock"])))
+            .collect();
+        let mut other_updates: Vec<(usize, String, i64)> = vec![];
+        for (i, (uid, uname, stock)) in unit_ids.iter().enumerate() {
+            let cur_q = int(&format!("q{i}"))?;
+            need((0..=300).contains(&cur_q), "数量は 0〜300 で入力してください")?;
+            let mut sum = cur_q;
+            for d in 0..d_len {
+                if d != active_idx {
+                    let oq = int(&format!("dq_{d}_{i}"))?;
+                    need((0..=300).contains(&oq), "他号車の数量は 0〜300 で入力してください")?;
+                    sum += oq;
+                    other_updates.push((d, uid.clone(), oq));
+                }
+            }
+            need(
+                sum <= *stock,
+                &format!("{uname}（{uid}）の全号車合計 {sum} が倉庫在庫 {stock} を超えています"),
+            )?;
+        }
         for (i, u) in s["units"].as_array_mut().unwrap().iter_mut().enumerate() {
+            u["zone"] = json!(input(&format!("zone{i}")));
             u["q"] = json!(int(&format!("q{i}"))?);
             for k in 0..2usize {
                 u["rank"][k] = json!(int(&format!("rank{k}{i}"))?);
                 u["mode"][k] = json!(input(&format!("mode{k}{i}")))
+            }
+        }
+        for (d, uid, oq) in other_updates {
+            if let Some(slot) = s["dispatches"].get_mut(d) {
+                let prev = slot["q"].get(&uid).map(n).unwrap_or(0);
+                if prev != oq {
+                    if !slot["q"].is_object() {
+                        slot["q"] = json!({});
+                    }
+                    slot["q"][&uid] = json!(oq);
+                    slot["choices"] = json!([]);
+                    slot["selected"] = json!(0);
+                }
             }
         }
         for k in 0..2usize {

@@ -77,6 +77,12 @@ impl App {
             } else {
                 ""
             };
+            let zones = dispatch_zones(s, d);
+            let zone_line = if zones.is_empty() {
+                String::new()
+            } else {
+                format!("<span>設置場所：{}</span>", esc(&zones.join("・")))
+            };
             truck_cards += &format!(
                 "<button type='button' data-do='openDispatch:{idx}' class='cover-tier tier-truck'>\
                   <div class='tier-truck-head'>\
@@ -87,6 +93,7 @@ impl App {
                     <div class='plate-super'>{}</div>\
                     <div class='tier-truck-meta'>\
                       <b>{}</b>\
+                      {zone_line}\
                       <span>{}搬入出 · {count} 点 · {} / {} kg</span>\
                       <div>{badge}</div>\
                     </div>\

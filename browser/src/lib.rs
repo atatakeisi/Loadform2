@@ -269,6 +269,15 @@ impl App {
                     toast("号車を削除しました");
                 }
             }
+            "moveOverflow" => {
+                let mut s = self.s.clone();
+                let moved = move_overflow_to_next_dispatch(&mut s)?;
+                let next = valid(s)?;
+                self.replace(next, 1, true);
+                toast(&format!(
+                    "未積載 {moved} 点を次の号車へ移しました。「反映して再計算」を押してください"
+                ));
+            }
             "compare" => {
                 self.compare();
                 return Ok(());

@@ -176,11 +176,20 @@ impl App {
         if !full(c) || !arr(&c["proof"]).is_empty() {
             s += &format!("<section class='pad'>{} ", status(c));
             if !arr(&r["missing"]).is_empty() {
+                let m_len = arr(&r["missing"]).len();
                 s += "未積載　";
                 for x in arr(&r["missing"]) {
                     s += &e(&a[id(x)]["key"]);
                     s += " "
                 }
+                s += &format!(
+                    "<div style='margin:8px 0'>{}</div>",
+                    btn(
+                        "moveOverflow",
+                        &format!("未積載 {m_len} 点を次の号車へ移す →"),
+                        "primary"
+                    )
+                );
             }
             for proof in arr(&c["proof"]) {
                 s += &e(proof);
