@@ -357,7 +357,7 @@ impl App {
             );
         } else {
             let preview = if self.field.photo_url.is_empty() {
-                "<p class='hint-box'>実車のナンバープレートを背面カメラで撮影し、上の④フル車番（地域名＋4桁）と一致することを確認してください。</p>".to_string()
+                "<p class='hint-box'>上の運搬用トラック車番（地域名＋4桁）と実車のナンバープレートが一致していることを目視確認してから開始してください。</p>".to_string()
             } else {
                 format!(
                     "<div class='plate-preview'><img src='{}' alt='撮影したナンバープレート'><small>{}</small></div>",
@@ -366,7 +366,7 @@ impl App {
                 )
             };
             out += &format!(
-                "<h2>ステップ1：担当者名 ＆ ナンバープレート照合</h2>\
+                "<h2>ステップ1：担当者名 ＆ 車番の一致確認</h2>\
                 <div class='form'>\
                   <label>担当者名（必須）<input name='fieldStaff' type='text' placeholder='例：山田' value='{}'></label>\
                 </div>\
@@ -374,13 +374,11 @@ impl App {
                 <div class='tools'>\
                   {}\
                   {}\
-                  {}\
                 </div>\
                 {preview}",
                 esc(&self.field.staff),
-                btn("fieldCamera", "📷 ナンバープレートを撮影", "placement auto-action"),
-                btn("fieldVerifyPhoto", "撮影写真と車番の一致を確認して開始", "primary"),
-                b("fieldVerifyVisual", "写真なしで目視確認のみ（試用）")
+                btn("fieldVerifyVisual", "上記トラック車番との一致を確認して開始", "primary"),
+                b("fieldCamera", "📷 参考：ナンバープレート撮影（任意）")
             );
         }
         out += "</section>";

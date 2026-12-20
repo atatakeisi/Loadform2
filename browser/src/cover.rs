@@ -119,7 +119,7 @@ impl App {
             a.len(),
             kg(total_mass),
             kg(max_mass),
-            btn("page:7", "現場チェック（車番撮影・確認）へ →", "primary"),
+            btn("page:7", "現場チェック（車番確認・実行）へ →", "primary"),
             b("page:6", "作業手順書を見る"),
             btn("page:1", "案件・条件（入力）", "link"),
             btn("page:3", "車両マスター", "link"),

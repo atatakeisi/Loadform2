@@ -718,15 +718,27 @@ nav button.on {
 
 .title { flex-wrap: wrap; }
 .truck-tag {
-  display: inline-block;
-  border: 2px solid #146346;
-  color: #10533b;
-  background: #f4fff8;
-  padding: 3px 10px;
-  border-radius: 6px;
-  font-weight: 750;
-  font-size: 16px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  border: 2.5px solid #146346;
+  color: #0b4630;
+  background: #ebfbf3;
+  padding: 5px 14px;
+  border-radius: 8px;
+  font-weight: 800;
+  font-size: 20px;
+  line-height: 1.25;
   overflow-wrap: anywhere;
+  box-shadow: 0 1px 4px #0f51321c;
+}
+.truck-tag .plate-prefix {
+  font-size: 14px;
+  margin-right: 4px;
+}
+.truck-tag .plate-main {
+  font-size: 26px;
+  letter-spacing: 0.04em;
 }
 aside { min-width: 0; }
 aside .head, aside .bottom, aside .pad { padding: 10px 12px; }
@@ -1109,15 +1121,15 @@ nav button {
   background: #f4fff8 !important;
 }
 .plate-hero {
-  margin-top: 3px;
-  color: #0e4e37;
-  line-height: 1.25;
+  margin-top: 4px;
+  color: #0b4630;
+  line-height: 1.2;
 }
 .plate-hero .plate-prefix {
-  font-size: 14px;
+  font-size: 16px;
 }
 .plate-hero .plate-main {
-  font-size: 26px;
+  font-size: 32px;
 }
 .plate-preview {
   margin-top: 12px;
@@ -1356,13 +1368,13 @@ nav button {
 }
 .plate-super {
   color: #0b4630;
-  line-height: 1.2;
+  line-height: 1.15;
 }
 .plate-super .plate-prefix {
-  font-size: clamp(15px, 2vw, 19px);
+  font-size: clamp(17px, 2.3vw, 22px);
 }
 .plate-super .plate-main {
-  font-size: clamp(28px, 4vw, 38px);
+  font-size: clamp(34px, 5vw, 46px);
 }
 .tier-truck-meta {
   display: flex;
