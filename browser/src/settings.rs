@@ -113,10 +113,15 @@ impl App {
                 txt(&d["label"])
             };
             let tr = truck_by_id(s, t(&d["vehicle"]));
+            let mark = if idx == active_idx { "● " } else { "○ " };
             dispatch_tabs += &btn(
                 &format!("selectDispatch:{idx}"),
-                &format!("{lbl}（{}）", plate(tr)),
-                if idx == active_idx { "on" } else { "" },
+                &format!("{mark}{lbl}（{}）", plate(tr)),
+                if idx == active_idx {
+                    "dispatch-btn on"
+                } else {
+                    "dispatch-btn"
+                },
             );
         }
         let remove_btn = if dispatches.len() > 1 {
@@ -125,7 +130,7 @@ impl App {
             String::new()
         };
         let mut out = format!(
-            "<section class='pad'><div class='bar'><h2>配車（トラック号車の管理 · 全 {} 台）</h2><div class='tools'>{}{remove_btn}</div></div><div class='tabs' style='margin-top:10px;flex-wrap:wrap'>{dispatch_tabs}</div><div class='form' style='margin-top:10px'>{}</div></section><section class='pad'><div class='bar'><h2>案件・条件（{} を編集中）</h2><div class='tools'>{}{}{}</div></div><div class='form'>",
+            "<section class='pad'><div class='bar'><h2>配車（トラック号車の管理 · 全 {} 台）</h2><div class='tools'>{}{remove_btn}</div></div><div class='dispatch-buttons' style='margin-top:10px'>{dispatch_tabs}</div><div class='form' style='margin-top:10px'>{}</div></section><section class='pad'><div class='bar'><h2>案件・条件（{} を編集中）</h2><div class='tools'>{}{}{}</div></div><div class='form'>",
             dispatches.len(),
             b("addDispatch", "＋ 号車を追加"),
             label("この号車の表示名（例：1号車 PA）", field("dispatchLabel", &cur_label, "text")),

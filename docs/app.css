@@ -1426,19 +1426,47 @@ nav button {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 10px;
   font-size: 12px;
   font-weight: 700;
   color: #146346;
 }
-.dispatch-switcher .tabs {
-  background: #e7f6ef;
-  border: 1px solid #b4dfc9;
+.dispatch-buttons {
+  display: flex;
   flex-wrap: wrap;
+  gap: 8px;
 }
-.dispatch-switcher .tabs button.on {
-  background: #146346;
+.dispatch-btn {
+  min-height: 38px;
+  padding: 6px 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #14533c;
+  background: linear-gradient(180deg, #ffffff 0%, #eff8f4 100%);
+  border: 1.5px solid #6ab094;
+  border-bottom: 3px solid #3f8a6c;
+  box-shadow: 0 2px 4px #0f51321c;
+  cursor: pointer;
+}
+.dispatch-btn:hover {
+  color: #0b4630;
+  background: linear-gradient(180deg, #f3fff9 0%, #dff4ea 100%);
+  border-color: #146346;
+  box-shadow: 0 3px 6px #0f51322b;
+  transform: translateY(-1px);
+}
+.dispatch-btn.on {
   color: white;
+  background: linear-gradient(180deg, #197a57 0%, #11593f 100%);
+  border-color: #0e4a34;
+  border-bottom-color: #093324;
+  box-shadow: 0 2px 5px #0f513238;
+}
+.dispatch-btn.on:hover {
+  color: white;
+  background: linear-gradient(180deg, #166e4e 0%, #0e4d36 100%);
+  transform: none;
 }
 @media print {
   .dispatch-switcher {

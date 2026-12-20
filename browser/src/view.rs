@@ -553,13 +553,18 @@ impl App {
                 };
                 let tr = truck_by_id(s, t(&d["vehicle"]));
                 let (_, main_no) = plate_parts(plate(tr));
+                let mark = if idx == active_idx { "● " } else { "○ " };
                 btns += &btn(
                     &format!("selectDispatch:{idx}"),
-                    &format!("{}（{}）", esc(&lbl), esc(main_no)),
-                    if idx == active_idx { "on" } else { "" },
+                    &format!("{mark}{}（{}）", esc(&lbl), esc(main_no)),
+                    if idx == active_idx {
+                        "dispatch-btn on"
+                    } else {
+                        "dispatch-btn"
+                    },
                 );
             }
-            format!("<div class='dispatch-switcher'><span>号車切替：</span><div class='tabs'>{btns}</div></div>")
+            format!("<div class='dispatch-switcher'><span>号車切替：</span><div class='dispatch-buttons'>{btns}</div></div>")
         } else {
             String::new()
         };
