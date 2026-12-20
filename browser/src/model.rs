@@ -275,10 +275,14 @@ pub fn valid(mut s: V) -> R<V> {
     if s.get("address").is_none() {
         s["address"] = json!("")
     }
+    if s.get("team").is_none() {
+        s["team"] = json!("")
+    }
     need(
         !t(&s["name"]).trim().is_empty()
             && s["venue"].is_string()
             && s["address"].is_string()
+            && s["team"].is_string()
             && s["date"].is_string()
             && range(&s["version"], 1, 100000)
             && range(&s["seed"], 0, u32::MAX as i64)

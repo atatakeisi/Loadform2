@@ -1,3 +1,4 @@
+mod cover;
 mod dom;
 mod exchange;
 mod field;
@@ -55,7 +56,7 @@ impl App {
     fn new(s: V) -> Self {
         Self {
             s,
-            page: 0,
+            page: 8,
             view: 0,
             phase: 0,
             step: None,
@@ -104,7 +105,7 @@ impl App {
     fn open(&mut self, v: V) -> R {
         let next = valid(v)?;
         if !self.dirty || confirm("未保存の作業を置き換えますか？") {
-            self.replace(next, 0, false);
+            self.replace(next, 8, false);
             self.render()
         }
         Ok(())
@@ -156,6 +157,7 @@ impl App {
                 let mut s = self.s.clone();
                 s["version"] = json!(1);
                 if a == "new" {
+                    s["team"] = json!("");
                     s["name"] = json!("新規案件");
                     s["venue"] = json!("");
                     s["address"] = json!("");
@@ -349,6 +351,7 @@ impl App {
                 win().print().map_err(js_error)?;
                 return Ok(());
             }
+            "coverApply" => return self.cover_apply(),
             "fieldCamera" => {
                 if let Some(el) = find("#platePhoto") {
                     let input: web_sys::HtmlInputElement = el.unchecked_into();

@@ -2,7 +2,7 @@ use super::*;
 use planning::{box_for, full};
 use settings::{plate, AXES};
 pub const PHASE: [&str; 2] = ["積み込み", "荷降ろし"];
-pub const TABS: [&str; 8] = [
+pub const TABS: [&str; 9] = [
     "積載計画",
     "案件・条件",
     "機材マスター",
@@ -11,6 +11,7 @@ pub const TABS: [&str; 8] = [
     "保存・履歴",
     "作業手順書",
     "現場チェック",
+    "表紙",
 ];
 pub const VIEWS: [&str; 4] = ["3D", "上面", "側面", "後面"];
 fn status(c: &V) -> &'static str {
@@ -484,7 +485,7 @@ impl App {
             self.editor = editor.has_attribute("open")
         }
         let mut nav = "<strong>Loadform 2</strong><nav>".to_owned();
-        for i in [0, 6, 7, 1, 2, 3, 4, 5] {
+        for i in [8, 0, 6, 7, 1, 2, 3, 4, 5] {
             nav += &btn(
                 &format!("page:{i}"),
                 TABS[i],
@@ -495,6 +496,7 @@ impl App {
         let s = &self.s;
         let v = truck(s);
         let body = match self.page {
+            8 => self.cover(),
             1 => self.settings(),
             2 | 3 => self.master(),
             5 => self.history(),
@@ -510,12 +512,17 @@ impl App {
             7 => self.field_view(),
             _ => self.overview(),
         };
+        let team_tag = if t(&s["team"]).is_empty() {
+            String::new()
+        } else {
+            format!("<span class='pill'>{}</span>", e(&s["team"]))
+        };
         let addr_tag = if t(&s["address"]).is_empty() {
             String::new()
         } else {
             format!("　{}", e(&s["address"]))
         };
-        let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'><h1>{}</h1><span class='truck-tag'>{} · {}</span><span class='pill'>v{}</span>{}</div><div class='muted'>{}{addr_tag}　{}　{}搬入出　{} × {} × {} mm</div></div><div class='case-actions'>{}</div></div>",e(&s["name"]),field::format_plate_html(plate(v)),e(&v["id"]),s["version"],if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),e(&s["entry"]),v["w"],v["d"],v["h"],self.controls());
+        let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'>{team_tag}<h1>{}</h1><span class='truck-tag'>{} · {}</span><span class='pill'>v{}</span>{}</div><div class='muted'>{}{addr_tag}　{}　{}搬入出　{} × {} × {} mm</div></div><div class='case-actions'>{}</div></div>",e(&s["name"]),field::format_plate_html(plate(v)),e(&v["id"]),s["version"],if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),e(&s["entry"]),v["w"],v["d"],v["h"],self.controls());
         self.drag = None;
         html("main",&format!("{title}<div id='body'>{body}</div><footer>△　{NOTICE}　床置き・直進限定。軸重・固定・人体動作は未評価。 <a href='guide.html#terms'>利用条件・免責事項</a></footer>"));
         if self.page == 1 {

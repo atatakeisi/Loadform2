@@ -147,7 +147,7 @@ fn start(action: Action, initial: bool) {
                     a.hist = rows;
                     if a.page == 5 {
                         a.render()
-                    } else if initial && !a.hist.is_empty() && a.page == 0 && !a.dirty {
+                    } else if initial && !a.hist.is_empty() && matches!(a.page, 0 | 8) && !a.dirty {
                         toast(&format!(
                             "初期デモを表示中です。保存・履歴に {} 件あります",
                             a.hist.len()

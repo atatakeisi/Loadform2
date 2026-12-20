@@ -228,6 +228,7 @@ impl App {
             "schema": "loadform-progress-v1",
             "exported_at": iso,
             "event": {
+                "team": s["team"],
                 "work_date": s["date"],
                 "venue_address": s["address"],
                 "venue_name": s["venue"],
@@ -298,15 +299,22 @@ impl App {
             (false, false) => format!("{addr}（{venue}）"),
         };
 
+        let team_str = t(&s["team"]);
         let mut out = format!(
             "{date_warn}<section class='pad field-header'>\
             <div class='field-meta-grid'>\
+              <div><small>担当チーム</small><b>{}</b></div>\
               <div><small>① 会場の日付</small><b>{}</b></div>\
               <div><small>② 会場の住所・会場名</small><b>{}</b></div>\
               <div><small>③ フェス・案件名</small><b>{}</b></div>\
               <div class='field-plate-box'><small>④ トラック車番（フル表記）</small><div class='plate-hero'>{}</div><small>{} · {}搬入出</small></div>\
             </div>\
             </section>",
+            if team_str.is_empty() {
+                "未設定".into()
+            } else {
+                esc(team_str)
+            },
             if date_str.is_empty() {
                 "未設定".into()
             } else {
