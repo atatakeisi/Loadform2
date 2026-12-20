@@ -1244,6 +1244,10 @@ nav button {
   display: grid;
   gap: 12px;
 }
+.cover-trucks-list {
+  display: grid;
+  gap: 12px;
+}
 .cover-venue-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));

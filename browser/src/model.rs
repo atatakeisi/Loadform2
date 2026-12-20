@@ -255,6 +255,123 @@ pub fn master_ok(v: &V, is_truck: bool) -> R {
         "取っ手を指定面に合わせてください",
     )
 }
+pub fn truck_by_id<'a>(s: &'a V, key: &str) -> &'a V {
+    arr(&s["trucks"])
+        .iter()
+        .find(|v| t(&v["id"]) == key)
+        .unwrap_or(&V::Null)
+}
+pub fn dispatch_from_top(s: &V, label: &str) -> V {
+    let mut qs = serde_json::Map::new();
+    for u in arr(&s["units"]) {
+        qs.insert(txt(&u["id"]), u["q"].clone());
+    }
+    json!({
+        "label": label,
+        "vehicle": s["vehicle"],
+        "entry": s["entry"],
+        "extra": s["extra"],
+        "q": qs,
+        "edges": s["edges"],
+        "choices": s["choices"],
+        "selected": s["selected"]
+    })
+}
+pub fn sync_active_dispatch(s: &mut V) {
+    let idx = id(&s["active_dispatch"]);
+    let label = s["dispatches"]
+        .get(idx)
+        .map(|d| txt(&d["label"]))
+        .filter(|l| !l.is_empty())
+        .unwrap_or_else(|| format!("{}号車", idx + 1));
+    let snap = dispatch_from_top(s, &label);
+    if let Some(list) = s["dispatches"].as_array_mut() {
+        if let Some(slot) = list.get_mut(idx) {
+            *slot = snap;
+        }
+    }
+}
+pub fn switch_dispatch(s: &mut V, target: usize) -> R {
+    sync_active_dispatch(s);
+    let d = s["dispatches"]
+        .get(target)
+        .cloned()
+        .ok_or("指定の号車が見つかりません")?;
+    s["active_dispatch"] = json!(target);
+    s["vehicle"] = d["vehicle"].clone();
+    s["entry"] = d["entry"].clone();
+    s["extra"] = d["extra"].clone();
+    s["edges"] = d["edges"].clone();
+    s["choices"] = d["choices"].clone();
+    s["selected"] = d["selected"].clone();
+    if let Some(list) = s["units"].as_array_mut() {
+        for u in list {
+            let key = txt(&u["id"]);
+            let q = d["q"].get(&key).map(n).unwrap_or(0);
+            let stock = n(&u["stock"]);
+            u["q"] = json!(q.clamp(0, 300.min(stock)));
+        }
+    }
+    Ok(())
+}
+pub fn add_dispatch(s: &mut V) -> R<usize> {
+    sync_active_dispatch(s);
+    let len = arr(&s["dispatches"]).len();
+    need(len < 10, "配車は最大10台までです")?;
+    let used: HashSet<String> = arr(&s["dispatches"])
+        .iter()
+        .map(|d| txt(&d["vehicle"]))
+        .collect();
+    let vehicle = arr(&s["trucks"])
+        .iter()
+        .find(|tr| !used.contains(t(&tr["id"])))
+        .or_else(|| arr(&s["trucks"]).first())
+        .map(|tr| txt(&tr["id"]))
+        .unwrap_or_else(|| txt(&s["vehicle"]));
+    let label = format!("{}号車", len + 1);
+    let new_d = json!({
+        "label": label,
+        "vehicle": vehicle,
+        "entry": "後方",
+        "extra": 0,
+        "q": {},
+        "edges": [[], []],
+        "choices": [],
+        "selected": 0
+    });
+    if let Some(list) = s["dispatches"].as_array_mut() {
+        list.push(new_d);
+    }
+    switch_dispatch(s, len)?;
+    Ok(len)
+}
+pub fn remove_dispatch(s: &mut V, target: usize) -> R {
+    sync_active_dispatch(s);
+    let len = arr(&s["dispatches"]).len();
+    need(len > 1, "最後の1台は削除できません")?;
+    need(target < len, "指定の号車が見つかりません")?;
+    if let Some(list) = s["dispatches"].as_array_mut() {
+        list.remove(target);
+    }
+    let next = target.min(len - 2);
+    s["active_dispatch"] = json!(next);
+    let d = s["dispatches"][next].clone();
+    s["vehicle"] = d["vehicle"].clone();
+    s["entry"] = d["entry"].clone();
+    s["extra"] = d["extra"].clone();
+    s["edges"] = d["edges"].clone();
+    s["choices"] = d["choices"].clone();
+    s["selected"] = d["selected"].clone();
+    if let Some(list) = s["units"].as_array_mut() {
+        for u in list {
+            let key = txt(&u["id"]);
+            let q = d["q"].get(&key).map(n).unwrap_or(0);
+            let stock = n(&u["stock"]);
+            u["q"] = json!(q.clamp(0, 300.min(stock)));
+        }
+    }
+    Ok(())
+}
 pub fn plate_parts(plate: &str) -> (&str, &str) {
     let trimmed = plate.trim();
     if let Some((head, tail)) = trimmed.rsplit_once(|c: char| c.is_whitespace() || c == '　') {
@@ -389,6 +506,16 @@ pub fn valid(mut s: V) -> R<V> {
     s["choices"] = choices;
     if id(&s["selected"]) >= arr(&s["choices"]).len() || !s["selected"].is_u64() {
         s["selected"] = json!(0)
+    }
+    if !s["dispatches"].is_array() || arr(&s["dispatches"]).is_empty() {
+        s["dispatches"] = json!([dispatch_from_top(&s, "1号車")]);
+        s["active_dispatch"] = json!(0);
+    } else {
+        let len = arr(&s["dispatches"]).len();
+        if !s["active_dispatch"].is_u64() || id(&s["active_dispatch"]) >= len {
+            s["active_dispatch"] = json!(0);
+        }
+        sync_active_dispatch(&mut s);
     }
     s["notice"] = json!(NOTICE);
     Ok(s)

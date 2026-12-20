@@ -98,7 +98,42 @@ impl App {
     }
     pub fn settings(&self) -> String {
         let s = &self.s;
-        let mut out=format!("<section class='pad'><div class='bar'><h2>案件・条件</h2><div class='tools'>{}{}{}</div></div><div class='form'>",b("new","新規"),b("duplicate","案件複製"),btn("apply","反映して再計算","primary"));
+        let active_idx = id(&s["active_dispatch"]);
+        let dispatches = arr(&s["dispatches"]);
+        let cur_label = dispatches
+            .get(active_idx)
+            .map(|d| txt(&d["label"]))
+            .filter(|l| !l.is_empty())
+            .unwrap_or_else(|| format!("{}号車", active_idx + 1));
+        let mut dispatch_tabs = String::new();
+        for (idx, d) in dispatches.iter().enumerate() {
+            let lbl = if t(&d["label"]).is_empty() {
+                format!("{}号車", idx + 1)
+            } else {
+                txt(&d["label"])
+            };
+            let tr = truck_by_id(s, t(&d["vehicle"]));
+            dispatch_tabs += &btn(
+                &format!("selectDispatch:{idx}"),
+                &format!("{lbl}（{}）", plate(tr)),
+                if idx == active_idx { "on" } else { "" },
+            );
+        }
+        let remove_btn = if dispatches.len() > 1 {
+            b("removeDispatch", "この号車を削除")
+        } else {
+            String::new()
+        };
+        let mut out = format!(
+            "<section class='pad'><div class='bar'><h2>配車（トラック号車の管理 · 全 {} 台）</h2><div class='tools'>{}{remove_btn}</div></div><div class='tabs' style='margin-top:10px;flex-wrap:wrap'>{dispatch_tabs}</div><div class='form' style='margin-top:10px'>{}</div></section><section class='pad'><div class='bar'><h2>案件・条件（{} を編集中）</h2><div class='tools'>{}{}{}</div></div><div class='form'>",
+            dispatches.len(),
+            b("addDispatch", "＋ 号車を追加"),
+            label("この号車の表示名（例：1号車 PA）", field("dispatchLabel", &cur_label, "text")),
+            esc(&cur_label),
+            b("new", "新規"),
+            b("duplicate", "案件複製"),
+            btn("apply", "反映して再計算", "primary")
+        );
         for (k, title) in [
             ("date", "開催日（例：2026-12-20）"),
             ("time", "時刻（例：09:00〜21:00）"),
@@ -251,6 +286,15 @@ impl App {
     }
     pub fn apply(&mut self, notify: bool) -> R {
         let mut s = self.s.clone();
+        let active_idx = id(&s["active_dispatch"]);
+        let new_label = input("dispatchLabel");
+        if let Some(slot) = s["dispatches"].get_mut(active_idx) {
+            slot["label"] = json!(if new_label.is_empty() {
+                format!("{}号車", active_idx + 1)
+            } else {
+                new_label
+            });
+        }
         for k in [
             "team", "leader", "name", "venue", "address", "date", "time", "vehicle", "entry",
         ] {

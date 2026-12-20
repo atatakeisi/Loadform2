@@ -166,6 +166,8 @@ impl App {
                     s["time"] = json!("");
                     s["edges"] = json!([[], []]);
                     s["choices"] = json!([]);
+                    s["dispatches"] = json!([]);
+                    s["active_dispatch"] = json!(0);
                     for u in s["units"].as_array_mut().unwrap() {
                         u["q"] = json!(0);
                         u["rank"] = json!([1, n(&u["group"]).min(9999)]);
@@ -235,12 +237,37 @@ impl App {
             }
             "choose" => {
                 self.s["selected"] = json!(i);
+                sync_active_dispatch(&mut self.s);
                 self.undo.clear();
                 self.reset_step();
                 self.sel = None;
                 self.dirty = true;
                 self.last_action = format!("配置候補 {} を表示しました", i + 1);
                 close()
+            }
+            "openDispatch" | "selectDispatch" => {
+                let mut s = self.s.clone();
+                switch_dispatch(&mut s, i)?;
+                let next = valid(s)?;
+                let target_page = if a == "openDispatch" { 0 } else { self.page };
+                self.replace(next, target_page, self.dirty);
+            }
+            "addDispatch" => {
+                let mut s = self.s.clone();
+                add_dispatch(&mut s)?;
+                let next = valid(s)?;
+                self.replace(next, 1, true);
+                toast("新しい号車を追加しました");
+            }
+            "removeDispatch" => {
+                if confirm("表示中の号車を削除しますか？") {
+                    let mut s = self.s.clone();
+                    let cur = id(&s["active_dispatch"]);
+                    remove_dispatch(&mut s, cur)?;
+                    let next = valid(s)?;
+                    self.replace(next, 1, true);
+                    toast("号車を削除しました");
+                }
             }
             "compare" => {
                 self.compare();

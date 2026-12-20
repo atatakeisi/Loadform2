@@ -202,6 +202,7 @@ impl App {
             };
             self.s["choices"] = json!(work.results);
             self.s["selected"] = json!(0);
+            sync_active_dispatch(&mut self.s);
             self.dirty = true
         } else if !cancel {
             toast(&format!("元の配置を維持しました。{}", work.failure))
@@ -233,6 +234,7 @@ impl App {
         self.remember();
         self.s["choices"] = json!(choices);
         self.s["selected"] = json!(0);
+        sync_active_dispatch(&mut self.s);
         self.dirty = true;
         self.page = 0;
         self.reset_step();

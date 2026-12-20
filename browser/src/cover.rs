@@ -6,20 +6,8 @@ use settings::plate;
 impl App {
     pub fn cover(&self) -> String {
         let s = &self.s;
-        let v = truck(s);
-        let a = units(s);
-        let total_mass: i64 = a.iter().map(|u| n(&u["g"])).sum::<i64>() + n(&s["extra"]);
-        let max_mass = n(&v["max"]);
-        let has_plan = !self.current().is_null();
-        let plan_badge = if !has_plan {
-            "<span class='notice'>未計算</span>"
-        } else if self.current()["report"]["hard"] != true {
-            "<span class='bad'>条件違反あり</span>"
-        } else if !full(self.current()) {
-            "<span class='bad'>未積載あり</span>"
-        } else {
-            "<span class='pass'>モデル内必須条件を通過</span>"
-        };
+        let active_idx = id(&s["active_dispatch"]);
+        let dispatches = arr(&s["dispatches"]);
 
         let date_str = t(&s["date"]);
         let time_str = t(&s["time"]);
@@ -57,11 +45,68 @@ impl App {
             esc(leader_str)
         };
 
+        let mut truck_cards = String::new();
+        for (idx, d) in dispatches.iter().enumerate() {
+            let v = truck_by_id(s, t(&d["vehicle"]));
+            let label = if t(&d["label"]).is_empty() {
+                format!("{}号車", idx + 1)
+            } else {
+                txt(&d["label"])
+            };
+            let mut count: i64 = 0;
+            let mut mass: i64 = n(&d["extra"]);
+            for u in arr(&s["units"]) {
+                let q = d["q"].get(t(&u["id"])).map(n).unwrap_or(0);
+                count += q;
+                mass += q * n(&u["g"]);
+            }
+            let max_mass = n(&v["max"]);
+            let sel = id(&d["selected"]);
+            let choice = arr(&d["choices"]).get(sel).unwrap_or(&V::Null);
+            let badge = if choice.is_null() {
+                "<span class='notice'>未計算</span>"
+            } else if choice["report"]["hard"] != true {
+                "<span class='bad'>条件違反あり</span>"
+            } else if !full(choice) {
+                "<span class='bad'>未積載あり</span>"
+            } else {
+                "<span class='pass'>モデル内必須条件を通過</span>"
+            };
+            let current_mark = if dispatches.len() > 1 && idx == active_idx {
+                "<span class='pill'>選択中</span>"
+            } else {
+                ""
+            };
+            truck_cards += &format!(
+                "<button type='button' data-do='openDispatch:{idx}' class='cover-tier tier-truck'>\
+                  <div class='tier-truck-head'>\
+                    <div class='tier-label'><span class='tier-no'>{}</span>{} {current_mark}</div>\
+                    <span class='truck-jump'>3D 積載画面を開く →</span>\
+                  </div>\
+                  <div class='tier-truck-body'>\
+                    <div class='plate-super'>{}</div>\
+                    <div class='tier-truck-meta'>\
+                      <b>{}</b>\
+                      <span>{}搬入出 · {count} 点 · {} / {} kg</span>\
+                      <div>{badge}</div>\
+                    </div>\
+                  </div>\
+                </button>",
+                idx + 1,
+                esc(&label),
+                format_plate_html(plate(v)),
+                e(&v["name"]),
+                e(&d["entry"]),
+                kg(mass),
+                kg(max_mass)
+            );
+        }
+
         format!(
             "<section class='pad cover-board'>\
               <div class='bar cover-top-note'>\
-                <div><h2>表紙（確定情報・閲覧専用）</h2><small>取り違え防止のための共通表紙です。表紙上では変更できません。トラック欄のみ 3D 積載画面へ移動できます。</small></div>\
-                <span class='pill'>閲覧専用 · 変更不可</span>\
+                <div><h2>表紙（確定情報・閲覧専用）</h2><small>取り違え防止のための共通表紙です。表紙上では変更できません。各トラック欄から 3D 積載画面へ移動できます。</small></div>\
+                <span class='pill'>閲覧専用 · 全 {} 台</span>\
               </div>\
               <div class='cover-stack'>\
                 <div class='cover-tier tier-date'>\
@@ -82,22 +127,12 @@ impl App {
                     <div class='tier-value tier-md'>{address_display}</div>\
                   </div>\
                 </div>\
-                <button type='button' data-do='page:0' class='cover-tier tier-truck'>\
-                  <div class='tier-truck-head'>\
-                    <div class='tier-label'><span class='tier-no'>5</span>運搬用トラック車番（タップして 3D 積載画面へ）</div>\
-                    <span class='truck-jump'>3D 積載画面を開く →</span>\
-                  </div>\
-                  <div class='tier-truck-body'>\
-                    <div class='plate-super'>{}</div>\
-                    <div class='tier-truck-meta'>\
-                      <b>{}</b>\
-                      <span>{}搬入出 · {} 点 · {} / {} kg</span>\
-                      <div>{plan_badge}</div>\
-                    </div>\
-                  </div>\
-                </button>\
+                <div class='cover-trucks-group'>\
+                  <div class='tier-label' style='color:#146346;margin-bottom:8px;'><span class='tier-no' style='background:#146346;'>5</span>運搬用トラック車番（全 {} 台 · 各カードをタップして 3D 積載画面へ）</div>\
+                  <div class='cover-trucks-list'>{truck_cards}</div>\
+                </div>\
                 <div class='cover-tier tier-team'>\
-                  <div class='tier-label'><span class='tier-no'>6</span>運搬チーム名（作業指揮者）</div>\
+                  <div class='tier-label'><span class='tier-no'>6</span>運搬チーム名（作業指揮者・全号車統括）</div>\
                   <div class='tier-team-row'>\
                     <div><small>運搬チーム名</small><div class='tier-value tier-md'>{team_display}</div></div>\
                     <div><small>作業指揮者</small><div class='tier-value tier-md'>{leader_display}</div></div>\
@@ -111,17 +146,13 @@ impl App {
                 </div>\
               </div>\
             </section>",
+            dispatches.len(),
             esc(&date_display),
             e(&s["name"]),
-            format_plate_html(plate(v)),
-            e(&v["name"]),
-            e(&s["entry"]),
-            a.len(),
-            kg(total_mass),
-            kg(max_mass),
+            dispatches.len(),
             btn("page:7", "現場チェック（車番確認・実行）へ →", "primary"),
             b("page:6", "作業手順書を見る"),
-            btn("page:1", "案件・条件（入力）", "link"),
+            btn("page:1", "案件・条件（入力・号車管理）", "link"),
             btn("page:3", "車両マスター", "link"),
             btn("page:5", "保存・履歴", "link")
         )

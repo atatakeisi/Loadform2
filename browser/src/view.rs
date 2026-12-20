@@ -517,12 +517,23 @@ impl App {
         } else {
             format!("<span class='pill'>{}</span>", e(&s["team"]))
         };
+        let dispatch_tag = if arr(&s["dispatches"]).len() > 1 {
+            let idx = id(&s["active_dispatch"]);
+            let lbl = s["dispatches"]
+                .get(idx)
+                .map(|d| txt(&d["label"]))
+                .filter(|l| !l.is_empty())
+                .unwrap_or_else(|| format!("{}号車", idx + 1));
+            format!("<span class='pass'>{}</span>", esc(&lbl))
+        } else {
+            String::new()
+        };
         let addr_tag = if t(&s["address"]).is_empty() {
             String::new()
         } else {
             format!("　{}", e(&s["address"]))
         };
-        let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'>{team_tag}<h1>{}</h1><span class='truck-tag'>{} · {}</span><span class='pill'>v{}</span>{}</div><div class='muted'>{}{addr_tag}　{}　{}搬入出　{} × {} × {} mm</div></div><div class='case-actions'>{}</div></div>",e(&s["name"]),field::format_plate_html(plate(v)),e(&v["id"]),s["version"],if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),e(&s["entry"]),v["w"],v["d"],v["h"],self.controls());
+        let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'>{team_tag}<h1>{}</h1>{dispatch_tag}<span class='truck-tag'>{} · {}</span><span class='pill'>v{}</span>{}</div><div class='muted'>{}{addr_tag}　{}　{}搬入出　{} × {} × {} mm</div></div><div class='case-actions'>{}</div></div>",e(&s["name"]),field::format_plate_html(plate(v)),e(&v["id"]),s["version"],if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),e(&s["entry"]),v["w"],v["d"],v["h"],self.controls());
         self.drag = None;
         html("main",&format!("{title}<div id='body'>{body}</div><footer>△　{NOTICE}　床置き・直進限定。軸重・固定・人体動作は未評価。 <a href='guide.html#terms'>利用条件・免責事項</a></footer>"));
         if self.page == 1 {
