@@ -229,7 +229,9 @@ impl App {
             "exported_at": iso,
             "event": {
                 "team": s["team"],
+                "leader": s["leader"],
                 "work_date": s["date"],
+                "work_time": s["time"],
                 "venue_address": s["address"],
                 "venue_name": s["venue"],
                 "event_name": s["name"],
@@ -300,28 +302,34 @@ impl App {
         };
 
         let team_str = t(&s["team"]);
+        let leader_str = t(&s["leader"]);
+        let team_label = match (team_str.is_empty(), leader_str.is_empty()) {
+            (true, true) => "未設定".to_string(),
+            (false, true) => team_str.to_string(),
+            (true, false) => format!("作業指揮者：{leader_str}"),
+            (false, false) => format!("{team_str}（指揮者：{leader_str}）"),
+        };
+        let time_str = t(&s["time"]);
+        let datetime_label = match (date_str.is_empty(), time_str.is_empty()) {
+            (true, true) => "未設定".to_string(),
+            (false, true) => date_str.to_string(),
+            (true, false) => time_str.to_string(),
+            (false, false) => format!("{date_str}　{time_str}"),
+        };
         let mut out = format!(
             "{date_warn}<section class='pad field-header'>\
             <div class='field-meta-grid'>\
-              <div><small>担当チーム</small><b>{}</b></div>\
-              <div><small>① 会場の日付</small><b>{}</b></div>\
-              <div><small>② 会場の住所・会場名</small><b>{}</b></div>\
-              <div><small>③ フェス・案件名</small><b>{}</b></div>\
-              <div class='field-plate-box'><small>④ トラック車番（フル表記）</small><div class='plate-hero'>{}</div><small>{} · {}搬入出</small></div>\
+              <div><small>日付と時刻（開催日）</small><b>{}</b></div>\
+              <div><small>フェス名称</small><b>{}</b></div>\
+              <div><small>会場名称・住所</small><b>{}</b></div>\
+              <div><small>運搬チーム名（作業指揮者）</small><b>{}</b></div>\
+              <div class='field-plate-box'><small>運搬用トラック車番（フル表記）</small><div class='plate-hero'>{}</div><small>{} · {}搬入出</small></div>\
             </div>\
             </section>",
-            if team_str.is_empty() {
-                "未設定".into()
-            } else {
-                esc(team_str)
-            },
-            if date_str.is_empty() {
-                "未設定".into()
-            } else {
-                esc(date_str)
-            },
-            esc(&place_text),
+            esc(&datetime_label),
             e(&s["name"]),
+            esc(&place_text),
+            esc(&team_label),
             format_plate_html(plate(v)),
             e(&v["name"]),
             e(&s["entry"])

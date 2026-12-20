@@ -100,11 +100,13 @@ impl App {
         let s = &self.s;
         let mut out=format!("<section class='pad'><div class='bar'><h2>案件・条件</h2><div class='tools'>{}{}{}</div></div><div class='form'>",b("new","新規"),b("duplicate","案件複製"),btn("apply","反映して再計算","primary"));
         for (k, title) in [
-            ("team", "担当チーム"),
-            ("name", "フェス・案件名"),
-            ("date", "日付（例：2026-12-20）"),
-            ("address", "場所（会場住所）"),
-            ("venue", "会場名"),
+            ("date", "開催日（例：2026-12-20）"),
+            ("time", "時刻（例：09:00〜21:00）"),
+            ("name", "フェス名称"),
+            ("venue", "会場名称"),
+            ("address", "会場住所"),
+            ("team", "運搬チーム名"),
+            ("leader", "作業指揮者"),
         ] {
             out += &label(title, field(k, t(&s[k]), "text"))
         }
@@ -249,7 +251,9 @@ impl App {
     }
     pub fn apply(&mut self, notify: bool) -> R {
         let mut s = self.s.clone();
-        for k in ["team", "name", "venue", "address", "date", "vehicle", "entry"] {
+        for k in [
+            "team", "leader", "name", "venue", "address", "date", "time", "vehicle", "entry",
+        ] {
             s[k] = json!(input(k))
         }
         need(s["entry"] != "側面", "搬入口の左右を選択してください")?;
@@ -293,7 +297,7 @@ impl App {
             s["edges"][k] = json!(rules)
         }
         let mut metadata = self.s.clone();
-        for k in ["team", "name", "venue", "address", "date"] {
+        for k in ["team", "leader", "name", "venue", "address", "date", "time"] {
             metadata[k] = s[k].clone()
         }
         if s == metadata {
@@ -301,7 +305,7 @@ impl App {
             self.dirty |= next != self.s;
             self.s = next;
             for (prev, _) in &mut self.undo {
-                for k in ["team", "name", "venue", "address", "date"] {
+                for k in ["team", "leader", "name", "venue", "address", "date", "time"] {
                     prev[k] = self.s[k].clone()
                 }
             }

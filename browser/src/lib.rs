@@ -158,10 +158,12 @@ impl App {
                 s["version"] = json!(1);
                 if a == "new" {
                     s["team"] = json!("");
+                    s["leader"] = json!("");
                     s["name"] = json!("新規案件");
                     s["venue"] = json!("");
                     s["address"] = json!("");
                     s["date"] = json!("");
+                    s["time"] = json!("");
                     s["edges"] = json!([[], []]);
                     s["choices"] = json!([]);
                     for u in s["units"].as_array_mut().unwrap() {
@@ -351,7 +353,6 @@ impl App {
                 win().print().map_err(js_error)?;
                 return Ok(());
             }
-            "coverApply" => return self.cover_apply(),
             "fieldCamera" => {
                 if let Some(el) = find("#platePhoto") {
                     let input: web_sys::HtmlInputElement = el.unchecked_into();
