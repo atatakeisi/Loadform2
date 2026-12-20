@@ -21,7 +21,7 @@ const UNIT: [(&str, &str); 8] = [
     ("group", "標準荷降組"),
 ];
 const VEHICLE: [(&str, &str); 5] = [
-    ("plate", "車番"),
+    ("plate", "車番（フル表記 例：品川 100 あ 12-34）"),
     ("max", "最大積載量 kg"),
     ("left", "開口左端 mm"),
     ("door", "後部開口幅 mm"),

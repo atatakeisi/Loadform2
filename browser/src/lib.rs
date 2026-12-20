@@ -1,5 +1,6 @@
 mod dom;
 mod exchange;
+mod field;
 mod graphics;
 mod history;
 mod interaction;
@@ -48,6 +49,7 @@ struct App {
     path: f64,
     last_tick: f64,
     last_action: String,
+    field: field::FieldState,
 }
 impl App {
     fn new(s: V) -> Self {
@@ -82,6 +84,7 @@ impl App {
             path: 0.,
             last_tick: 0.,
             last_action: String::new(),
+            field: field::FieldState::default(),
         }
     }
     fn replace(&mut self, s: V, page: usize, dirty: bool) {
@@ -95,6 +98,7 @@ impl App {
         self.dirty = dirty;
         self.modified = false;
         self.last_action.clear();
+        self.field.reset();
         close()
     }
     fn open(&mut self, v: V) -> R {
@@ -154,6 +158,7 @@ impl App {
                 if a == "new" {
                     s["name"] = json!("新規案件");
                     s["venue"] = json!("");
+                    s["address"] = json!("");
                     s["date"] = json!("");
                     s["edges"] = json!([[], []]);
                     s["choices"] = json!([]);
@@ -344,6 +349,21 @@ impl App {
                 win().print().map_err(js_error)?;
                 return Ok(());
             }
+            "fieldCamera" => {
+                if let Some(el) = find("#platePhoto") {
+                    let input: web_sys::HtmlInputElement = el.unchecked_into();
+                    input.set_value("");
+                    input.click();
+                }
+                return Ok(());
+            }
+            "fieldVerifyPhoto" => return self.field_verify(true),
+            "fieldVerifyVisual" => return self.field_verify(false),
+            "fieldResetGate" => return self.field_reset_gate(),
+            "fieldToggle" => return self.field_toggle(i),
+            "fieldFilter" => self.field.only_unchecked = !self.field.only_unchecked,
+            "fieldComplete" => return self.field_complete(),
+            "fieldExport" => return self.field_export(),
             _ => return Ok(()),
         }
         self.render();
@@ -361,6 +381,16 @@ impl App {
             if change {
                 read_file()
             }
+            return Ok(());
+        }
+        if target.id() == "platePhoto" {
+            if change {
+                return self.field_photo();
+            }
+            return Ok(());
+        }
+        if name == "fieldStaff" {
+            self.field.staff = prop(&target, "value").trim().into();
             return Ok(());
         }
         if name == "quickTruck" {

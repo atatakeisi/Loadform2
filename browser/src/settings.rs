@@ -99,7 +99,12 @@ impl App {
     pub fn settings(&self) -> String {
         let s = &self.s;
         let mut out=format!("<section class='pad'><div class='bar'><h2>案件・条件</h2><div class='tools'>{}{}{}</div></div><div class='form'>",b("new","新規"),b("duplicate","案件複製"),btn("apply","反映して再計算","primary"));
-        for (k, title) in [("name", "案件名"), ("venue", "会場"), ("date", "日程")] {
+        for (k, title) in [
+            ("date", "① 会場の日付（例：2026-12-20）"),
+            ("address", "② 会場の住所"),
+            ("venue", "会場名"),
+            ("name", "③ フェス・案件名"),
+        ] {
             out += &label(title, field(k, t(&s[k]), "text"))
         }
         out += &label(
@@ -243,7 +248,7 @@ impl App {
     }
     pub fn apply(&mut self, notify: bool) -> R {
         let mut s = self.s.clone();
-        for k in ["name", "venue", "date", "vehicle", "entry"] {
+        for k in ["name", "venue", "address", "date", "vehicle", "entry"] {
             s[k] = json!(input(k))
         }
         need(s["entry"] != "側面", "搬入口の左右を選択してください")?;
@@ -287,7 +292,7 @@ impl App {
             s["edges"][k] = json!(rules)
         }
         let mut metadata = self.s.clone();
-        for k in ["name", "venue", "date"] {
+        for k in ["name", "venue", "address", "date"] {
             metadata[k] = s[k].clone()
         }
         if s == metadata {
@@ -295,7 +300,7 @@ impl App {
             self.dirty |= next != self.s;
             self.s = next;
             for (prev, _) in &mut self.undo {
-                for k in ["name", "venue", "date"] {
+                for k in ["name", "venue", "address", "date"] {
                     prev[k] = self.s[k].clone()
                 }
             }

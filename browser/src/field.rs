@@ -1,0 +1,482 @@
+use super::*;
+use settings::plate;
+use std::collections::{HashMap, HashSet};
+
+#[derive(Default)]
+pub struct FieldState {
+    pub staff: String,
+    pub photo_url: String,
+    pub photo_meta: String,
+    pub plate_verified: bool,
+    pub plate_verified_at: String,
+    pub plate_verified_with_photo: bool,
+    pub checked: [HashSet<usize>; 2],
+    pub checked_meta: [HashMap<usize, (String, String)>; 2],
+    pub only_unchecked: bool,
+    pub events: Vec<V>,
+    pub missing_alert: Vec<String>,
+    pub completed: [bool; 2],
+}
+
+impl FieldState {
+    pub fn reset(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        if !self.photo_url.is_empty() {
+            let _ = web_sys::Url::revoke_object_url(&self.photo_url);
+        }
+        *self = Self::default();
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn now_parts() -> (String, String, String) {
+    let d = js_sys::Date::new_0();
+    let ymd = format!(
+        "{:04}-{:02}-{:02}",
+        d.get_full_year(),
+        d.get_month() + 1,
+        d.get_date()
+    );
+    let hms = format!(
+        "{:02}:{:02}:{:02}",
+        d.get_hours(),
+        d.get_minutes(),
+        d.get_seconds()
+    );
+    let iso = String::from(d.to_iso_string());
+    (ymd, hms, iso)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn now_parts() -> (String, String, String) {
+    (
+        "2026-01-01".into(),
+        "00:00:00".into(),
+        "2026-01-01T00:00:00Z".into(),
+    )
+}
+
+fn normalized_date(raw: &str) -> Option<String> {
+    let digits: String = raw
+        .chars()
+        .map(|c| if c.is_ascii_digit() { c } else { '-' })
+        .collect();
+    let parts: Vec<_> = digits.split('-').filter(|s| !s.is_empty()).collect();
+    if parts.len() >= 3 && parts[0].len() == 4 {
+        let y: u32 = parts[0].parse().ok()?;
+        let m: u32 = parts[1].parse().ok()?;
+        let d: u32 = parts[2].parse().ok()?;
+        if (1..=12).contains(&m) && (1..=31).contains(&d) {
+            return Some(format!("{y:04}-{m:02}-{d:02}"));
+        }
+    }
+    None
+}
+
+pub fn format_plate_html(raw: &str) -> String {
+    let (prefix, main) = plate_parts(raw);
+    if prefix.is_empty() {
+        format!("<span class='plate-main'>{}</span>", esc(main))
+    } else {
+        format!(
+            "<span class='plate-prefix'>{}</span><span class='plate-main'>{}</span>",
+            esc(prefix),
+            esc(main)
+        )
+    }
+}
+
+impl App {
+    pub fn field_photo(&mut self) -> R {
+        let input: web_sys::HtmlInputElement = el("#platePhoto").unchecked_into();
+        let Some(file) = input.files().and_then(|x| x.get(0)) else {
+            return Ok(());
+        };
+        need(file.size() <= 20e6, "画像は 20 MB 以下にしてください")?;
+        if !self.field.photo_url.is_empty() {
+            let _ = web_sys::Url::revoke_object_url(&self.field.photo_url);
+        }
+        let url = web_sys::Url::create_object_url_with_blob(&file).map_err(js_error)?;
+        let (_, hms, _) = now_parts();
+        let kb = (file.size() / 1024.0).round() as i64;
+        self.field.photo_url = url;
+        self.field.photo_meta = format!("{}（{kb} KB・{hms} 撮影）", file.name());
+        self.render();
+        toast("ナンバープレート写真を読み込みました。車番と一致を確認してください");
+        Ok(())
+    }
+
+    pub fn field_verify(&mut self, require_photo: bool) -> R {
+        let staff = input("fieldStaff");
+        need(!staff.is_empty(), "先に担当者名を入力してください")?;
+        if require_photo {
+            need(
+                !self.field.photo_url.is_empty(),
+                "先に「ナンバープレートを撮影」から写真を撮ってください",
+            )?;
+        }
+        let (_, hms, iso) = now_parts();
+        let v = truck(&self.s);
+        let full_plate = plate(v).to_string();
+        self.field.staff = staff.clone();
+        self.field.plate_verified = true;
+        self.field.plate_verified_at = hms;
+        self.field.plate_verified_with_photo = !self.field.photo_url.is_empty();
+        self.field.events.push(json!({
+            "type": "plate_verified",
+            "plate_full": full_plate,
+            "with_photo": self.field.plate_verified_with_photo,
+            "photo_meta": self.field.photo_meta,
+            "staff_name": staff,
+            "client_ts": iso
+        }));
+        self.render();
+        toast("車番照合を完了しました。手順チェックを開始できます");
+        Ok(())
+    }
+
+    pub fn field_reset_gate(&mut self) -> R {
+        self.field.plate_verified = false;
+        self.field.plate_verified_at.clear();
+        self.field.missing_alert.clear();
+        self.render();
+        Ok(())
+    }
+
+    pub fn field_toggle(&mut self, item_idx: usize) -> R {
+        need(
+            self.field.plate_verified,
+            "先に担当者名と車番照合を完了してください",
+        )?;
+        let staff = if self.field.staff.is_empty() {
+            input("fieldStaff")
+        } else {
+            self.field.staff.clone()
+        };
+        need(!staff.is_empty(), "担当者名を入力してください")?;
+        self.field.staff = staff.clone();
+        let (_, hms, iso) = now_parts();
+        let a = units(&self.s);
+        let key = a.get(item_idx).map(|u| txt(&u["key"])).unwrap_or_default();
+        let phase = self.phase;
+        let now_checked = if self.field.checked[phase].contains(&item_idx) {
+            self.field.checked[phase].remove(&item_idx);
+            self.field.checked_meta[phase].remove(&item_idx);
+            false
+        } else {
+            self.field.checked[phase].insert(item_idx);
+            self.field.checked_meta[phase].insert(item_idx, (staff.clone(), hms));
+            true
+        };
+        self.field.completed[phase] = false;
+        self.field.missing_alert.clear();
+        self.field.events.push(json!({
+            "type": "item_check",
+            "phase": phase,
+            "item_index": item_idx,
+            "item_key": key,
+            "checked": now_checked,
+            "staff_name": staff,
+            "client_ts": iso
+        }));
+        self.render();
+        Ok(())
+    }
+
+    pub fn field_complete(&mut self) -> R {
+        need(
+            self.field.plate_verified,
+            "先に車番照合を完了してください",
+        )?;
+        let a = units(&self.s);
+        let phase = self.phase;
+        let missing: Vec<String> = self
+            .seq()
+            .iter()
+            .map(id)
+            .filter(|i| !self.field.checked[phase].contains(i))
+            .map(|i| format!("{}（{}）", t(&a[i]["key"]), t(&a[i]["name"])))
+            .collect();
+        if !missing.is_empty() {
+            let count = missing.len();
+            self.field.missing_alert = missing;
+            self.field.completed[phase] = false;
+            self.render();
+            toast(&format!("載せ忘れ注意：未チェックが {count} 点あります"));
+            return Ok(());
+        }
+        let (_, _, iso) = now_parts();
+        self.field.missing_alert.clear();
+        self.field.completed[phase] = true;
+        self.field.events.push(json!({
+            "type": "phase_completed",
+            "phase": phase,
+            "total_items": self.seq().len(),
+            "staff_name": self.field.staff,
+            "client_ts": iso
+        }));
+        self.render();
+        toast(&format!("{}の全数チェックが完了しました", PHASE[phase]));
+        Ok(())
+    }
+
+    pub fn field_export(&self) -> R {
+        let s = &self.s;
+        let v = truck(s);
+        let (_, _, iso) = now_parts();
+        let payload = json!({
+            "schema": "loadform-progress-v1",
+            "exported_at": iso,
+            "event": {
+                "work_date": s["date"],
+                "venue_address": s["address"],
+                "venue_name": s["venue"],
+                "event_name": s["name"],
+                "version": s["version"]
+            },
+            "vehicle": {
+                "id": v["id"],
+                "name": v["name"],
+                "plate_full": plate(v),
+                "entry": s["entry"]
+            },
+            "verification": {
+                "staff_name": self.field.staff,
+                "plate_verified": self.field.plate_verified,
+                "plate_verified_at": self.field.plate_verified_at,
+                "with_photo": self.field.plate_verified_with_photo,
+                "photo_meta": self.field.photo_meta
+            },
+            "summary": {
+                "loading_checked": self.field.checked[0].len(),
+                "unloading_checked": self.field.checked[1].len(),
+                "total_items": self.seq().len(),
+                "loading_completed": self.field.completed[0],
+                "unloading_completed": self.field.completed[1]
+            },
+            "events": self.field.events,
+            "notice": NOTICE
+        });
+        let fname = format!(
+            "progress_{}_{}_{}.json",
+            t(&s["date"]).chars().take(12).collect::<String>(),
+            t(&s["name"]).chars().take(18).collect::<String>(),
+            plate(v).chars().take(20).collect::<String>()
+        )
+        .replace(|c: char| c.is_control() || "\\/:*?\"<>|".contains(c), "_");
+        download(&fname, &serde_json::to_string_pretty(&payload).unwrap())
+    }
+
+    pub fn field_view(&self) -> String {
+        let s = &self.s;
+        let v = truck(s);
+        let a = units(s);
+        let seq = self.seq();
+        let phase = self.phase;
+        let checked_count = seq
+            .iter()
+            .filter(|k| self.field.checked[phase].contains(&id(k)))
+            .count();
+        let remaining = seq.len().saturating_sub(checked_count);
+        let (today, _, _) = now_parts();
+        let date_str = t(&s["date"]);
+        let date_warn = normalized_date(date_str)
+            .filter(|d| *d != today)
+            .map(|d| {
+                format!(
+                    "<div class='field-alert' role='alert'><b>⚠ 操作日と予定日が異なります</b><br>予定日：{d} ／ 本日（端末日付）：{today}。日付・案件の取り違えがないか確認してください。</div>"
+                )
+            })
+            .unwrap_or_default();
+
+        let addr = t(&s["address"]);
+        let venue = t(&s["venue"]);
+        let place_text = match (addr.is_empty(), venue.is_empty()) {
+            (true, true) => "未設定（案件・条件で入力）".to_string(),
+            (false, true) => addr.to_string(),
+            (true, false) => venue.to_string(),
+            (false, false) => format!("{addr}（{venue}）"),
+        };
+
+        let mut out = format!(
+            "{date_warn}<section class='pad field-header'>\
+            <div class='field-meta-grid'>\
+              <div><small>① 会場の日付</small><b>{}</b></div>\
+              <div><small>② 会場の住所・会場名</small><b>{}</b></div>\
+              <div><small>③ フェス・案件名</small><b>{}</b></div>\
+              <div class='field-plate-box'><small>④ トラック車番（フル表記）</small><div class='plate-hero'>{}</div><small>{} · {}搬入出</small></div>\
+            </div>\
+            </section>",
+            if date_str.is_empty() {
+                "未設定".into()
+            } else {
+                esc(date_str)
+            },
+            esc(&place_text),
+            e(&s["name"]),
+            format_plate_html(plate(v)),
+            e(&v["name"]),
+            e(&s["entry"])
+        );
+
+        // Step 1: Staff + Plate Photo Verification Gate
+        out += "<section class='pad field-gate'>";
+        if self.field.plate_verified {
+            let thumb = if !self.field.photo_url.is_empty() {
+                format!(
+                    "<img class='plate-thumb' src='{}' alt='撮影したナンバープレート'>",
+                    esc(&self.field.photo_url)
+                )
+            } else {
+                String::new()
+            };
+            out += &format!(
+                "<div class='bar'>\
+                  <div><span class='pass'>✅ 車番照合済み</span>　<b>担当：{}</b>　<small style='display:inline'>確認時刻：{}</small></div>\
+                  {}\
+                </div>{thumb}",
+                esc(&self.field.staff),
+                esc(&self.field.plate_verified_at),
+                b("fieldResetGate", "車番・担当者を再確認")
+            );
+        } else {
+            let preview = if self.field.photo_url.is_empty() {
+                "<p class='hint-box'>実車のナンバープレートを背面カメラで撮影し、上の④フル車番（地域名＋4桁）と一致することを確認してください。</p>".to_string()
+            } else {
+                format!(
+                    "<div class='plate-preview'><img src='{}' alt='撮影したナンバープレート'><small>{}</small></div>",
+                    esc(&self.field.photo_url),
+                    esc(&self.field.photo_meta)
+                )
+            };
+            out += &format!(
+                "<h2>ステップ1：担当者名 ＆ ナンバープレート照合</h2>\
+                <div class='form'>\
+                  <label>担当者名（必須）<input name='fieldStaff' type='text' placeholder='例：山田' value='{}'></label>\
+                </div>\
+                <input id='platePhoto' type='file' accept='image/*' capture='environment' hidden>\
+                <div class='tools'>\
+                  {}\
+                  {}\
+                  {}\
+                </div>\
+                {preview}",
+                esc(&self.field.staff),
+                btn("fieldCamera", "📷 ナンバープレートを撮影", "placement auto-action"),
+                btn("fieldVerifyPhoto", "撮影写真と車番の一致を確認して開始", "primary"),
+                b("fieldVerifyVisual", "写真なしで目視確認のみ（試用）")
+            );
+        }
+        out += "</section>";
+
+        // Step 2: Execution Checklist
+        out += &format!(
+            "<section class='pad field-list {}'>\
+            <div class='bar'>\
+              <h2>ステップ2：{} 実行チェック</h2>\
+              <div class='tools'>{}{}{}</div>\
+            </div>\
+            <div class='field-progress'>\
+              <div class='bar'><b>{} / {} 点 完了</b><span class='{}'>{}</span></div>\
+              <progress value='{checked_count}' max='{}'></progress>\
+            </div>",
+            if self.field.plate_verified { "" } else { "locked" },
+            PHASE[phase],
+            tabs("phase", phase, &PHASE),
+            b(
+                "fieldFilter",
+                if self.field.only_unchecked {
+                    "全件を表示"
+                } else {
+                    "未チェックのみ表示"
+                }
+            ),
+            btn("page:0", "3D積載図を見る →", "link"),
+            checked_count,
+            seq.len(),
+            if remaining == 0 && !seq.is_empty() {
+                "pass"
+            } else {
+                "notice"
+            },
+            if remaining == 0 && !seq.is_empty() {
+                "全数チェック済み".into()
+            } else {
+                format!("残り未チェック {remaining} 点")
+            },
+            seq.len().max(1)
+        );
+
+        if !self.field.missing_alert.is_empty() {
+            out += &format!(
+                "<div class='field-alert' role='alert'><b>⚠ 載せ忘れ警告：未チェックが {} 点あります</b><ul>{}</ul></div>",
+                self.field.missing_alert.len(),
+                self.field
+                    .missing_alert
+                    .iter()
+                    .map(|m| format!("<li>{}</li>", esc(m)))
+                    .collect::<String>()
+            );
+        } else if self.field.completed[phase] {
+            out += &format!(
+                "<div class='field-done'><b>✅ {}の全数（{} 点）チェック完了を記録しました</b>（担当：{}）</div>",
+                PHASE[phase],
+                seq.len(),
+                esc(&self.field.staff)
+            );
+        }
+
+        if !self.field.plate_verified {
+            out += "<p class='hint-box'>上のステップ1（担当者名と車番照合）を完了するとチェック操作が有効になります。</p>";
+        }
+
+        out += "<div class='check-cards'>";
+        for (pos, k) in seq.iter().enumerate() {
+            let idx = id(k);
+            let done = self.field.checked[phase].contains(&idx);
+            if self.field.only_unchecked && done {
+                continue;
+            }
+            let u = &a[idx];
+            let bx = planning::box_for(self.current(), idx);
+            let meta = self.field.checked_meta[phase]
+                .get(&idx)
+                .map(|(st, tm)| format!("済（{st}・{tm}）"))
+                .unwrap_or_else(|| "未チェック".into());
+            out += &format!(
+                "<button type='button' data-do='fieldToggle:{idx}' class='field-check-row {}' {}>\
+                  <span class='check-mark'>{}</span>\
+                  <span class='check-body'><b>{}. {}　{}</b><small>X {} / Y {} mm・{}°・{} kg {}</small></span>\
+                  <span class='check-state'>{}</span>\
+                </button>",
+                if done { "checked" } else { "" },
+                if self.field.plate_verified { "" } else { "disabled" },
+                if done { "☑" } else { "☐" },
+                pos + 1,
+                e(&u["key"]),
+                e(&u["name"]),
+                bx["x"],
+                bx["y"],
+                90 * n(&bx["r"]),
+                kg(n(&u["g"])),
+                e(&u["notes"]),
+                esc(&meta)
+            );
+        }
+        out += "</div>";
+
+        out += &format!(
+            "<div class='apply-bar'>\
+              {}\
+              {}\
+              <small>チェック記録 {} 件（Phase 2 でマスターPCへリアルタイム自動送信予定）</small>\
+            </div>\
+            </section>",
+            btn("fieldComplete", "完了確認（載せ忘れチェック）", "primary"),
+            b("fieldExport", "進捗 JSON を出力"),
+            self.field.events.len()
+        );
+
+        out
+    }
+}

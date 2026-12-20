@@ -2,7 +2,7 @@ use super::*;
 use planning::{box_for, full};
 use settings::{plate, AXES};
 pub const PHASE: [&str; 2] = ["積み込み", "荷降ろし"];
-pub const TABS: [&str; 7] = [
+pub const TABS: [&str; 8] = [
     "積載計画",
     "案件・条件",
     "機材マスター",
@@ -10,6 +10,7 @@ pub const TABS: [&str; 7] = [
     "検証レポート",
     "保存・履歴",
     "作業手順書",
+    "現場チェック",
 ];
 pub const VIEWS: [&str; 4] = ["3D", "上面", "側面", "後面"];
 fn status(c: &V) -> &'static str {
@@ -483,7 +484,7 @@ impl App {
             self.editor = editor.has_attribute("open")
         }
         let mut nav = "<strong>Loadform 2</strong><nav>".to_owned();
-        for i in [0, 6, 1, 2, 3, 4, 5] {
+        for i in [0, 6, 7, 1, 2, 3, 4, 5] {
             nav += &btn(
                 &format!("page:{i}"),
                 TABS[i],
@@ -506,9 +507,15 @@ impl App {
             ),
             4 => self.report(),
             6 => self.instructions(),
+            7 => self.field_view(),
             _ => self.overview(),
         };
-        let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'><h1>{}</h1><span class='truck-tag'>{} · {}</span><span class='pill'>v{}</span>{}</div><div class='muted'>{}　{}　{}搬入出　{} × {} × {} mm</div></div><div class='case-actions'>{}</div></div>",e(&s["name"]),esc(plate(v)),e(&v["id"]),s["version"],if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),e(&s["entry"]),v["w"],v["d"],v["h"],self.controls());
+        let addr_tag = if t(&s["address"]).is_empty() {
+            String::new()
+        } else {
+            format!("　{}", e(&s["address"]))
+        };
+        let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'><h1>{}</h1><span class='truck-tag'>{} · {}</span><span class='pill'>v{}</span>{}</div><div class='muted'>{}{addr_tag}　{}　{}搬入出　{} × {} × {} mm</div></div><div class='case-actions'>{}</div></div>",e(&s["name"]),field::format_plate_html(plate(v)),e(&v["id"]),s["version"],if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),e(&s["entry"]),v["w"],v["d"],v["h"],self.controls());
         self.drag = None;
         html("main",&format!("{title}<div id='body'>{body}</div><footer>△　{NOTICE}　床置き・直進限定。軸重・固定・人体動作は未評価。 <a href='guide.html#terms'>利用条件・免責事項</a></footer>"));
         if self.page == 1 {

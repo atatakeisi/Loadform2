@@ -255,6 +255,15 @@ pub fn master_ok(v: &V, is_truck: bool) -> R {
         "取っ手を指定面に合わせてください",
     )
 }
+pub fn plate_parts(plate: &str) -> (&str, &str) {
+    let trimmed = plate.trim();
+    if let Some((head, tail)) = trimmed.rsplit_once(|c: char| c.is_whitespace() || c == '　') {
+        if tail.chars().any(|c| c.is_ascii_digit()) {
+            return (head.trim(), tail.trim());
+        }
+    }
+    ("", trimmed)
+}
 pub fn valid(mut s: V) -> R<V> {
     need(
         safe(&s, 0) && s["schema"] == 1 && s["engine"] == "0.1.0",
@@ -263,9 +272,13 @@ pub fn valid(mut s: V) -> R<V> {
     if s.get("spacing").is_none() {
         s["spacing"] = json!(0)
     }
+    if s.get("address").is_none() {
+        s["address"] = json!("")
+    }
     need(
         !t(&s["name"]).trim().is_empty()
             && s["venue"].is_string()
+            && s["address"].is_string()
             && s["date"].is_string()
             && range(&s["version"], 1, 100000)
             && range(&s["seed"], 0, u32::MAX as i64)
@@ -420,6 +433,8 @@ mod tests {
         assert!(grams("32.1234").is_err());
         assert_eq!(kg(-500), "-0.5");
         assert_eq!(kg(1250), "1.25");
+        assert_eq!(plate_parts("品川 100 あ 12-34"), ("品川 100 あ", "12-34"));
+        assert_eq!(plate_parts("例-01"), ("", "例-01"));
     }
     #[test]
     fn wing_rank_uses_extent_and_rot_rejects_duplicates() {
