@@ -460,6 +460,7 @@ impl App {
             }
             "relayPublish" => return self.relay_publish(),
             "relayCopy" => return self.relay_copy_line(),
+            "relayCopyUrl" => return self.relay_copy_url(),
             "relayPollNow" => {
                 relay::poll_remote_events(self.relay.url.clone(), self.relay.token.clone());
                 return Ok(());

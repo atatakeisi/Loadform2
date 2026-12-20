@@ -7,6 +7,7 @@ pub struct RelayState {
     pub url: String,
     pub token: String,
     pub valid_until: String,
+    pub share_url: String,
     pub line_text: String,
     pub server_date: String,
     pub expired_error: String,
@@ -269,6 +270,7 @@ impl App {
                     a.relay.url = base_clone.clone();
                     a.relay.token = token.clone();
                     a.relay.valid_until = until.clone();
+                    a.relay.share_url = share_url.clone();
                     a.relay.line_text = build_line_text(&a.s, &share_url, &until);
                     a.relay.polling = true;
                     a.relay.remote_events.clear();
@@ -290,6 +292,21 @@ impl App {
                 let args = js_sys::Array::of1(&txt_copy.into());
                 if relay_call("copyText", &args).await.is_ok() {
                     toast("LINE 送付用テキストをコピーしました");
+                }
+            });
+        }
+        Ok(())
+    }
+
+    pub fn relay_copy_url(&self) -> R {
+        need(!self.relay.share_url.is_empty(), "先に現場用リンクを発行してください")?;
+        #[cfg(target_arch = "wasm32")]
+        {
+            let url_copy = self.relay.share_url.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                let args = js_sys::Array::of1(&url_copy.into());
+                if relay_call("copyText", &args).await.is_ok() {
+                    toast("子機 URL だけをコピーしました");
                 }
             });
         }
@@ -369,7 +386,8 @@ impl App {
 
             out += &format!(
                 "<div class='relay-issued'>\
-                  <div class='bar'><b>発行済み（自動監視中・5秒ごと更新）</b><div class='tools'>{}{}</div></div>\
+                  <div class='bar'><b>発行済み（自動監視中・5秒ごと更新）</b><div class='tools'>{}{}{}{}<a class='link' href='{}' target='_blank' rel='noopener'>子機画面を開く ↗</a></div></div>\
+                  <label>子機 URL（ブラウザにそのまま貼れます）<input type='text' readonly value='{}'></label>\
                   <label>LINE 貼り付け用テキスト<textarea readonly rows='6'>{}</textarea></label>\
                   <div class='relay-status-grid'>\
                     <div><small>車番確認</small><b>{}</b></div>\
@@ -379,8 +397,12 @@ impl App {
                   </div>\
                   {}\
                 </div>",
-                btn("relayCopy", "LINE 用テキストをコピー", "primary"),
+                btn("relayCopyUrl", "URL だけコピー", "primary"),
+                b("relayCopy", "LINE 用テキストをコピー"),
                 b("relayPollNow", "今すぐ更新"),
+                "",
+                esc(&self.relay.share_url),
+                esc(&self.relay.share_url),
                 esc(&self.relay.line_text),
                 esc(&verified_who),
                 checked_set.len(),
