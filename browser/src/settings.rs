@@ -98,7 +98,7 @@ impl App {
     }
     pub fn settings(&self) -> String {
         let s = &self.s;
-        let mut out=format!("<section class='pad'><div class='bar'><h2>案件・計画条件</h2><div class='tools'>{}{}{}</div></div><div class='form'>",b("new","新規"),b("duplicate","案件複製"),btn("apply","反映して再計算","primary"));
+        let mut out=format!("<section class='pad'><div class='bar'><h2>案件・条件</h2><div class='tools'>{}{}{}</div></div><div class='form'>",b("new","新規"),b("duplicate","案件複製"),btn("apply","反映して再計算","primary"));
         for (k, title) in [("name", "案件名"), ("venue", "会場"), ("date", "日程")] {
             out += &label(title, field(k, t(&s[k]), "text"))
         }
@@ -159,7 +159,7 @@ impl App {
         }
         out += "<div class='apply-bar'>";
         out += &b("applyOnly", "条件のみ反映");
-        out += "<small>※ 現在の配置をクリアして条件だけ反映します（自動配置は右上の「反映して再計算」）</small></div>";
+        out += "<small>※ 現在の配置をクリアして条件だけ反映します（自動配置は「反映して再計算」）</small></div>";
         out + "</div></section>"
     }
     pub fn preview(&self) -> Option<i64> {

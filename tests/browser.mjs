@@ -40,6 +40,19 @@ try {
     console.log("PASS", n);
   };
   await p.goto("http://127.0.0.1:8766/");
+  await p.waitForSelector("#tags span");
+  const label = (action) => p.locator(`[data-do="${action}"]`).allInnerTexts();
+  assert.deepEqual(await label("page:1"), ["案件・条件", "案件・条件を編集"]);
+  assert.deepEqual(await label("page:4"), ["検証レポート", "検証レポート →"]);
+  assert.deepEqual(await label("compare"), []);
+  assert.deepEqual(await label("listMode"), ["種類別に切替"]);
+  await p.getByRole("button", { name: "案件・条件を編集" }).click();
+  assert.equal(await p.locator("main h2").first().innerText(), "案件・条件");
+  for (const page of [1, 2, 3, 4, 5, 6]) {
+    await click("page:" + page);
+    assert.deepEqual(await label("page:1"), ["案件・条件"]);
+  }
+  await click("page:0");
   await shot("3d");
   check("3D", await p.locator("canvas").count());
   const pdf = await p.pdf({ format: "A4", printBackground: true });
@@ -109,6 +122,7 @@ try {
   await click("run");
   await p.waitForSelector(".stage");
   await click("listMode");
+  assert.deepEqual(await label("listMode"), ["順番別に切替"]);
   await click("unit:0");
   await p.locator('[data-do^="move:"]').first().click();
   await p.fill("dialog [name=x]", "9999");

@@ -243,10 +243,8 @@ impl App {
         }
         let mut out = "<div class='case-controls'>".to_string();
         if self.page == 0 {
-            out += &self.picker()
-        }
-        if self.page != 1 {
-            out += &b("page:1", "条件編集")
+            out += &self.picker();
+            out += &b("page:1", "案件・条件を編集")
         }
         out += &b("save", "保存");
         out += "</div>";
@@ -400,9 +398,9 @@ impl App {
             btn(
                 "listMode",
                 if self.grouped {
-                    "順番別"
+                    "順番別に切替"
                 } else {
-                    "種類別"
+                    "種類別に切替"
                 },
                 "link"
             )
@@ -477,7 +475,7 @@ impl App {
             .iter()
             .map(|i| size(&a[id(i)], 0).iter().product::<i64>())
             .sum::<i64>();
-        s+=&format!("</div><div class='bottom bar'>取っ手干渉 {} 箇所 {}</div></section><section class='pad'>配置候補 {} 案　表示中 {}<small>希望順の逆転 {} 件　容積利用率 {:.1}%</small><small>{}の未使用{} {} mm</small></section></aside></div>{}{}<details class='position-editor' {}><summary>機材の位置・向きを数値で編集</summary><div class='orders'>{}</div></details><div class='print'>{}</div>",grips(r),btn("page:4","検証結果 →","link"),arr(&self.s["choices"]).len(),id(&self.s["selected"])+1,r["inversions"],volume as f64*100./size(v,0).iter().product::<i64>()as f64,e(&self.s["entry"]),if self.wing(){"幅"}else{"長"},(n(&v[if self.wing(){"w"}else{"d"}])-n(&r["extent"])).max(0),self.problems(),self.heavy_notice(),if self.editor{"open"}else{""},self.orders(true),self.checks());
+        s+=&format!("</div><div class='bottom bar'>取っ手干渉 {} 箇所 {}</div></section><section class='pad'>配置候補 {} 案　表示中 {}<small>希望順の逆転 {} 件　容積利用率 {:.1}%</small><small>{}の未使用{} {} mm</small></section></aside></div>{}{}<details class='position-editor' {}><summary>機材の位置・向きを数値で編集</summary><div class='orders'>{}</div></details><div class='print'>{}</div>",grips(r),btn("page:4","検証レポート →","link"),arr(&self.s["choices"]).len(),id(&self.s["selected"])+1,r["inversions"],volume as f64*100./size(v,0).iter().product::<i64>()as f64,e(&self.s["entry"]),if self.wing(){"幅"}else{"長"},(n(&v[if self.wing(){"w"}else{"d"}])-n(&r["extent"])).max(0),self.problems(),self.heavy_notice(),if self.editor{"open"}else{""},self.orders(true),self.checks());
         s
     }
     pub fn render(&mut self) {

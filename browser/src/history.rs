@@ -205,7 +205,7 @@ impl App {
         Ok(())
     }
     pub fn history(&self) -> String {
-        let mut s=format!("<section class='pad'><h2>バックアップ</h2><p>右上の「保存」は案件・マスター・積載計画をまとめてこのブラウザ内へ記録します。自動同期はされないため、別端末への移行や保管には完全 JSON を使ってください。</p><div class='tools'>{}{}{}</div></section><section class='pad' id='hist'><h2>保存履歴</h2>",b("export","完全 JSON 出力"),b("restore","JSON 復元"),b("sample","架空例を開く"));
+        let mut s=format!("<section class='pad'><h2>バックアップ</h2><p>「保存」は案件・マスター・積載計画をまとめてこのブラウザ内へ記録します。自動同期はされないため、別端末への移行や保管には完全 JSON を使ってください。</p><div class='tools'>{}{}{}</div></section><section class='pad' id='hist'><h2>保存履歴</h2>",b("export","完全 JSON 出力"),b("restore","JSON 復元"),b("sample","架空例を開く"));
         for (i, row) in self.hist.iter().enumerate().rev() {
             let v = &row["s"];
             let changed = v["trucks"] != self.s["trucks"]
