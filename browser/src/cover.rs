@@ -148,9 +148,7 @@ impl App {
               </div>\
               <div class='cover-actions-bar'>\
                 <div class='tools'>{}{}</div>\
-                <div class='cover-master-links'>\
-                  <span>試作・入力画面から反映：</span>{}{}{}\
-                </div>\
+                {}\
               </div>\
             </section>",
             dispatches.len(),
@@ -159,9 +157,16 @@ impl App {
             dispatches.len(),
             btn("page:7", "現場チェック（車番確認・実行）へ →", "primary"),
             b("page:6", "作業手順書を見る"),
-            btn("page:1", "案件・条件（入力・号車管理）", "link"),
-            btn("page:3", "車両マスター", "link"),
-            btn("page:5", "保存・履歴", "link")
+            if self.viewer_only {
+                "<div class='cover-master-links'><span>子機モード（閲覧・確認専用・変更不可）</span></div>".to_string()
+            } else {
+                format!(
+                    "<div class='cover-master-links'><span>試作・入力画面から反映：</span>{}{}{}</div>",
+                    btn("page:1", "案件・条件（入力・号車管理）", "link"),
+                    btn("page:3", "車両マスター", "link"),
+                    btn("page:5", "保存・履歴", "link")
+                )
+            }
         )
     }
 }

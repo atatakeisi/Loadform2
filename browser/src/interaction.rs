@@ -28,7 +28,11 @@ impl App {
                 return Ok(());
             }
             let r = canvas.get_bounding_client_rect();
-            let item = self.hit(x - r.left(), y - r.top());
+            let item = if self.viewer_only {
+                None
+            } else {
+                self.hit(x - r.left(), y - r.top())
+            };
             let bx = item
                 .map(|i| box_for(self.current(), i).clone())
                 .unwrap_or_default();

@@ -101,6 +101,26 @@ impl App {
         let kb = (file.size() / 1024.0).round() as i64;
         self.field.photo_url = url;
         self.field.photo_meta = format!("{}（{kb} KB・{hms} 撮影）", file.name());
+        #[cfg(target_arch = "wasm32")]
+        if is_master_app() {
+            let v = truck(&self.s);
+            let pname = format!(
+                "{}_{}_{}.jpg",
+                t(&self.s["date"]).chars().take(12).collect::<String>(),
+                plate(v).chars().take(20).collect::<String>(),
+                hms.replace(':', "")
+            )
+            .replace(|c: char| c.is_control() || "\\/:*?\"<>|".contains(c), "_");
+            wasm_bindgen_futures::spawn_local(async move {
+                if let Ok(buf) = wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await {
+                    let bytes = js_sys::Uint8Array::new(&buf);
+                    let args = js_sys::Array::of2(&pname.into(), &bytes.into());
+                    if master_call("savePhoto", &args).await.is_ok() {
+                        toast("ナンバープレート写真を Mac ローカルフォルダにも保存しました");
+                    }
+                }
+            });
+        }
         self.render();
         toast("ナンバープレート写真を読み込みました。車番と一致を確認してください");
         Ok(())

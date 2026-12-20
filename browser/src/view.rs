@@ -242,6 +242,9 @@ impl App {
         )
     }
     fn controls(&self) -> String {
+        if self.viewer_only {
+            return String::new();
+        }
         if self.worker.is_some() {
             return btn(
                 "stop",
@@ -336,14 +339,16 @@ impl App {
         let seq = self.seq();
         let active = self.active();
         let mut s=format!("<div class='layout'><section><div class='head bar load-head'><div class='row'><h2>積載図</h2><span class='pill'>試作・実運搬不可</span></div>{}{}</div><div class='stage'><div id='scene' style='width:100%;height:100%'></div><div class='float tools'>{}{}{}",self.metrics(&a),tabs("view",self.view,&VIEWS),if self.flow{""}else{status(c)},btn("axes","XYZ 図解","compact"),btn("labels",if self.labels{"IDを隠す"}else{"IDを表示"},"compact"));
-        if let Some(i) = active.filter(|_| self.step.is_none()) {
-            let step = planning::next_rotation(&a[i], n(&box_for(c, i)["r"]))
-                .map_or(1, |(s, _)| s);
-            s += &btn(
-                &format!("turn:{i}"),
-                &format!("↻ {} を{}°回転", e(&a[i]["key"]), step * 90),
-                "turn-button",
-            )
+        if !self.viewer_only {
+            if let Some(i) = active.filter(|_| self.step.is_none()) {
+                let step = planning::next_rotation(&a[i], n(&box_for(c, i)["r"]))
+                    .map_or(1, |(s, _)| s);
+                s += &btn(
+                    &format!("turn:{i}"),
+                    &format!("↻ {} を{}°回転", e(&a[i]["key"]), step * 90),
+                    "turn-button",
+                )
+            }
         }
         s += "</div><div id='dragInfo' hidden></div>";
         if self.view == 0 {
@@ -486,15 +491,36 @@ impl App {
             .iter()
             .map(|i| size(&a[id(i)], 0).iter().product::<i64>())
             .sum::<i64>();
-        s+=&format!("</div><div class='bottom bar'>取っ手干渉 {} 箇所 {}</div></section><section class='pad'>配置候補 {} 案　表示中 {}<small>希望順の逆転 {} 件　容積利用率 {:.1}%</small><small>{}の未使用{} {} mm</small></section></aside></div>{}{}<details class='position-editor' {}><summary>機材の位置・向きを数値で編集</summary><div class='orders'>{}</div></details><div class='print'>{}</div>",grips(r),btn("page:4","検証レポート →","link"),arr(&self.s["choices"]).len(),id(&self.s["selected"])+1,r["inversions"],volume as f64*100./size(v,0).iter().product::<i64>()as f64,e(&self.s["entry"]),if self.wing(){"幅"}else{"長"},(n(&v[if self.wing(){"w"}else{"d"}])-n(&r["extent"])).max(0),self.problems(),self.heavy_notice(),if self.editor{"open"}else{""},self.orders(true),self.checks());
+        let edit_panel = if self.viewer_only {
+            String::new()
+        } else {
+            format!(
+                "<details class='position-editor' {}><summary>機材の位置・向きを数値で編集</summary><div class='orders'>{}</div></details>",
+                if self.editor { "open" } else { "" },
+                self.orders(true)
+            )
+        };
+        s+=&format!("</div><div class='bottom bar'>取っ手干渉 {} 箇所 {}</div></section><section class='pad'>配置候補 {} 案　表示中 {}<small>希望順の逆転 {} 件　容積利用率 {:.1}%</small><small>{}の未使用{} {} mm</small></section></aside></div>{}{}{edit_panel}<div class='print'>{}</div>",grips(r),if self.viewer_only{String::new()}else{btn("page:4","検証レポート →","link")},arr(&self.s["choices"]).len(),id(&self.s["selected"])+1,r["inversions"],volume as f64*100./size(v,0).iter().product::<i64>()as f64,e(&self.s["entry"]),if self.wing(){"幅"}else{"長"},(n(&v[if self.wing(){"w"}else{"d"}])-n(&r["extent"])).max(0),self.problems(),self.heavy_notice(),self.checks());
         s
     }
     pub fn render(&mut self) {
         if let Some(editor) = find(".position-editor") {
             self.editor = editor.has_attribute("open")
         }
-        let mut nav = "<strong>Loadform 2</strong><nav>".to_owned();
-        for i in [8, 0, 6, 7, 1, 2, 3, 4, 5] {
+        let brand = if is_master_app() {
+            "Loadform 2 Master"
+        } else if self.viewer_only {
+            "Loadform 2 子機"
+        } else {
+            "Loadform 2"
+        };
+        let mut nav = format!("<strong>{brand}</strong><nav>");
+        let pages: &[usize] = if self.viewer_only {
+            &[8, 0, 6, 7]
+        } else {
+            &[8, 0, 6, 7, 1, 2, 3, 4, 5]
+        };
+        for &i in pages {
             nav += &btn(
                 &format!("page:{i}"),
                 TABS[i],

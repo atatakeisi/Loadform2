@@ -164,6 +164,31 @@ pub fn download(name: &str, s: &str) -> R {
 pub fn js_error(v: JsValue) -> String {
     format!("ブラウザ処理エラー {v:?}")
 }
+pub fn is_master_app() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_sys::Reflect::get(&win(), &"loadformMaster".into())
+            .ok()
+            .and_then(|m| js_sys::Reflect::get(&m, &"active".into()).ok())
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        false
+    }
+}
+#[cfg(target_arch = "wasm32")]
+pub async fn master_call(method: &str, args: &js_sys::Array) -> Result<JsValue, String> {
+    let m = js_sys::Reflect::get(&win(), &"loadformMaster".into()).map_err(js_error)?;
+    let f: js_sys::Function = js_sys::Reflect::get(&m, &method.into())
+        .map_err(js_error)?
+        .unchecked_into();
+    let promise: js_sys::Promise = f.apply(&m, args).map_err(js_error)?.unchecked_into();
+    wasm_bindgen_futures::JsFuture::from(promise)
+        .await
+        .map_err(js_error)
+}
 pub fn upload(kind: &str) {
     let file: web_sys::HtmlInputElement = el("#upload").unchecked_into();
     file.set_accept(&format!(".{kind}"));

@@ -51,6 +51,9 @@ struct App {
     last_tick: f64,
     last_action: String,
     field: field::FieldState,
+    viewer_only: bool,
+    master_dir: String,
+    local_files: Vec<V>,
 }
 impl App {
     fn new(s: V) -> Self {
@@ -86,6 +89,9 @@ impl App {
             last_tick: 0.,
             last_action: String::new(),
             field: field::FieldState::default(),
+            viewer_only: false,
+            master_dir: String::new(),
+            local_files: vec![],
         }
     }
     fn replace(&mut self, s: V, page: usize, dirty: bool) {
@@ -123,6 +129,41 @@ impl App {
         let i = index.parse::<usize>().unwrap_or_default();
         if self.worker.is_some() && a != "stop" {
             return Err("探索を中断してから操作してください".into());
+        }
+        if self.viewer_only {
+            if a == "page" && !matches!(i, 8 | 0 | 6 | 7) {
+                return Err("子機モード（閲覧専用）のため開けません".into());
+            }
+            if matches!(
+                a,
+                "save"
+                    | "removeVersion"
+                    | "new"
+                    | "duplicate"
+                    | "apply"
+                    | "applyOnly"
+                    | "run"
+                    | "useTruck"
+                    | "undo"
+                    | "compact"
+                    | "repack"
+                    | "move"
+                    | "turn"
+                    | "adjust"
+                    | "draft"
+                    | "pin"
+                    | "unpin"
+                    | "rotatePack"
+                    | "edit"
+                    | "copy"
+                    | "add"
+                    | "commit"
+                    | "addDispatch"
+                    | "removeDispatch"
+                    | "moveOverflow"
+            ) {
+                return Err("子機モード（閲覧専用）のため変更できません".into());
+            }
         }
         if self.modified && matches!(a, "page" | "new" | "duplicate") {
             if a == "duplicate" {
@@ -404,6 +445,16 @@ impl App {
             "fieldFilter" => self.field.only_unchecked = !self.field.only_unchecked,
             "fieldComplete" => return self.field_complete(),
             "fieldExport" => return self.field_export(),
+            "masterOpenDir" => {
+                history::master_open_dir();
+                return Ok(());
+            }
+            "masterLoad" => {
+                if let Some(row) = self.local_files.get(i) {
+                    history::master_load_case(txt(&row["filename"]));
+                }
+                return Ok(());
+            }
             _ => return Ok(()),
         }
         self.render();
@@ -573,6 +624,9 @@ pub fn start() -> Result<(), JsValue> {
     tick.forget();
     event(|a| {
         let q = win().location().search().unwrap_or_default();
+        if q.contains("mode=viewer") || q.contains("view=1") {
+            a.viewer_only = true;
+        }
         if matches!(q.as_str(), "?wing=left" | "?wing=right") {
             a.s["vehicle"] = json!("V03");
             a.s["entry"] = json!(if q.ends_with("left") {

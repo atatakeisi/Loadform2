@@ -160,6 +160,11 @@ fn start(action: Action, initial: bool) {
                         a.dirty = false;
                         a.render()
                     }
+                    if is_master_app() {
+                        let mut saved = copy.clone();
+                        saved["version"] = json!(ver);
+                        master_save_case(&saved);
+                    }
                     toast(&format!("v{ver} を保存しました"));
                     start(Action::Read, false)
                 }
@@ -179,8 +184,82 @@ fn start(action: Action, initial: bool) {
     })
 }
 pub fn refresh(initial: bool) {
-    start(Action::Read, initial)
+    start(Action::Read, initial);
+    if is_master_app() {
+        master_refresh();
+    }
 }
+#[cfg(target_arch = "wasm32")]
+pub fn master_refresh() {
+    spawn_local(async move {
+        let dir = master_call("dir", &Array::new())
+            .await
+            .ok()
+            .and_then(|v| v.as_string())
+            .unwrap_or_default();
+        let files = master_call("listCases", &Array::new())
+            .await
+            .ok()
+            .and_then(|v| decode(&v).ok())
+            .map(|v| arr(&v).to_vec())
+            .unwrap_or_default();
+        event(move |a| {
+            a.master_dir = dir;
+            a.local_files = files;
+            if a.page == 5 {
+                a.render();
+            }
+            Ok(())
+        });
+    });
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub fn master_refresh() {}
+
+#[cfg(target_arch = "wasm32")]
+pub fn master_save_case(s: &V) {
+    let fname = format!(
+        "{}_{}_v{}.json",
+        t(&s["date"]).chars().take(12).collect::<String>(),
+        t(&s["name"]).chars().take(24).collect::<String>(),
+        s["version"]
+    )
+    .replace(|c: char| c.is_control() || "\\/:*?\"<>|".contains(c), "_");
+    let body = serde_json::to_string_pretty(s).unwrap_or_default();
+    spawn_local(async move {
+        let args = Array::of2(&fname.into(), &body.into());
+        if master_call("saveCase", &args).await.is_ok() {
+            master_refresh();
+        }
+    });
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub fn master_save_case(_s: &V) {}
+
+#[cfg(target_arch = "wasm32")]
+pub fn master_open_dir() {
+    spawn_local(async move {
+        let _ = master_call("openDir", &Array::new()).await;
+    });
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub fn master_open_dir() {}
+
+#[cfg(target_arch = "wasm32")]
+pub fn master_load_case(filename: String) {
+    spawn_local(async move {
+        let args = Array::of1(&filename.into());
+        let res = master_call("loadCase", &args).await;
+        event(move |a| {
+            let text = res?
+                .as_string()
+                .ok_or("ローカルファイルを読み込めません")?;
+            a.open(parse(&text)?)
+        });
+    });
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub fn master_load_case(_filename: String) {}
 impl App {
     pub fn save(&mut self) -> R {
         if self.saving {
@@ -205,7 +284,30 @@ impl App {
         Ok(())
     }
     pub fn history(&self) -> String {
-        let mut s=format!("<section class='pad'><h2>バックアップ</h2><p>「保存」は案件・マスター・積載計画をまとめてこのブラウザ内へ記録します。自動同期はされないため、別端末への移行や保管には完全 JSON を使ってください。</p><div class='tools'>{}{}{}</div></section><section class='pad' id='hist'><h2>保存履歴</h2>",b("export","完全 JSON 出力"),b("restore","JSON 復元"),b("sample","架空例を開く"));
+        let mut s = String::new();
+        if is_master_app() {
+            s += &format!(
+                "<section class='pad'>\
+                  <div class='bar'><h2>Mac ローカルフォルダ保存（マスター）</h2>{}</div>\
+                  <p class='hint-box'>保存先：<code>{}</code>（右上の「保存」を押すと自動的にこのフォルダにも JSON が記録されます）</p>",
+                b("masterOpenDir", "Finder で保存フォルダを開く"),
+                esc(&self.master_dir)
+            );
+            if self.local_files.is_empty() {
+                s += "<p style='margin-top:8px'>ローカルフォルダに保存された案件はまだありません。</p>";
+            } else {
+                for (i, row) in self.local_files.iter().enumerate() {
+                    let kb = (n(&row["size_bytes"]) as f64 / 1024.0).ceil() as i64;
+                    s += &format!(
+                        "<div class='item'><span><b>{}</b> <small style='display:inline'>({kb} KB)</small></span>{}</div>",
+                        e(&row["filename"]),
+                        b(&format!("masterLoad:{i}"), "開く")
+                    );
+                }
+            }
+            s += "</section>";
+        }
+        s += &format!("<section class='pad'><h2>バックアップ・子機モード確認</h2><p>「保存」は案件・マスター・積載計画をまとめてこのブラウザ内へ記録します。自動同期はされないため、別端末への移行や保管には完全 JSON を使ってください。</p><div class='tools'>{}{}{}<a class='link' href='?mode=viewer' target='_blank' rel='noopener'>子機モード（変更不可）で開く ↗</a></div></section><section class='pad' id='hist'><h2>保存履歴</h2>",b("export","完全 JSON 出力"),b("restore","JSON 復元"),b("sample","架空例を開く"));
         for (i, row) in self.hist.iter().enumerate().rev() {
             let v = &row["s"];
             let changed = v["trucks"] != self.s["trucks"]
