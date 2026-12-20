@@ -1421,3 +1421,27 @@ nav button {
     align-items: flex-start;
   }
 }
+.dispatch-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #146346;
+}
+.dispatch-switcher .tabs {
+  background: #e7f6ef;
+  border: 1px solid #b4dfc9;
+  flex-wrap: wrap;
+}
+.dispatch-switcher .tabs button.on {
+  background: #146346;
+  color: white;
+}
+@media print {
+  .dispatch-switcher {
+    display: none;
+  }
+}

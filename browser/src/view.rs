@@ -542,7 +542,28 @@ impl App {
         } else {
             format!("　{}", e(&s["address"]))
         };
-        let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'>{team_tag}<h1>{}</h1>{dispatch_tag}<span class='truck-tag'>{} · {}</span><span class='pill'>v{}</span>{}</div><div class='muted'>{}{addr_tag}　{}　{}搬入出　{} × {} × {} mm</div></div><div class='case-actions'>{}</div></div>",e(&s["name"]),field::format_plate_html(plate(v)),e(&v["id"]),s["version"],if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),e(&s["entry"]),v["w"],v["d"],v["h"],self.controls());
+        let dispatch_bar = if arr(&s["dispatches"]).len() > 1 && self.page != 8 {
+            let active_idx = id(&s["active_dispatch"]);
+            let mut btns = String::new();
+            for (idx, d) in arr(&s["dispatches"]).iter().enumerate() {
+                let lbl = if t(&d["label"]).is_empty() {
+                    format!("{}号車", idx + 1)
+                } else {
+                    txt(&d["label"])
+                };
+                let tr = truck_by_id(s, t(&d["vehicle"]));
+                let (_, main_no) = plate_parts(plate(tr));
+                btns += &btn(
+                    &format!("selectDispatch:{idx}"),
+                    &format!("{}（{}）", esc(&lbl), esc(main_no)),
+                    if idx == active_idx { "on" } else { "" },
+                );
+            }
+            format!("<div class='dispatch-switcher'><span>号車切替：</span><div class='tabs'>{btns}</div></div>")
+        } else {
+            String::new()
+        };
+        let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'>{team_tag}<h1>{}</h1>{dispatch_tag}<span class='truck-tag'>{} · {}</span><span class='pill'>v{}</span>{}</div><div class='muted'>{}{addr_tag}　{}　{}搬入出　{} × {} × {} mm</div>{dispatch_bar}</div><div class='case-actions'>{}</div></div>",e(&s["name"]),field::format_plate_html(plate(v)),e(&v["id"]),s["version"],if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),e(&s["entry"]),v["w"],v["d"],v["h"],self.controls());
         self.drag = None;
         html("main",&format!("{title}<div id='body'>{body}</div><footer>△　{NOTICE}　床置き・直進限定。軸重・固定・人体動作は未評価。 <a href='guide.html#terms'>利用条件・免責事項</a></footer>"));
         if self.page == 1 {
