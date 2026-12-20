@@ -8,6 +8,7 @@ mod interaction;
 mod master;
 mod model;
 mod planning;
+mod relay;
 mod settings;
 mod view;
 use dom::*;
@@ -54,6 +55,7 @@ struct App {
     viewer_only: bool,
     master_dir: String,
     local_files: Vec<V>,
+    relay: relay::RelayState,
 }
 impl App {
     fn new(s: V) -> Self {
@@ -92,6 +94,7 @@ impl App {
             viewer_only: false,
             master_dir: String::new(),
             local_files: vec![],
+            relay: relay::RelayState::default(),
         }
     }
     fn replace(&mut self, s: V, page: usize, dirty: bool) {
@@ -455,6 +458,12 @@ impl App {
                 }
                 return Ok(());
             }
+            "relayPublish" => return self.relay_publish(),
+            "relayCopy" => return self.relay_copy_line(),
+            "relayPollNow" => {
+                relay::poll_remote_events(self.relay.url.clone(), self.relay.token.clone());
+                return Ok(());
+            }
             _ => return Ok(()),
         }
         self.render();
@@ -614,6 +623,12 @@ pub fn start() -> Result<(), JsValue> {
     let tick = Closure::<dyn FnMut()>::new(|| {
         event(|a| {
             a.tick();
+            if a.relay.polling && !a.relay.token.is_empty() && !a.relay.url.is_empty() {
+                a.relay.poll_tick = a.relay.poll_tick.wrapping_add(1);
+                if a.relay.poll_tick.is_multiple_of(150) {
+                    relay::poll_remote_events(a.relay.url.clone(), a.relay.token.clone());
+                }
+            }
             Ok(())
         })
     });
@@ -624,8 +639,28 @@ pub fn start() -> Result<(), JsValue> {
     tick.forget();
     event(|a| {
         let q = win().location().search().unwrap_or_default();
-        if q.contains("mode=viewer") || q.contains("view=1") {
+        if q.contains("mode=viewer") || q.contains("view=1") || q.contains("session=") {
             a.viewer_only = true;
+        }
+        if q.contains("session=") {
+            let mut token = String::new();
+            let mut relay_url = String::new();
+            for pair in q.trim_start_matches('?').split('&') {
+                if let Some((k, v)) = pair.split_once('=') {
+                    if k == "session" {
+                        token = v.to_string();
+                    } else if k == "relay" {
+                        relay_url = js_sys::decode_uri_component(v)
+                            .map(String::from)
+                            .unwrap_or_else(|_| v.to_string());
+                    }
+                }
+            }
+            if !token.is_empty() && !relay_url.is_empty() {
+                a.render();
+                relay::load_remote_session(relay_url, token);
+                return Ok(());
+            }
         }
         if matches!(q.as_str(), "?wing=left" | "?wing=right") {
             a.s["vehicle"] = json!("V03");

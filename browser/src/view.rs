@@ -530,22 +530,29 @@ impl App {
         html("header",&(nav+"<a class='help-link' href='guide.html' target='_blank' rel='noopener'>使い方ガイド ↗</a></nav>"));
         let s = &self.s;
         let v = truck(s);
-        let body = match self.page {
-            8 => self.cover(),
-            1 => self.settings(),
-            2 | 3 => self.master(),
-            5 => self.history(),
-            _ if self.worker.is_some() => {
-                "<section class='pad'>候補を独立検証しています…</section>".into()
+        let body = if !self.relay.expired_error.is_empty() {
+            format!(
+                "<section class='pad'><div class='field-alert' role='alert'><h2>有効期限切れ・アクセス不可</h2><p>{}</p><p>新しいリンクが必要な場合は、作業指揮者（マスター）へお問い合わせください。</p></div></section>",
+                esc(&self.relay.expired_error)
+            )
+        } else {
+            match self.page {
+                8 => self.cover(),
+                1 => self.settings(),
+                2 | 3 => self.master(),
+                5 => self.history(),
+                _ if self.worker.is_some() => {
+                    "<section class='pad'>候補を独立検証しています…</section>".into()
+                }
+                _ if self.current().is_null() => format!(
+                    "<section class='pad'>配置未計算　{}</section>",
+                    b("page:1", "案件・条件を確認")
+                ),
+                4 => self.report(),
+                6 => self.instructions(),
+                7 => self.field_view(),
+                _ => self.overview(),
             }
-            _ if self.current().is_null() => format!(
-                "<section class='pad'>配置未計算　{}</section>",
-                b("page:1", "案件・条件を確認")
-            ),
-            4 => self.report(),
-            6 => self.instructions(),
-            7 => self.field_view(),
-            _ => self.overview(),
         };
         let team_tag = if t(&s["team"]).is_empty() {
             String::new()

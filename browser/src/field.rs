@@ -142,14 +142,16 @@ impl App {
         self.field.plate_verified = true;
         self.field.plate_verified_at = hms;
         self.field.plate_verified_with_photo = !self.field.photo_url.is_empty();
-        self.field.events.push(json!({
+        let ev = json!({
             "type": "plate_verified",
             "plate_full": full_plate,
             "with_photo": self.field.plate_verified_with_photo,
             "photo_meta": self.field.photo_meta,
             "staff_name": staff,
             "client_ts": iso
-        }));
+        });
+        self.field.events.push(ev.clone());
+        relay::push_event(self.relay.url.clone(), self.relay.token.clone(), ev);
         self.render();
         toast("車番照合を完了しました。手順チェックを開始できます");
         Ok(())
@@ -190,7 +192,7 @@ impl App {
         };
         self.field.completed[phase] = false;
         self.field.missing_alert.clear();
-        self.field.events.push(json!({
+        let ev = json!({
             "type": "item_check",
             "phase": phase,
             "item_index": item_idx,
@@ -198,7 +200,9 @@ impl App {
             "checked": now_checked,
             "staff_name": staff,
             "client_ts": iso
-        }));
+        });
+        self.field.events.push(ev.clone());
+        relay::push_event(self.relay.url.clone(), self.relay.token.clone(), ev);
         self.render();
         Ok(())
     }
@@ -228,13 +232,15 @@ impl App {
         let (_, _, iso) = now_parts();
         self.field.missing_alert.clear();
         self.field.completed[phase] = true;
-        self.field.events.push(json!({
+        let ev = json!({
             "type": "phase_completed",
             "phase": phase,
             "total_items": self.seq().len(),
             "staff_name": self.field.staff,
             "client_ts": iso
-        }));
+        });
+        self.field.events.push(ev.clone());
+        relay::push_event(self.relay.url.clone(), self.relay.token.clone(), ev);
         self.render();
         toast(&format!("{}の全数チェックが完了しました", PHASE[phase]));
         Ok(())
@@ -301,13 +307,23 @@ impl App {
             .filter(|k| self.field.checked[phase].contains(&id(k)))
             .count();
         let remaining = seq.len().saturating_sub(checked_count);
-        let (today, _, _) = now_parts();
+        let (local_today, _, _) = now_parts();
+        let today = if self.relay.server_date.is_empty() {
+            local_today
+        } else {
+            self.relay.server_date.clone()
+        };
+        let date_source = if self.relay.server_date.is_empty() {
+            "端末日付"
+        } else {
+            "サーバー時刻 JST"
+        };
         let date_str = t(&s["date"]);
         let date_warn = normalized_date(date_str)
             .filter(|d| *d != today)
             .map(|d| {
                 format!(
-                    "<div class='field-alert' role='alert'><b>⚠ 操作日と予定日が異なります</b><br>予定日：{d} ／ 本日（端末日付）：{today}。日付・案件の取り違えがないか確認してください。</div>"
+                    "<div class='field-alert' role='alert'><b>⚠ 操作日と予定日が異なります</b><br>予定日：{d} ／ 本日（{date_source}）：{today}。日付・案件の取り違えがないか確認してください。</div>"
                 )
             })
             .unwrap_or_default();
