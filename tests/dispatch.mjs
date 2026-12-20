@@ -7,10 +7,11 @@ try {
   p.on("pageerror", e => errors.push(e.message));
   p.setDefaultTimeout(4500);
   await p.goto("http://127.0.0.1:8766/");
+  await p.click('[data-do="openDispatch:0"]');
   const click = a => p.locator('[data-do="' + a + '"]').first().click();
   const plate = () => p.innerText(".truck-tag");
   const current = () => p.innerText(".queue-row.current b");
-  assert.match(await plate(),/01号車/);
+  assert.match(await plate(),/10-01/);
   assert(await p.locator(".load-details").isHidden());
   await p.locator(".metrics summary").click();
   assert.match(await p.innerText(".load-details"), /53.2%/);
@@ -28,10 +29,10 @@ try {
   await p.selectOption('[name=switchEntry]',"左側");
   await click("useTruck");
   await p.waitForSelector(".stage canvas");
-  assert.match(await plate(),/03号車/);
+  assert.match(await plate(),/30-03/);
   assert.match(await p.innerText("main"),/左側搬入出/);
   await click("undo");
-  assert.match(await plate(),/01号車/);
+  assert.match(await plate(),/10-01/);
   await click("flow");
   assert.equal(await p.locator(".metrics").count(),0);
   assert.match(await p.innerText(".flow-info"),/1 \/ 16/);

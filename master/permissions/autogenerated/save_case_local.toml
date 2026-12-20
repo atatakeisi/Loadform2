@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-case-local"
+description = "Enables the save_case_local command without any pre-configured scope."
+commands.allow = ["save_case_local"]
+
+[[permission]]
+identifier = "deny-save-case-local"
+description = "Denies the save_case_local command without any pre-configured scope."
+commands.deny = ["save_case_local"]

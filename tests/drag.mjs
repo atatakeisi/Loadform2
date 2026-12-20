@@ -12,6 +12,7 @@ try {
     errors.push(e);
   });
   await p.goto("http://127.0.0.1:8766");
+  await p.click('[data-do="openDispatch:0"]');
   await p.waitForSelector("canvas", { timeout: 4000 });
   const rows = () => p.locator(".orders tbody").innerText();
   await p.locator(".position-editor summary").evaluate(el => el.click());

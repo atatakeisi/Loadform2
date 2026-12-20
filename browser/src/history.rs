@@ -101,7 +101,10 @@ async fn run(action: &Action) -> Result<(Vec<V>, i64), JsValue> {
                         if !v.is_object() {
                             continue;
                         }
-                        if prop(&v, "name") == t(&snapshot["name"]) {
+                        let case_id = prop(&v, "case_id");
+                        if case_id == t(&snapshot["case_id"])
+                            || (case_id.is_empty() && prop(&v, "name") == t(&snapshot["name"]))
+                        {
                             next = next.max(
                                 js_sys::Reflect::get(&v, &"version".into())?
                                     .as_f64()
@@ -146,7 +149,7 @@ fn start(action: Action, initial: bool) {
                 Action::Read => {
                     a.hist = rows;
                     if a.page == 5 {
-                        a.render()
+                        a.refresh_history_view()
                     } else if initial && !a.hist.is_empty() && matches!(a.page, 0 | 8) && !a.dirty {
                         toast(&format!(
                             "初期デモを表示中です。保存・履歴に {} 件あります",
@@ -156,6 +159,7 @@ fn start(action: Action, initial: bool) {
                 }
                 Action::Save(copy) => {
                     if a.s == copy && !a.modified {
+                        a.detach_session();
                         a.s["version"] = json!(ver);
                         a.dirty = false;
                         a.render()
@@ -163,15 +167,19 @@ fn start(action: Action, initial: bool) {
                     if is_master_app() {
                         let mut saved = copy.clone();
                         saved["version"] = json!(ver);
-                        master_save_case(&saved);
+                        a.saving = true;
+                        master_save_case(saved);
+                    } else {
+                        toast(&format!("v{ver} をブラウザに保存しました"));
                     }
-                    toast(&format!("v{ver} を保存しました"));
                     start(Action::Read, false)
                 }
                 Action::Remove(k) => {
                     if a.hist.iter().any(|r| {
                         id(&r["key"]) == k as usize
-                            && r["s"]["name"] == a.s["name"]
+                            && (r["s"]["case_id"] == a.s["case_id"]
+                                || (r["s"].get("case_id").is_none()
+                                    && r["s"]["name"] == a.s["name"]))
                             && r["s"]["version"] == a.s["version"]
                     }) {
                         a.dirty = true
@@ -192,22 +200,21 @@ pub fn refresh(initial: bool) {
 #[cfg(target_arch = "wasm32")]
 pub fn master_refresh() {
     spawn_local(async move {
-        let dir = master_call("dir", &Array::new())
-            .await
-            .ok()
-            .and_then(|v| v.as_string())
-            .unwrap_or_default();
-        let files = master_call("listCases", &Array::new())
-            .await
-            .ok()
-            .and_then(|v| decode(&v).ok())
-            .map(|v| arr(&v).to_vec())
-            .unwrap_or_default();
+        let result = async {
+            let dir = master_call("dir", &Array::new())
+                .await?
+                .as_string()
+                .ok_or("保存先不明")?;
+            let list = master_call("listCases", &Array::new()).await?;
+            Ok::<_, String>((dir, arr(&decode(&list).map_err(js_error)?).to_vec()))
+        }
+        .await;
         event(move |a| {
+            let (dir, files) = result.map_err(|e| format!("Mac 保存先の取得失敗：{e}"))?;
             a.master_dir = dir;
             a.local_files = files;
             if a.page == 5 {
-                a.render();
+                a.refresh_history_view();
             }
             Ok(())
         });
@@ -217,24 +224,52 @@ pub fn master_refresh() {
 pub fn master_refresh() {}
 
 #[cfg(target_arch = "wasm32")]
-pub fn master_save_case(s: &V) {
+fn master_save_case(s: V) {
+    let safe = |v: &V| {
+        t(v).chars()
+            .take(20)
+            .map(|c| {
+                if c.is_control() || r#"\/:*?"<>|."#.contains(c) {
+                    '_'
+                } else {
+                    c
+                }
+            })
+            .collect::<String>()
+    };
     let fname = format!(
-        "{}_{}_v{}.json",
-        t(&s["date"]).chars().take(12).collect::<String>(),
-        t(&s["name"]).chars().take(24).collect::<String>(),
+        "{}_{}_{}_v{}.json",
+        safe(&s["date"]),
+        safe(&s["name"]),
+        t(&s["case_id"]),
         s["version"]
-    )
-    .replace(|c: char| c.is_control() || "\\/:*?\"<>|".contains(c), "_");
-    let body = serde_json::to_string_pretty(s).unwrap_or_default();
+    );
+    let body = s.to_string();
     spawn_local(async move {
         let args = Array::of2(&fname.into(), &body.into());
-        if master_call("saveCase", &args).await.is_ok() {
-            master_refresh();
-        }
+        let result = master_call("saveCase", &args).await;
+        event(move |a| {
+            a.saving = false;
+            let version = n(&s["version"]);
+            match result {
+                Ok(_) => {
+                    toast(&format!("v{version} をブラウザと Mac に保存しました"));
+                    master_refresh();
+                }
+                Err(e) => {
+                    a.local_failures.push(s);
+                    a.render();
+                    toast(&format!(
+                        "v{version} はブラウザのみ保存済み。Mac 保存失敗：{e}"
+                    ));
+                }
+            }
+            Ok(())
+        });
     });
 }
 #[cfg(not(target_arch = "wasm32"))]
-pub fn master_save_case(_s: &V) {}
+fn master_save_case(_s: V) {}
 
 #[cfg(target_arch = "wasm32")]
 pub fn master_open_dir() {
@@ -251,9 +286,7 @@ pub fn master_load_case(filename: String) {
         let args = Array::of1(&filename.into());
         let res = master_call("loadCase", &args).await;
         event(move |a| {
-            let text = res?
-                .as_string()
-                .ok_or("ローカルファイルを読み込めません")?;
+            let text = res?.as_string().ok_or("ローカルファイルを読み込めません")?;
             a.open(parse(&text)?)
         });
     });
@@ -261,7 +294,29 @@ pub fn master_load_case(filename: String) {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn master_load_case(_filename: String) {}
 impl App {
+    fn refresh_history_view(&mut self) {
+        // Asynchronous IndexedDB and Finder results can arrive during key entry.
+        let form =
+            find("[name=publishKey]").map(|_| (input("publishKey"), input("relayValidUntil")));
+        self.render();
+        if let Some((key, until)) = form {
+            set_value("[name=publishKey]", &key);
+            set_value("[name=relayValidUntil]", &until);
+        }
+    }
+    pub fn retry_local(&mut self, i: usize) -> R {
+        self.require_editor()?;
+        need(
+            is_master_app() && !self.saving && i < self.local_failures.len(),
+            "保存状態を確認してください",
+        )?;
+        self.saving = true;
+        master_save_case(self.local_failures.remove(i));
+        self.render();
+        Ok(())
+    }
     pub fn save(&mut self) -> R {
+        self.require_editor()?;
         if self.saving {
             return Ok(());
         }

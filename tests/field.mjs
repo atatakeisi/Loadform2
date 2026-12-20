@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { chromium } from "playwright-core";
+import { makeLocalServer } from "../relay/local-dev.mjs";
+import { randomId } from "../relay/src/service.mjs";
+
+const secret = randomId();
+const server = makeLocalServer(secret).listen(0, "127.0.0.1");
+await once(server, "listening");
+const origin = "http://127.0.0.1:" + server.address().port + "/";
+let browser;
+try {
+  browser = await chromium.launch({ channel: "chrome", args: ["--enable-unsafe-swiftshader"] });
+  const errors = [];
+  const page = async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    p.setDefaultTimeout(5500);
+    p.on("pageerror", (err) => errors.push(err.message));
+    return p;
+  };
+  const click = (p, key) =>
+    p
+      .locator('[data-do="' + key + '"]')
+      .first()
+      .click();
+  const field = (p, name) => p.locator("[name=" + name + "]");
+  const lock = async (p) => {
+    await click(p, "openDispatch:0");
+    await click(p, "view:1");
+    const box = p.locator('[data-pick="0"]');
+    await box.click();
+    const before = await box.innerHTML();
+    await p.keyboard.press("r");
+    assert.equal(await box.innerHTML(), before);
+    await box.click();
+    assert.equal(
+      await p.locator("dialog[open], .action-log, [data-do=save], [data-do^='move:']").count(),
+      0,
+    );
+  };
+
+  const disabled = await page();
+  const localUrl = new URL(origin).origin;
+  let requests = 0;
+  await disabled.route(localUrl + "/api/**", (route) => {
+    requests++;
+    return route.abort();
+  });
+  await disabled.route(
+    (url) => url.pathname === "/",
+    async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(
+        'name="relay-origin" content="' + localUrl + '"',
+        'name="relay-origin" content=""',
+      );
+      await route.fulfill({ response, body });
+    },
+  );
+  await disabled.goto(origin);
+  await click(disabled, "page:5");
+  await disabled.waitForSelector("text=中継先は未設定です");
+  assert.equal(await disabled.locator("[data-do=relayPublish]").count(), 0);
+  await disabled.goto(origin + "?session=" + randomId());
+  await disabled.waitForSelector("[role=alert]");
+  assert.equal(await disabled.locator(".cover-board,[name=sessionCode]").count(), 0);
+  assert.equal(requests, 0);
+  await disabled.close();
+
+  const master = await page();
+  await master.goto(origin);
+  await click(master, "page:1");
+  await field(master, "q0").fill("5");
+  master.once("dialog", (d) => d.dismiss());
+  await click(master, "selectDispatch:1");
+  assert.equal(await field(master, "q0").inputValue(), "5");
+  await field(master, "q0").fill("4");
+  await field(master, "dq_1_0").fill("9");
+  await click(master, "applyOnly");
+  await master.waitForSelector("output:has-text('全号車合計 13 が倉庫在庫 12')");
+  assert.equal(await field(master, "dq_1_0").inputValue(), "9");
+  await field(master, "dq_1_0").fill("1");
+  await click(master, "applyOnly");
+  await click(master, "page:8");
+  assert.match(await master.innerText('[data-do="openDispatch:0"]'), /必須条件を通過/);
+  assert.match(await master.innerText('[data-do="openDispatch:1"]'), /未計算/);
+  await click(master, "page:5");
+  master.once("dialog", (d) => d.accept());
+  await click(master, "sample");
+  await click(master, "page:5");
+  await field(master, "publishKey").fill(secret);
+  await field(master, "relayValidUntil").fill(
+    new Date(Date.now() + 86400000 + 32400000).toISOString().slice(0, 19) + "+09:00",
+  );
+  await click(master, "relayPublish");
+  await master.waitForSelector(".relay-issued");
+  const link = await master.locator(".relay-issued a").getAttribute("href");
+  const code = await field(master, "fieldCode").inputValue();
+  assert(link.startsWith(origin));
+  assert.match(link.slice(origin.length), /^\?session=[a-f0-9]{32}$/);
+  const line = await master.locator(".relay-issued textarea").inputValue();
+  assert(!line.includes(code) && !line.includes(secret));
+
+  const p = await page();
+  await p.goto(origin + "?mode=viewer");
+  await lock(p);
+  await p.goto(origin + "?mode=edit&mode=viewer");
+  await lock(p);
+  await p.goto(link + "&relay=https://invalid.example");
+  await p.waitForSelector("[role=alert]");
+  assert.equal(await p.locator(".cover-board,[name=sessionCode]").count(), 0);
+  await p.goto(link);
+  const unlock = async (key) => {
+    await field(p, "sessionCode").fill(key);
+    await click(p, "sessionOpen");
+  };
+  await unlock(randomId());
+  await p.waitForSelector("text=現場データを開けません");
+  assert.equal(await p.locator(".cover-board").count(), 0);
+  await unlock(code);
+  await lock(p);
+  await click(p, "page:7");
+  const verify = async (staff) => {
+    await field(p, "fieldStaff").fill(staff);
+    await click(p, "fieldVerifyVisual");
+    await p.waitForSelector("#syncStatus:has-text('同期済み')");
+  };
+  await verify("担当A");
+  await click(p, "fieldToggle:0");
+  await p.waitForSelector("#syncStatus:has-text('同期済み')");
+  await click(p, "selectDispatch:1");
+  assert.equal(await p.locator(".field-check-row.checked").count(), 0);
+  await verify("担当B");
+  await p.context().setOffline(true);
+  await click(p, "fieldToggle:0");
+  await p.waitForSelector("#syncStatus:has-text('未送信')");
+  await p.context().setOffline(false);
+  await p.reload();
+  await unlock(code);
+  await click(p, "page:7");
+  await click(p, "selectDispatch:1");
+  await p.waitForSelector("#syncStatus:has-text('同期済み')");
+  assert.equal(await p.locator(".field-check-row.checked").count(), 1);
+  assert.equal(await p.locator(".field-gate .pass").count(), 0);
+  await click(p, "selectDispatch:0");
+  assert.match(await p.innerText(".field-check-row.checked"), /SP-1/);
+  assert.equal(await p.locator(".field-gate .pass").count(), 0);
+  await click(master, "relayPollNow");
+  await master.waitForSelector(".relay-status-grid:has-text('2 件')");
+  await click(master, "page:1");
+  await click(master, "duplicate");
+  await click(master, "page:5");
+  assert.equal(await master.locator(".relay-issued").count(), 0);
+  await verify("担当C");
+  for (let i = 1; i < 16; i++) await click(p, "fieldToggle:" + i);
+  await click(p, "fieldComplete");
+  await p.waitForSelector(".field-done");
+  await click(p, "fieldToggle:1");
+  await p.waitForSelector("#syncStatus:has-text('同期済み')");
+  await p.reload();
+  await unlock(code);
+  await click(p, "page:7");
+  assert.equal(await p.locator(".field-done").count(), 0);
+  assert.equal(await p.locator(".field-check-row.checked").count(), 15);
+  await verify("担当C");
+  await click(p, "fieldComplete");
+  await p.waitForSelector(".field-alert li");
+  await click(p, "phase:1");
+  assert.equal(await p.locator(".field-alert li").count(), 0);
+  await p.route("**/events", (r) => r.fulfill({ status: 410, json: { error: "expired" } }));
+  await click(p, "relayPollNow");
+  await p.waitForSelector("text=期限が切れました");
+  assert.equal(await p.locator(".field-list").count(), 0);
+
+  const mac = await page();
+  await mac.addInitScript(() => {
+    let failed = false;
+    window.__TAURI__ = {
+      core: {
+        invoke: async (cmd) => {
+          if (cmd === "master_dir") return "TEST";
+          if (cmd === "list_cases_local") return [];
+          if (cmd === "save_case_local" && !failed) {
+            failed = true;
+            throw Error("mock failure");
+          }
+          return "ok";
+        },
+      },
+    };
+  });
+  await mac.goto(origin);
+  await click(mac, "save");
+  await mac.waitForSelector("output:has-text('Mac 保存失敗')");
+  await click(mac, "retryLocal:0");
+  await mac.waitForSelector("output:has-text('ブラウザと Mac に保存')");
+  assert.deepEqual(errors, []);
+  console.log(
+    "PASS dispatch, viewer lock, session gate, two trucks, offline reload, expiration, duplicate and local retry",
+  );
+} finally {
+  await browser?.close();
+  server.close();
+}

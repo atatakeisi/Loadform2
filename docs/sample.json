@@ -998,6 +998,7 @@
   "leader": "山田 太郎（架空）",
   "dispatches": [
     {
+      "id": "78940817613f49c2adf5308b37c950ab",
       "label": "1号車（PA・メイン）",
       "vehicle": "V01",
       "entry": "後方",
@@ -1201,6 +1202,7 @@
       "selected": 0
     },
     {
+      "id": "5fc6a57e92fc4f94b550f516f320b5a1",
       "label": "2号車（モニター・スタンド）",
       "vehicle": "V02",
       "entry": "後方",

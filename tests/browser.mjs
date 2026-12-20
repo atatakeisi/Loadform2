@@ -40,6 +40,7 @@ try {
     console.log("PASS", n);
   };
   await p.goto("http://127.0.0.1:8766/");
+  await p.click('[data-do="openDispatch:0"]');
   await p.waitForSelector("#tags span");
   const label = (action) => p.locator(`[data-do="${action}"]`).allInnerTexts();
   assert.deepEqual(await label("page:1"), ["案件・条件", "案件・条件を編集"]);
@@ -47,7 +48,7 @@ try {
   assert.deepEqual(await label("compare"), []);
   assert.deepEqual(await label("listMode"), ["種類別に切替"]);
   await p.getByRole("button", { name: "案件・条件を編集" }).click();
-  assert.equal(await p.locator("main h2").first().innerText(), "案件・条件");
+  assert.match(await p.locator("main h2").nth(1).innerText(), /案件・条件/);
   for (const page of [1, 2, 3, 4, 5, 6]) {
     await click("page:" + page);
     assert.deepEqual(await label("page:1"), ["案件・条件"]);
@@ -119,6 +120,7 @@ try {
   await p.waitForSelector('[data-do="open:0"]');
   check("IndexedDB", true);
   await click("open:0");
+  await click("openDispatch:0");
   await click("run");
   await p.waitForSelector(".stage");
   await click("listMode");
@@ -141,6 +143,7 @@ try {
     await fc.setFiles(file);
   };
   await upload("restore", await down.path());
+  await click("openDispatch:0");
   await p.waitForSelector(".stage");
   check("JSON", (await p.innerText("main")).includes("条件違反"));
   await click("page:2");
@@ -189,6 +192,7 @@ try {
   check("partial kept", (await p.innerText("main")).includes("cancelled"));
   await click("page:5");
   await click("sample");
+  await click("openDispatch:0");
   await p.waitForSelector(".stage");
   await p.setViewportSize({ width: 390, height: 844 });
   await shot("mobile");
@@ -221,6 +225,7 @@ try {
     };
   });
   await plain.goto("http://127.0.0.1:8766/");
+  await plain.click('[data-do="openDispatch:0"]');
   await plain.waitForSelector("#scene svg", { timeout: 4500 });
   check("WebGL fallback", await plain.locator(".list").count());
   console.log(browser.version());

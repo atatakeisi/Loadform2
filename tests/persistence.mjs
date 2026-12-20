@@ -16,6 +16,7 @@ try {
     return readFile(await (await pending).path(), "utf8");
   };
   await p.goto("http://127.0.0.1:8766/");
+  await p.click('[data-do="openDispatch:0"]');
   const bar = await p.locator(".stage + .bottom").boundingBox();
   assert(bar.y + bar.height <= 900, JSON.stringify(bar));
   await click("compact");
@@ -43,7 +44,7 @@ try {
   await Promise.all([p.click('[data-do="save"]'),peer.click('[data-do="save"]')]);
   const versions=await Promise.all([p,peer].map(async tab=>{
     await tab.waitForSelector(".title .pill:text-matches('v[45]')");
-    return Number((await tab.innerText(".title .pill")).slice(1));
+    return Number((await tab.innerText(".title .pill:text-matches('v[45]')")).slice(1));
   }));
   await peer.close();
   assert.deepEqual(versions.sort(), [4,5]);

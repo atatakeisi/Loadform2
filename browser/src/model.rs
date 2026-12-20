@@ -59,7 +59,11 @@ pub fn num(x: i64) -> String {
 }
 pub fn kg(x: i64) -> String {
     let abs = x.unsigned_abs();
-    let mut s = format!("{}{}", if x < 0 { "-" } else { "" }, num((abs / 1000) as i64));
+    let mut s = format!(
+        "{}{}",
+        if x < 0 { "-" } else { "" },
+        num((abs / 1000) as i64)
+    );
     if !abs.is_multiple_of(1000) {
         s.push_str(format!(".{:03}", abs % 1000).trim_end_matches('0'))
     }
@@ -164,6 +168,7 @@ pub fn master_ok(v: &V, is_truck: bool) -> R {
             && key
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            && !matches!(key, "constructor" | "prototype" | "__proto__")
             && !t(&v["name"]).trim().is_empty()
             && range(&v["revision"], 1, 100000)
             && ["name", "type", "verified", "evidence", "notes"]
@@ -262,12 +267,36 @@ pub fn truck_by_id<'a>(s: &'a V, key: &str) -> &'a V {
         .find(|v| t(&v["id"]) == key)
         .unwrap_or(&V::Null)
 }
+// Old snapshots receive IDs once, on import. Array indices can change on removal.
+pub fn new_id() -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let mut bytes = [0u8; 16];
+        super::win()
+            .crypto()
+            .expect("Web Crypto")
+            .get_random_values_with_u8_array(&mut bytes)
+            .expect("random ID");
+        format!("{:032x}", u128::from_le_bytes(bytes))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        format!("{:032x}", NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+pub fn dispatch_id(s: &V) -> &str {
+    t(&s["dispatches"][id(&s["active_dispatch"])]["id"])
+}
 pub fn dispatch_from_top(s: &V, label: &str) -> V {
     let mut qs = serde_json::Map::new();
     for u in arr(&s["units"]) {
         qs.insert(txt(&u["id"]), u["q"].clone());
     }
     json!({
+        "id": dispatch_id(s),
         "label": label,
         "vehicle": s["vehicle"],
         "entry": s["entry"],
@@ -294,6 +323,9 @@ pub fn sync_active_dispatch(s: &mut V) {
 }
 pub fn switch_dispatch(s: &mut V, target: usize) -> R {
     sync_active_dispatch(s);
+    load_dispatch(s, target)
+}
+fn load_dispatch(s: &mut V, target: usize) -> R {
     let d = s["dispatches"]
         .get(target)
         .cloned()
@@ -309,14 +341,22 @@ pub fn switch_dispatch(s: &mut V, target: usize) -> R {
         for u in list {
             let key = txt(&u["id"]);
             let q = d["q"].get(&key).map(n).unwrap_or(0);
-            let stock = n(&u["stock"]);
-            u["q"] = json!(q.clamp(0, 300.min(stock)));
+            need(
+                (0..=300.min(n(&u["stock"]))).contains(&q),
+                "配車数量が在庫または上限を超えています",
+            )?;
+            u["q"] = json!(q);
         }
     }
     Ok(())
 }
 pub fn add_dispatch(s: &mut V) -> R<usize> {
     sync_active_dispatch(s);
+    let idx = append_dispatch(s)?;
+    load_dispatch(s, idx)?;
+    Ok(idx)
+}
+fn append_dispatch(s: &mut V) -> R<usize> {
     let len = arr(&s["dispatches"]).len();
     need(len < 10, "配車は最大10台までです")?;
     let used: HashSet<String> = arr(&s["dispatches"])
@@ -329,8 +369,12 @@ pub fn add_dispatch(s: &mut V) -> R<usize> {
         .or_else(|| arr(&s["trucks"]).first())
         .map(|tr| txt(&tr["id"]))
         .unwrap_or_else(|| txt(&s["vehicle"]));
-    let label = format!("{}号車", len + 1);
+    let label = (1..=len + 1)
+        .map(|i| format!("{i}号車"))
+        .find(|name| arr(&s["dispatches"]).iter().all(|d| d["label"] != *name))
+        .unwrap();
     let new_d = json!({
+        "id": new_id(),
         "label": label,
         "vehicle": vehicle,
         "entry": "後方",
@@ -343,7 +387,6 @@ pub fn add_dispatch(s: &mut V) -> R<usize> {
     if let Some(list) = s["dispatches"].as_array_mut() {
         list.push(new_d);
     }
-    switch_dispatch(s, len)?;
     Ok(len)
 }
 pub fn remove_dispatch(s: &mut V, target: usize) -> R {
@@ -355,23 +398,7 @@ pub fn remove_dispatch(s: &mut V, target: usize) -> R {
         list.remove(target);
     }
     let next = target.min(len - 2);
-    s["active_dispatch"] = json!(next);
-    let d = s["dispatches"][next].clone();
-    s["vehicle"] = d["vehicle"].clone();
-    s["entry"] = d["entry"].clone();
-    s["extra"] = d["extra"].clone();
-    s["edges"] = d["edges"].clone();
-    s["choices"] = d["choices"].clone();
-    s["selected"] = d["selected"].clone();
-    if let Some(list) = s["units"].as_array_mut() {
-        for u in list {
-            let key = txt(&u["id"]);
-            let q = d["q"].get(&key).map(n).unwrap_or(0);
-            let stock = n(&u["stock"]);
-            u["q"] = json!(q.clamp(0, 300.min(stock)));
-        }
-    }
-    Ok(())
+    load_dispatch(s, next)
 }
 pub fn dispatch_zones(s: &V, d: &V) -> Vec<String> {
     let mut zones = vec![];
@@ -414,7 +441,7 @@ pub fn move_overflow_to_next_dispatch(s: &mut V) -> R<usize> {
     let target = if cur + 1 < len {
         cur + 1
     } else {
-        add_dispatch(s)?
+        append_dispatch(s)?
     };
     if let Some(slot) = s["dispatches"].get_mut(target) {
         if !slot["q"].is_object() {
@@ -427,7 +454,7 @@ pub fn move_overflow_to_next_dispatch(s: &mut V) -> R<usize> {
         slot["choices"] = json!([]);
         slot["selected"] = json!(0);
     }
-    switch_dispatch(s, target)?;
+    load_dispatch(s, target)?;
     Ok(total_moved)
 }
 pub fn plate_parts(plate: &str) -> (&str, &str) {
@@ -438,6 +465,31 @@ pub fn plate_parts(plate: &str) -> (&str, &str) {
         }
     }
     ("", trimmed)
+}
+/// Persisted snapshots must agree with their duplicated edit buffer. Reports are always rebuilt.
+pub fn import_snapshot(s: V) -> R<V> {
+    if let Some(d) = s["dispatches"].get(id(&s["active_dispatch"])) {
+        let top = dispatch_from_top(&s, t(&d["label"]));
+        need(
+            ["vehicle", "entry", "extra", "edges"]
+                .iter()
+                .all(|k| d[*k] == top[*k])
+                && d["q"]
+                    .as_object()
+                    .is_some_and(|map| map.keys().all(|k| top["q"].get(k).is_some()))
+                && arr(&s["units"]).iter().all(|u| {
+                    let q = d["q"].get(t(&u["id"]));
+                    q.map_or(u["q"] == 0, |v| v == &u["q"])
+                })
+                && n(&d["selected"]) == n(&s["selected"])
+                && arr(&d["choices"])
+                    .iter()
+                    .map(|c| &c["plan"])
+                    .eq(arr(&s["choices"]).iter().map(|c| &c["plan"])),
+            "選択号車と案件の配車情報が一致しません",
+        )?;
+    }
+    valid(s)
 }
 pub fn valid(mut s: V) -> R<V> {
     need(
@@ -478,6 +530,7 @@ pub fn valid(mut s: V) -> R<V> {
     )?;
     if let Some(list) = s["units"].as_array_mut() {
         for u in list {
+            need(u.is_object(), "機材データ不正")?;
             if u.get("zone").is_none() {
                 u["zone"] = json!("");
             }
@@ -492,11 +545,78 @@ pub fn valid(mut s: V) -> R<V> {
             need(ids.insert(t(&u["id"])), "ID 重複")?
         }
     }
+    if s.get("case_id").is_none() {
+        s["case_id"] = json!(new_id());
+    }
+    need(valid_id(&s["case_id"]), "案件ID不正")?;
+    if s.get("dispatches").is_none() || s["dispatches"] == json!([]) {
+        s["dispatches"] = json!([dispatch_from_top(&s, "1号車")]);
+        s["dispatches"][0]["id"] = json!(new_id());
+        s["active_dispatch"] = json!(0);
+    }
+    let len = arr(&s["dispatches"]).len();
+    need(
+        (1..=10).contains(&len) && range(&s["active_dispatch"], 0, len as i64 - 1),
+        "配車は1〜10台、選択中の号車を確認してください",
+    )?;
+    let active = id(&s["active_dispatch"]);
+    let mut ids = HashSet::new();
+    for d in s["dispatches"].as_array_mut().unwrap() {
+        need(
+            d.is_object() && d["label"].is_string(),
+            "号車の形式が不正です",
+        )?;
+        if d.get("id").is_none() {
+            d["id"] = json!(new_id());
+        }
+        need(
+            valid_id(&d["id"]) && ids.insert(txt(&d["id"])),
+            "号車ID不正または重複",
+        )?;
+    }
+    // The top level is the editing buffer for the active truck only.
+    sync_active_dispatch(&mut s);
+    let mut remaining: std::collections::HashMap<_, _> = arr(&s["units"])
+        .iter()
+        .map(|u| (txt(&u["id"]), n(&u["stock"])))
+        .collect();
+    for i in 0..len {
+        let d = &s["dispatches"][i];
+        let quantities = d["q"].as_object().ok_or("号車の機材数が不正です")?;
+        for (key, q) in quantities {
+            let left = remaining.get_mut(key).ok_or("未登録の機材IDです")?;
+            need(range(q, 0, 300), "号車の機材数は0〜300です")?;
+            *left -= n(q);
+            need(
+                *left >= 0,
+                &format!("{key} の全号車合計が倉庫在庫を超えています"),
+            )?;
+        }
+        load_dispatch(&mut s, i)?;
+        validate_plan(&mut s).map_err(|err| format!("{}号車：{err}", i + 1))?;
+        sync_active_dispatch(&mut s);
+    }
+    load_dispatch(&mut s, active)?;
+    s["notice"] = json!(NOTICE);
+    Ok(s)
+}
+fn valid_id(v: &V) -> bool {
+    t(v).len() == 32
+        && t(v)
+            .bytes()
+            .all(|x| x.is_ascii_hexdigit() && !x.is_ascii_uppercase())
+}
+fn validate_plan(s: &mut V) -> R {
+    need(
+        range(&s["extra"], 0, 1000000000)
+            && matches!(t(&s["entry"]), "後方" | "左側" | "右側" | "側面"),
+        "搬入口・補助具の値を確認してください",
+    )?;
     let count = arr(&s["units"]).iter().map(|u| n(&u["q"])).sum::<i64>();
-    need(count <= 300 && !truck(&s).is_null(), "上限300点・車両必須")?;
+    need(count <= 300 && !truck(s).is_null(), "上限300点・車両必須")?;
     if matches!(t(&s["entry"]), "左側" | "右側") {
         need(
-            side(truck(&s), t(&s["entry"])).is_some(),
+            side(truck(s), t(&s["entry"])).is_some(),
             "ウイング開口を先に車両詳細で登録してください",
         )?
     }
@@ -555,7 +675,7 @@ pub fn valid(mut s: V) -> R<V> {
                 "先積み対象が不正です",
             )?
         }
-        audit(&s, c)?;
+        audit(s, c)?;
         if !matches!(
             t(&c["state"]),
             "found"
@@ -569,21 +689,26 @@ pub fn valid(mut s: V) -> R<V> {
         }
     }
     s["choices"] = choices;
-    if id(&s["selected"]) >= arr(&s["choices"]).len() || !s["selected"].is_u64() {
-        s["selected"] = json!(0)
+    if s["selected"].is_null() {
+        s["selected"] = json!(0);
     }
-    if !s["dispatches"].is_array() || arr(&s["dispatches"]).is_empty() {
-        s["dispatches"] = json!([dispatch_from_top(&s, "1号車")]);
-        s["active_dispatch"] = json!(0);
-    } else {
-        let len = arr(&s["dispatches"]).len();
-        if !s["active_dispatch"].is_u64() || id(&s["active_dispatch"]) >= len {
-            s["active_dispatch"] = json!(0);
-        }
-        sync_active_dispatch(&mut s);
+    need(
+        range(
+            &s["selected"],
+            0,
+            arr(&s["choices"]).len().saturating_sub(1) as i64,
+        ),
+        "配置候補の選択が不正です",
+    )?;
+    if count > 0
+        && arr(&s["choices"]).is_empty()
+        && arr(&s["edges"]).iter().any(|a| !arr(a).is_empty())
+    {
+        let mut j = job(s);
+        j["plan"] = json!({"boxes":[],"order":[[],[]]});
+        solve(&j)?;
     }
-    s["notice"] = json!(NOTICE);
-    Ok(s)
+    Ok(())
 }
 pub fn rank(results: &mut Vec<V>, candidate: V, pinned: bool) {
     if results.iter().any(|c| c["plan"] == candidate["plan"]) {
@@ -630,6 +755,87 @@ mod tests {
             bad["units"][0][k] = v;
             assert!(valid(bad).is_err())
         }
+    }
+    #[test]
+    fn inventory_and_inactive_dispatches_are_validated_on_load() {
+        let s = import_snapshot(parse(SAMPLE).unwrap()).unwrap();
+        let mut low = s.clone();
+        low["units"][4]["stock"] = json!(5);
+        assert!(valid(low).is_err());
+        for (k, v) in [
+            ("vehicle", json!("missing")),
+            ("q", json!({"SP":-1})),
+            ("q", json!({"unknown":1})),
+            ("id", s["dispatches"][0]["id"].clone()),
+            ("selected", json!(9)),
+        ] {
+            let mut bad = s.clone();
+            bad["dispatches"][1][k] = v;
+            assert!(valid(bad).is_err(), "{k}");
+        }
+        let mut too_many = s.clone();
+        too_many["units"][0]["stock"] = json!(500);
+        too_many["dispatches"][1]["q"]["SP"] = json!(300);
+        too_many["dispatches"][1]["choices"] = json!([]);
+        assert!(valid(too_many).is_err());
+        let mut forged = s.clone();
+        forged["dispatches"][0]["q"]["SP"] = json!(3);
+        assert!(import_snapshot(forged).is_err());
+        let mut stale = s;
+        stale["spacing"] = json!(1000);
+        assert_eq!(
+            valid(stale).unwrap()["dispatches"][1]["choices"][0]["report"]["hard"],
+            false
+        );
+    }
+    #[test]
+    fn overflow_conserves_each_item_for_existing_and_new_trucks() {
+        fn totals(s: &V) -> Vec<i64> {
+            arr(&s["units"])
+                .iter()
+                .map(|u| {
+                    arr(&s["dispatches"])
+                        .iter()
+                        .map(|d| n(&d["q"][t(&u["id"])]))
+                        .sum()
+                })
+                .collect()
+        }
+        for source in [0, 1] {
+            let mut s = valid(parse(SAMPLE).unwrap()).unwrap();
+            let before = totals(&s);
+            switch_dispatch(&mut s, source).unwrap();
+            let plan = &mut s["choices"][0]["plan"];
+            plan["boxes"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|b| b["i"] != 0);
+            for ph in 0..2 {
+                plan["order"][ph]
+                    .as_array_mut()
+                    .unwrap()
+                    .retain(|i| *i != 0);
+            }
+            let mut s = valid(s).unwrap();
+            assert_eq!(move_overflow_to_next_dispatch(&mut s), Ok(1));
+            let s = valid(s).unwrap();
+            assert_eq!(s["active_dispatch"], source + 1);
+            assert_eq!(totals(&s), before);
+        }
+    }
+    #[test]
+    fn legacy_snapshots_migrate_and_ids_survive_switching() {
+        let mut s = parse(SAMPLE).unwrap();
+        s.as_object_mut().unwrap().remove("dispatches");
+        let mut s = import_snapshot(s).unwrap();
+        let one = dispatch_id(&s).to_string();
+        add_dispatch(&mut s).unwrap();
+        let two = dispatch_id(&s).to_string();
+        assert_ne!(one, two);
+        switch_dispatch(&mut s, 0).unwrap();
+        assert_eq!(dispatch_id(&s), one);
+        remove_dispatch(&mut s, 0).unwrap();
+        assert_eq!(dispatch_id(&s), two);
     }
     #[test]
     fn decimal() {

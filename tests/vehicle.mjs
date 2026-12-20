@@ -20,6 +20,7 @@ try {
   const input = key => p.locator('[name="' + key + '"]');
   const canvas = p.locator("#scene canvas");
   await p.goto("http://127.0.0.1:8766/");
+  await p.click('[data-do="openDispatch:0"]');
   // The floating controls overlay the canvas. Keep the pointer off them for both captures.
   const capture = async () => {
     await p.mouse.move(0, 0);
@@ -31,6 +32,7 @@ try {
   await click("page:5");
   const [importer] = await Promise.all([p.waitForEvent("filechooser"),click("restore")]);
   await importer.setFiles({name:"heavy.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(overweight))});
+  await click("openDispatch:0");
   assert.match(await p.innerText(".metrics .bad"), /重量超過 \+128 kg/);
   await click("run");
   await canvas.waitFor();
@@ -45,6 +47,7 @@ try {
     await click("page:5");
     const [fc] = await Promise.all([p.waitForEvent("filechooser"),click("restore")]);
     await fc.setFiles({name:"vehicle.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(data))});
+    await click("openDispatch:0");
     await canvas.waitFor();
     const shot = await capture();
     assert(shot.equals(baseline), "Vehicle rendering changed: review rear-only assumptions");

@@ -116,7 +116,7 @@ impl App {
             let mark = if idx == active_idx { "● " } else { "○ " };
             dispatch_tabs += &btn(
                 &format!("selectDispatch:{idx}"),
-                &format!("{mark}{lbl}（{}）", plate(tr)),
+                &format!("{mark}{}（{}）", esc(&lbl), esc(plate(tr))),
                 if idx == active_idx {
                     "dispatch-btn on"
                 } else {
@@ -174,6 +174,7 @@ impl App {
             } else {
                 txt(&disp["label"])
             };
+            let lbl = esc(&lbl).replace('|', "&#124;");
             head_cols.push(if d == active_idx {
                 format!("{lbl}（編集中）")
             } else {
@@ -288,7 +289,7 @@ impl App {
             let mut sum = cur_q;
             for d in 0..d_len {
                 if d != active_idx {
-                    sum += int(&format!("dq_{d}_{i}")).unwrap_or(0).max(0);
+                    sum += int(&format!("dq_{d}_{i}")).unwrap_or(0).clamp(0, 300);
                 }
             }
             let stock = n(&u["stock"]);
@@ -373,12 +374,18 @@ impl App {
         let mut other_updates: Vec<(usize, String, i64)> = vec![];
         for (i, (uid, uname, stock)) in unit_ids.iter().enumerate() {
             let cur_q = int(&format!("q{i}"))?;
-            need((0..=300).contains(&cur_q), "数量は 0〜300 で入力してください")?;
+            need(
+                (0..=300).contains(&cur_q),
+                "数量は 0〜300 で入力してください",
+            )?;
             let mut sum = cur_q;
             for d in 0..d_len {
                 if d != active_idx {
                     let oq = int(&format!("dq_{d}_{i}"))?;
-                    need((0..=300).contains(&oq), "他号車の数量は 0〜300 で入力してください")?;
+                    need(
+                        (0..=300).contains(&oq),
+                        "他号車の数量は 0〜300 で入力してください",
+                    )?;
                     sum += oq;
                     other_updates.push((d, uid.clone(), oq));
                 }
@@ -443,6 +450,9 @@ impl App {
         }
         if s == metadata {
             let next = valid(s)?;
+            if next != self.s {
+                self.detach_session();
+            }
             self.dirty |= next != self.s;
             self.s = next;
             for (prev, _) in &mut self.undo {
@@ -451,19 +461,22 @@ impl App {
                 }
             }
         } else {
-            s["choices"] = json!([]);
-            s["selected"] = json!(0);
-            let next = valid(s)?;
-            if arr(&next["units"]).iter().any(|u| n(&u["q"]) > 0)
-                && arr(&next["edges"]).iter().any(|a| !arr(a).is_empty())
-            {
-                let mut j = job(&next);
-                j["plan"] = json!({"boxes":[],"order":[[],[]]});
-                solve(&j)?;
+            // A label, zone, or another truck's quantities do not invalidate this layout.
+            let mut old_job = job(&self.s);
+            let mut next_job = job(&s);
+            for j in [&mut old_job, &mut next_job] {
+                for u in j["units"].as_array_mut().unwrap() {
+                    u["zone"] = V::Null;
+                }
             }
+            if old_job != next_job {
+                s["choices"] = json!([]);
+                s["selected"] = json!(0);
+            }
+            let next = valid(s)?;
             self.replace(next, 1, true);
             if notify {
-                toast("変更を反映しました。再計算してください")
+                toast("変更を反映しました。未計算の号車は再計算してください")
             }
         }
         self.modified = false;

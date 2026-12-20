@@ -2,7 +2,20 @@ name = "loadform2-relay"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
-# Cloudflare ダッシュボードまたは `npx wrangler kv namespace create LOADFORM_SESSIONS` で作成した ID を設定
-[[kv_namespaces]]
-binding = "LOADFORM_SESSIONS"
-id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+[[durable_objects.bindings]]
+name = "SESSIONS"
+class_name = "Session"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Session"]
+
+[[ratelimits]]
+name = "ISSUE_LIMIT"
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "API_LIMIT"
+namespace_id = "1002"
+simple = { limit = 600, period = 60 }

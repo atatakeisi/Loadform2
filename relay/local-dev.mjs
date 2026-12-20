@@ -1,139 +1,115 @@
-// アカウント登録なしで Mac 内だけでマスター⇔子機連携を試すためのローカル中継サーバー
-// 起動: node relay/local-dev.mjs  (URL: http://127.0.0.1:8787)
+// Node 22.18+; identical API, only in-memory SQLite and a loopback origin.
 import http from "node:http";
-import crypto from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { readFile } from "node:fs/promises";
+import { Readable } from "node:stream";
+import { gateway, randomId, transact } from "./src/service.mjs";
 
-const PORT = 8787;
-const sessions = new Map();
-const eventsMap = new Map();
-
-const CORS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
-};
-
-function nowJst() {
-  const now = new Date();
-  const jst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
-  const y = jst.getUTCFullYear();
-  const m = String(jst.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(jst.getUTCDate()).padStart(2, "0");
-  const hh = String(jst.getUTCHours()).padStart(2, "0");
-  const mm = String(jst.getUTCMinutes()).padStart(2, "0");
-  const ss = String(jst.getUTCSeconds()).padStart(2, "0");
+export function localService(publishKey, origin) {
+  const sessions = new Map(),
+    rates = new Map();
   return {
-    ms: now.getTime(),
-    date: `${y}-${m}-${d}`,
-    iso: `${y}-${m}-${d}T${hh}:${mm}:${ss}+09:00`,
+    origins: [origin],
+    publishKey,
+    limit(issue) {
+      const minute = Math.floor(Date.now() / 60000);
+      const rate = rates.get(issue);
+      const count = rate?.minute === minute ? rate.count + 1 : 1;
+      rates.set(issue, { minute, count });
+      return count <= (issue ? 10 : 600);
+    },
+    run(id, op) {
+      if (op.kind === "create") {
+        const db = new DatabaseSync(":memory:");
+        sessions.set(id, db);
+        const expire = () => {
+          const delay = op.session.until - Date.now();
+          if (delay > 0) setTimeout(expire, Math.min(delay, 86400000)).unref();
+          else {
+            db.close();
+            sessions.delete(id);
+          }
+        };
+        expire();
+      }
+      const db = sessions.get(id);
+      if (!db) return Response.json({ error: "リンクは無効です" }, { status: 410 });
+      db.exec("BEGIN");
+      try {
+        const res = transact((sql, ...args) => db.prepare(sql).all(...args), op);
+        db.exec("COMMIT");
+        return res;
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    },
   };
 }
 
-function sendJson(res, status, obj) {
-  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", ...CORS });
-  res.end(JSON.stringify(obj));
-}
-
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    let data = "";
-    req.on("data", (c) => (data += c));
-    req.on("end", () => resolve(data));
-    req.on("error", reject);
+export function makeLocalServer(secret) {
+  let service;
+  const types = {
+    html: "text/html; charset=utf-8",
+    js: "text/javascript",
+    css: "text/css",
+    wasm: "application/wasm",
+    svg: "image/svg+xml",
+    png: "image/png",
+  };
+  return http.createServer(async (req, res) => {
+    const host = "127.0.0.1:" + req.socket.localPort;
+    const origin = "http://" + host;
+    service ??= localService(secret, origin);
+    try {
+      if (req.headers.host !== host) {
+        res.writeHead(403).end();
+        return;
+      }
+      const url = new URL(req.url, origin);
+      if (url.pathname.startsWith("/api/")) {
+        const init = { method: req.method, headers: req.headers };
+        if (req.method === "POST")
+          Object.assign(init, { body: Readable.toWeb(req), duplex: "half" });
+        const response = await gateway(new Request(url, init), service);
+        res.writeHead(response.status, Object.fromEntries(response.headers));
+        res.end(Buffer.from(await response.arrayBuffer()));
+        return;
+      }
+      const file = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
+      if (!/^(pkg\/)?[\w-]+\.(html|css|js|wasm|png|svg)$/.test(file)) {
+        res.writeHead(404).end();
+        return;
+      }
+      let data = await readFile(new URL("../docs/" + file, import.meta.url));
+      if (file === "index.html")
+        data = data
+          .toString()
+          .replace(
+            /name="relay-origin" content="[^"]*"/,
+            'name="relay-origin" content="' + origin + '"',
+          );
+      res.writeHead(200, {
+        "Content-Type": types[file.split(".").at(-1)],
+        "Cache-Control": "no-store",
+      });
+      res.end(data);
+    } catch {
+      res.writeHead(400).end();
+    }
   });
 }
-
-const server = http.createServer(async (req, res) => {
-  if (req.method === "OPTIONS") {
-    res.writeHead(204, CORS);
-    res.end();
-    return;
-  }
-  const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
-  const path = url.pathname.replace(/\/+$/, "");
-
-  if (req.method === "POST" && path === "/api/sessions") {
-    try {
-      const body = JSON.parse(await readBody(req));
-      const now = nowJst();
-      const validUntilMs = Date.parse(body.valid_until || "");
-      const expiresMs = Number.isFinite(validUntilMs)
-        ? validUntilMs
-        : now.ms + 29 * 60 * 60 * 1000;
-      const token = crypto.randomBytes(16).toString("hex");
-      const record = {
-        token,
-        created_at: now.iso,
-        valid_until: new Date(expiresMs).toISOString(),
-        valid_until_ms: expiresMs,
-        case_snapshot: body.case_snapshot,
-      };
-      sessions.set(token, record);
-      eventsMap.set(token, []);
-      sendJson(res, 200, { token, valid_until: record.valid_until, server_date_jst: now.date });
-    } catch {
-      sendJson(res, 400, { error: "JSON 不正" });
-    }
-    return;
-  }
-
-  const sm = path.match(/^\/api\/sessions\/([a-f0-9]{16,64})$/);
-  if (req.method === "GET" && sm) {
-    const token = sm[1];
-    const record = sessions.get(token);
-    if (!record) return sendJson(res, 410, { error: "セッションが見つかりません" });
-    const now = nowJst();
-    if (now.ms > record.valid_until_ms) {
-      return sendJson(res, 410, {
-        error: "この現場リンクは有効期限を過ぎたため無効になりました",
-        expired: true,
-        valid_until: record.valid_until,
-        server_date_jst: now.date,
-      });
-    }
-    return sendJson(res, 200, {
-      token,
-      valid_until: record.valid_until,
-      server_date_jst: now.date,
-      server_now_jst: now.iso,
-      case_snapshot: record.case_snapshot,
-      events: eventsMap.get(token) || [],
-    });
-  }
-
-  const em = path.match(/^\/api\/sessions\/([a-f0-9]{16,64})\/events$/);
-  if (em) {
-    const token = em[1];
-    const record = sessions.get(token);
-    if (!record) return sendJson(res, 410, { error: "セッションが見つかりません" });
-    const now = nowJst();
-    if (req.method === "GET") {
-      return sendJson(res, 200, {
-        server_now_jst: now.iso,
-        valid_until: record.valid_until,
-        expired: now.ms > record.valid_until_ms,
-        events: eventsMap.get(token) || [],
-      });
-    }
-    if (req.method === "POST") {
-      if (now.ms > record.valid_until_ms) {
-        return sendJson(res, 410, { error: "有効期限切れのため送信できません" });
-      }
-      try {
-        const ev = JSON.parse(await readBody(req));
-        const list = eventsMap.get(token) || [];
-        list.push({ ...ev, server_ts: now.iso });
-        eventsMap.set(token, list);
-        return sendJson(res, 200, { ok: true, count: list.length, server_ts: now.iso });
-      } catch {
-        return sendJson(res, 400, { error: "イベント JSON 不正" });
-      }
-    }
-  }
-
-  sendJson(res, 404, { error: "Not Found" });
-});
-
-server.listen(PORT, "127.0.0.1", () => {
-  console.log(`Loadform 2 local relay listening on http://127.0.0.1:${PORT}`);
-});
+if (import.meta.main) {
+  const secret = randomId();
+  const server = makeLocalServer(secret);
+  server.once("error", (err) => {
+    if (err.code !== "EADDRINUSE") throw err;
+    server.listen(0, "127.0.0.1");
+  });
+  server.once("listening", () =>
+    console.log(
+      "ローカル試験用 http://127.0.0.1:" + server.address().port + "\n発行キー " + secret,
+    ),
+  );
+  server.listen(8787, "127.0.0.1");
+}

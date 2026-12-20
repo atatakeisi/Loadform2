@@ -4,14 +4,15 @@
 
 音響機材の積み込みと荷降ろしを、架空の車両と機材で試すブラウザアプリです。**試作・実運搬不可。** 床置きで、後方または左右いずれかの開口から直進する条件を扱います。固定方法、荷崩れ、軸重、人体動作、法令適合は判定しません。探索は有限回で、最適解や全数積載の可否を一般に保証しません。
 
-> **現在の位置づけ（マスター構築に向けた準備段階・Web 子機試作）**  
-> 本 Web 版は、将来的に構築予定の **マスター側（Mac ローカルアプリ）** と連携する **現場向けビューア（子機：iPad / スマホ想定）** の準備段階・試作版です。マスター版完成後、Web 版は原則 **変更不可（閲覧・3D確認・車番確認・実行チェック専用）** となる前提で設計しています（現在は画面検証のため、Web 版内にも一時的に入力・編集機能を同居させています）。
+通常のブラウザ画面では編集できます。`?mode=viewer` はサンプルを使った閲覧専用の動作確認です。Mac 版は IndexedDB への保存後、`~/Documents/Loadform2/cases` に案件 ID と版を含む個別の JSON を記録します。Mac 側で保存に失敗した場合は、画面の「Mac 保存失敗・再試行」を押してください。車番写真は Mac 版で選択したときだけ `photos` に保存します。
+
+**現場リンクは初期設定で通信無効です。** [ローカル試験と本番設定](relay/README.md)を参照してください。ローカル試験は `node relay/local-dev.mjs` で起動できます。リンクの確認コードは URL と別経路で渡します。
 
 ![Rust で描画した荷室と機材、積み込み順の表示](docs/guide-plan.png)
 
 ## 試し方と保存先
 
-1. 初回は架空の16点が表示されます。「案件・条件」で車両と数量を選び「反映して再計算」を押します。
+1. 初回は架空の2台（16点と10点）の表紙が開きます。「案件・条件」で車両と数量を選び「反映して再計算」を押します。
 2. 「積載計画」で機材をドラッグして位置を変え、回転ボタンか R で向きを変えます。「検証レポート」で違反や未評価項目を確認し、「作業手順書」で積み込み・荷降ろし順の一覧や PDF / CSV を出力します。
 3. 「保存」でブラウザの IndexedDB に版を追加します。再読込後は初期デモが開きます。「保存・履歴」で版を開き直せます。
 
@@ -27,7 +28,7 @@
 | [formal](formal) | Lean 4 の定理と Rust 監査器の照合用データ |
 | [docs](docs) | Pages で配信する HTML、CSS、画像、Wasm、ブラウザ接続コード |
 
-起動と Worker の受け渡しには小さな JS モジュールを使います。docs/pkg の JS は wasm-bindgen が生成します。Three.js は不要です。Playwright と検算用 CSV パーサーは開発テスト専用です。通常の操作時に外部 API や CDN を必要としません。
+起動と Worker の受け渡しには小さな JS モジュールを使います。docs/pkg の JS は wasm-bindgen が生成します。Three.js は不要です。Playwright と検算用 CSV パーサーは開発テスト専用です。中継機能を使わない場合、外部 API や CDN は不要です。
 
 ## ローカル実行
 
@@ -39,13 +40,15 @@ python3 -m http.server 8766 --bind 127.0.0.1 --directory docs
 
 ## 再ビルドとテスト
 
-Rust 1.100.1、Lean 4.36.0、Node.js 25、Chrome 159 で検証しています。Lean は elan と lean-toolchain を使います。Rust の依存はルートと browser の各 Cargo.lock で固定しています。
+Rust 1.100.1、Lean 4.36.0、Node.js 25、Chrome 159 で検証しています。Lean は elan と lean-toolchain を使います。Rust の依存はルート、browser、master の各 Cargo.lock で固定しています。
 
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
 sh verify.sh
 sh build.sh
+# Mac 版の保存テストは macOS で実行
+cargo test --locked --manifest-path master/Cargo.toml
 ```
 
 `verify.sh` は Lean の証明と 192 ケースの再生成、保存済み期待値との比較、Rust のテストと Clippy を実行します。`build.sh` は docs/pkg を更新します。ローカルサーバーを起動したまま別のターミナルで以下を実行します。

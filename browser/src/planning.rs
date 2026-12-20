@@ -33,8 +33,8 @@ pub fn next_rotation(u: &V, cur: i64) -> Option<(i64, i64)> {
 }
 pub fn rotate(u: &V, bx: &mut V) -> R {
     let cur = n(&bx["r"]);
-    let (_, r) = next_rotation(u, cur)
-        .ok_or_else(|| "他の向きへの回転は許可されていません".to_string())?;
+    let (_, r) =
+        next_rotation(u, cur).ok_or_else(|| "他の向きへの回転は許可されていません".to_string())?;
     let [ow, od, _] = size(u, cur);
     let [w, d, _] = size(u, r);
     bx["x"] = json!(n(&bx["x"]) + (ow - w) / 2);
@@ -102,6 +102,7 @@ impl App {
         }
     }
     pub fn calculate(&mut self, priority: Vec<V>) -> R {
+        self.require_editor()?;
         let mut j = job(&self.s);
         j["priority"] = json!(priority);
         let pins = priority.iter().map(|b| b["i"].clone()).collect::<Vec<_>>();
@@ -126,12 +127,14 @@ impl App {
         worker
             .post_message(&j.to_string().into())
             .map_err(js_error)?;
+        self.invalidate_plan();
         if pins.is_empty() {
             if !self.current().is_null() {
                 self.remember()
             }
             self.s["choices"] = json!([]);
             self.s["selected"] = json!(0);
+            sync_active_dispatch(&mut self.s);
             self.dirty = true
         }
         self.worker = Some(Search {
@@ -210,6 +213,7 @@ impl App {
         self.render()
     }
     pub fn commit_edit(&mut self, i: Option<usize>, mut c: V, allow: bool) -> R {
+        self.require_editor()?;
         audit(&self.s, &mut c)?;
         if c["report"]["hard"] != true && !allow {
             html(
@@ -231,6 +235,7 @@ impl App {
         c["state"] = json!("manual");
         choices.insert(0, c);
         choices.truncate(6);
+        self.invalidate_plan();
         self.remember();
         self.s["choices"] = json!(choices);
         self.s["selected"] = json!(0);

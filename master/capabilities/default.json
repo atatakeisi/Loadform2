@@ -3,5 +3,8 @@
   "identifier": "default",
   "description": "Default capability for Loadform 2 Master",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "allow-master-dir", "allow-save-case-local", "allow-list-cases-local",
+    "allow-load-case-local", "allow-save-plate-photo-local", "allow-open-storage-dir"
+  ]
 }

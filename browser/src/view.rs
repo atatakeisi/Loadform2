@@ -182,14 +182,16 @@ impl App {
                     s += &e(&a[id(x)]["key"]);
                     s += " "
                 }
-                s += &format!(
-                    "<div style='margin:8px 0'>{}</div>",
-                    btn(
-                        "moveOverflow",
-                        &format!("未積載 {m_len} 点を次の号車へ移す →"),
-                        "primary"
-                    )
-                );
+                if !self.viewer_only {
+                    s += &format!(
+                        "<div style='margin:8px 0'>{}</div>",
+                        btn(
+                            "moveOverflow",
+                            &format!("未積載 {m_len} 点を次の号車へ移す →"),
+                            "primary"
+                        )
+                    );
+                }
             }
             for proof in arr(&c["proof"]) {
                 s += &e(proof);
@@ -260,7 +262,21 @@ impl App {
             out += &self.picker();
             out += &b("page:1", "案件・条件を編集")
         }
-        out += &b("save", "保存");
+        out += &b(
+            "save",
+            if self.saving {
+                "保存中…"
+            } else {
+                "保存"
+            },
+        );
+        for (i, s) in self.local_failures.iter().enumerate() {
+            out += &btn(
+                &format!("retryLocal:{i}"),
+                &format!("Mac 保存失敗・再試行 {} v{}", e(&s["name"]), s["version"]),
+                "bad",
+            );
+        }
         out += "</div>";
         if self.page == 0 {
             out += "<div class='placement-tools'>";
@@ -341,8 +357,8 @@ impl App {
         let mut s=format!("<div class='layout'><section><div class='head bar load-head'><div class='row'><h2>積載図</h2><span class='pill'>試作・実運搬不可</span></div>{}{}</div><div class='stage'><div id='scene' style='width:100%;height:100%'></div><div class='float tools'>{}{}{}",self.metrics(&a),tabs("view",self.view,&VIEWS),if self.flow{""}else{status(c)},btn("axes","XYZ 図解","compact"),btn("labels",if self.labels{"IDを隠す"}else{"IDを表示"},"compact"));
         if !self.viewer_only {
             if let Some(i) = active.filter(|_| self.step.is_none()) {
-                let step = planning::next_rotation(&a[i], n(&box_for(c, i)["r"]))
-                    .map_or(1, |(s, _)| s);
+                let step =
+                    planning::next_rotation(&a[i], n(&box_for(c, i)["r"])).map_or(1, |(s, _)| s);
                 s += &btn(
                     &format!("turn:{i}"),
                     &format!("↻ {} を{}°回転", e(&a[i]["key"]), step * 90),
@@ -374,7 +390,7 @@ impl App {
             seq.len(),
             b("next", "›")
         );
-        if !arr(&c["pins"]).is_empty() {
+        if !self.viewer_only && !arr(&c["pins"]).is_empty() {
             s += "<div class='pad tools'>先積み";
             for x in arr(&c["pins"]) {
                 s += &btn(
@@ -392,7 +408,9 @@ impl App {
             )
         }
         s += "<small class='pad'>";
-        s += if self.step.is_none() {
+        s += if self.viewer_only {
+            "閲覧専用。背景をドラッグして視点を回転"
+        } else if self.step.is_none() {
             "選択・再クリックで詳細・ドラッグで移動・Rで回転・Escで取消。背景をドラッグして視点を回転"
         } else if self.flow {
             "経路再生中"
@@ -441,7 +459,7 @@ impl App {
             let u = &a[i];
             let bx = box_for(c, i);
             let [w, d, _] = size(u, n(&bx["r"]));
-            s+=&format!("<div class='pad'><h3>{}　{}</h3>{w} × {d} mm　{} kg<small>X {}　Y {} mm　{}　{}</small>{}</div>",e(&u["key"]),e(&u["name"]),kg(n(&u["g"])),bx["x"],bx["y"],e(&u["variant"]),e(&u["notes"]),btn(&format!("move:{i}"),"位置・向き・順番を修正","link"))
+            s+=&format!("<div class='pad'><h3>{}　{}</h3>{w} × {d} mm　{} kg<small>X {}　Y {} mm　{}　{}</small>{}</div>",e(&u["key"]),e(&u["name"]),kg(n(&u["g"])),bx["x"],bx["y"],e(&u["variant"]),e(&u["notes"]),if self.viewer_only {String::new()} else {btn(&format!("move:{i}"),"位置・向き・順番を修正","link")})
         }
         s += "<div class='list'>";
         if self.grouped {
@@ -449,7 +467,11 @@ impl App {
                 if n(&u["q"]) > 0 {
                     s += &format!(
                         "<div class='item'>{} × {}</div>",
-                        btn(&format!("unit:{i}"), &e(&u["name"]), "link"),
+                        if self.viewer_only {
+                            e(&u["name"])
+                        } else {
+                            btn(&format!("unit:{i}"), &e(&u["name"]), "link")
+                        },
                         u["q"]
                     )
                 }
@@ -507,10 +529,20 @@ impl App {
         if let Some(editor) = find(".position-editor") {
             self.editor = editor.has_attribute("open")
         }
-        let brand = if is_master_app() {
-            "Loadform 2 Master"
-        } else if self.viewer_only {
+        if !self.relay.blocked.is_empty() {
+            html("header", "<strong>Loadform 2 子機</strong>");
+            let form = if self.relay.token.is_empty() || self.relay.busy {
+                String::new()
+            } else {
+                format!("<label>確認コード<input type='password' autocomplete='off' name='sessionCode'></label>{}",btn("sessionOpen","現場データを開く","primary"))
+            };
+            html("main",&format!("<section class='pad'><h2>現場リンク</h2><p role='alert'>{}</p>{form}</section>",esc(&self.relay.blocked)));
+            return;
+        }
+        let brand = if self.viewer_only {
             "Loadform 2 子機"
+        } else if is_master_app() {
+            "Loadform 2 Master"
         } else {
             "Loadform 2"
         };
@@ -535,12 +567,7 @@ impl App {
         html("header", &(nav + &help_item + "</nav>"));
         let s = &self.s;
         let v = truck(s);
-        let body = if !self.relay.expired_error.is_empty() {
-            format!(
-                "<section class='pad'><div class='field-alert' role='alert'><h2>有効期限切れ・アクセス不可</h2><p>{}</p><p>新しいリンクが必要な場合は、作業指揮者（マスター）へお問い合わせください。</p></div></section>",
-                esc(&self.relay.expired_error)
-            )
-        } else {
+        let body = {
             match self.page {
                 8 => self.cover(),
                 1 => self.settings(),
@@ -551,7 +578,11 @@ impl App {
                 }
                 _ if self.current().is_null() => format!(
                     "<section class='pad'>配置未計算　{}</section>",
-                    b("page:1", "案件・条件を確認")
+                    if self.viewer_only {
+                        "作業指揮者に確認してください".into()
+                    } else {
+                        b("page:1", "案件・条件を確認")
+                    }
                 ),
                 4 => self.report(),
                 6 => self.instructions(),

@@ -1421,6 +1421,11 @@ nav button {
     align-items: flex-start;
   }
 }
+@media screen and (min-width: 1201px) {
+  main:has(.dispatch-switcher) .stage {
+    height: clamp(390px, 100vh - 425px, 920px);
+  }
+}
 .dispatch-switcher {
   display: flex;
   flex-wrap: wrap;

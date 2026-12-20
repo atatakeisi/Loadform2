@@ -1,122 +1,180 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
+use rustix::fs::{mkdirat, open, openat, renameat_with, Dir, Mode, OFlags, RenameFlags};
+use rustix::io::Errno;
 use serde::Serialize;
-use std::fs;
-use std::path::PathBuf;
-use std::time::UNIX_EPOCH;
+use std::{
+    fs::File,
+    io::{Read, Write},
+    os::fd::OwnedFd,
+    path::PathBuf,
+    time::UNIX_EPOCH,
+};
+use uuid::Uuid;
 
+const MAX_JSON: u64 = 8_000_000;
 #[derive(Serialize)]
 struct LocalCaseInfo {
     filename: String,
     size_bytes: u64,
     modified_epoch: u64,
 }
-
-fn storage_root() -> Result<PathBuf, String> {
-    let home = std::env::var("HOME").map_err(|_| "HOME ディレクトリを取得できません".to_string())?;
-    let root = PathBuf::from(home).join("Documents").join("Loadform2");
-    fs::create_dir_all(root.join("cases")).map_err(|e| format!("保存フォルダ作成エラー: {e}"))?;
-    fs::create_dir_all(root.join("photos")).map_err(|e| format!("写真フォルダ作成エラー: {e}"))?;
-    Ok(root)
+fn error(e: impl std::fmt::Display) -> String {
+    format!("Mac 保存フォルダ：{e}")
+}
+fn dir_flags() -> OFlags {
+    OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
 }
 
-fn safe_filename(raw: &str, default_ext: &str) -> Result<String, String> {
-    let cleaned: String = raw
-        .trim()
-        .chars()
-        .filter(|c| !c.is_control() && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
-        .take(120)
-        .collect();
-    if cleaned.is_empty() || cleaned.starts_with('.') || cleaned.contains("..") {
-        return Err("不正なファイル名です".into());
+// Walk one component at a time relative to a trusted, already open directory.
+fn subdir(parent: &OwnedFd, name: &str) -> Result<OwnedFd, String> {
+    match mkdirat(parent, name, Mode::from_raw_mode(0o700)) {
+        Ok(()) | Err(Errno::EXIST) => (),
+        Err(e) => return Err(error(e)),
     }
-    if cleaned.ends_with(default_ext) {
-        Ok(cleaned)
-    } else {
-        Ok(format!("{cleaned}{default_ext}"))
-    }
+    openat(parent, name, dir_flags(), Mode::empty()).map_err(error)
 }
-
+fn storage_root() -> Result<(PathBuf, OwnedFd), String> {
+    let home = PathBuf::from(std::env::var_os("HOME").ok_or("HOME を取得できません")?);
+    if !home.is_absolute() {
+        return Err("ホームフォルダが不正です".into());
+    }
+    let fd = open(&home, dir_flags(), Mode::empty()).map_err(error)?;
+    let docs = subdir(&fd, "Documents")?;
+    let root = subdir(&docs, "Loadform2")?;
+    Ok((home.join("Documents/Loadform2"), root))
+}
+fn safe_filename(raw: &str, ext: &str) -> Result<(), String> {
+    if raw.len() > 240
+        || !raw.ends_with(ext)
+        || raw.starts_with('.')
+        || raw.contains("..")
+        || raw
+            .chars()
+            .any(|c| c.is_control() || "\\/:*?\"<>|".contains(c))
+    {
+        return Err("ファイル名が不正です".into());
+    }
+    Ok(())
+}
+fn commit_file(dir: &OwnedFd, name: &str, bytes: &[u8]) -> Result<(), String> {
+    // A failed write can only leave an unlisted .partial file.
+    let temp = format!(".{}.partial", Uuid::new_v4());
+    let fd = openat(
+        dir,
+        &temp,
+        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::from_raw_mode(0o600),
+    )
+    .map_err(error)?;
+    let mut file = File::from(fd);
+    file.write_all(bytes).map_err(error)?;
+    file.sync_all().map_err(error)?;
+    renameat_with(dir, &temp, dir, name, RenameFlags::NOREPLACE).map_err(error)
+}
+fn save(folder: &str, filename: &str, ext: &str, bytes: &[u8]) -> Result<String, String> {
+    safe_filename(filename, ext)?;
+    let (root, fd) = storage_root()?;
+    let dir = subdir(&fd, folder)?;
+    let name = format!(
+        "{}_{}{}",
+        filename.trim_end_matches(ext),
+        Uuid::new_v4().simple(),
+        ext
+    );
+    safe_filename(&name, ext)?;
+    commit_file(&dir, &name, bytes)?;
+    Ok(root.join(folder).join(name).to_string_lossy().into_owned())
+}
+fn case_file(dir: &OwnedFd, name: &str) -> Result<File, String> {
+    safe_filename(name, ".json")?;
+    let file = File::from(
+        openat(
+            dir,
+            name,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(error)?,
+    );
+    let meta = file.metadata().map_err(error)?;
+    if !meta.is_file() || meta.len() > MAX_JSON {
+        return Err("8 MB 以下の通常ファイルを選択してください".into());
+    }
+    Ok(file)
+}
 #[tauri::command]
 fn master_dir() -> Result<String, String> {
-    Ok(storage_root()?.to_string_lossy().into_owned())
-}
-
-#[tauri::command]
-fn save_case_local(filename: String, content: String) -> Result<String, String> {
-    let name = safe_filename(&filename, ".json")?;
-    let path = storage_root()?.join("cases").join(&name);
-    fs::write(&path, content.as_bytes()).map_err(|e| format!("JSON 保存エラー: {e}"))?;
+    let (path, fd) = storage_root()?;
+    subdir(&fd, "cases")?;
+    subdir(&fd, "photos")?;
     Ok(path.to_string_lossy().into_owned())
 }
-
+#[tauri::command]
+fn save_case_local(filename: String, content: String) -> Result<String, String> {
+    if content.len() as u64 > MAX_JSON
+        || !serde_json::from_str::<serde_json::Value>(&content).is_ok_and(|v| v.is_object())
+    {
+        return Err("8 MB 以下の案件 JSON が必要です".into());
+    }
+    save("cases", &filename, ".json", content.as_bytes())
+}
 #[tauri::command]
 fn list_cases_local() -> Result<Vec<LocalCaseInfo>, String> {
-    let dir = storage_root()?.join("cases");
+    let dir = subdir(&storage_root()?.1, "cases")?;
     let mut items = vec![];
-    for entry in fs::read_dir(&dir).map_err(|e| format!("フォルダ読込エラー: {e}"))? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let path = entry.path();
-        if path.extension().and_then(|s| s.to_str()) != Some("json") {
+    for entry in Dir::read_from(&dir).map_err(error)? {
+        let entry = entry.map_err(error)?;
+        let Ok(name) = entry.file_name().to_str() else {
             continue;
-        }
-        let meta = entry.metadata().map_err(|e| e.to_string())?;
+        };
+        let Ok(file) = case_file(&dir, name) else {
+            continue;
+        };
+        let meta = file.metadata().map_err(error)?;
         let modified_epoch = meta
             .modified()
             .ok()
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        if let Some(filename) = path.file_name().and_then(|s| s.to_str()) {
-            items.push(LocalCaseInfo {
-                filename: filename.to_string(),
-                size_bytes: meta.len(),
-                modified_epoch,
-            });
-        }
+        items.push(LocalCaseInfo {
+            filename: name.into(),
+            size_bytes: meta.len(),
+            modified_epoch,
+        });
     }
     items.sort_by_key(|a| std::cmp::Reverse(a.modified_epoch));
     Ok(items)
 }
-
 #[tauri::command]
 fn load_case_local(filename: String) -> Result<String, String> {
-    let name = safe_filename(&filename, ".json")?;
-    let path = storage_root()?.join("cases").join(&name);
-    fs::read_to_string(&path).map_err(|e| format!("JSON 読込エラー: {e}"))
+    let dir = subdir(&storage_root()?.1, "cases")?;
+    let mut text = String::new();
+    case_file(&dir, &filename)?
+        .take(MAX_JSON + 1)
+        .read_to_string(&mut text)
+        .map_err(error)?;
+    if text.len() as u64 > MAX_JSON {
+        return Err("JSON サイズ超過".into());
+    }
+    Ok(text)
 }
-
 #[tauri::command]
 fn save_plate_photo_local(filename: String, bytes: Vec<u8>) -> Result<String, String> {
-    if bytes.is_empty() || bytes.len() > 20 * 1024 * 1024 {
-        return Err("画像サイズ不正（20MB 以下にしてください）".into());
+    if bytes.is_empty() || bytes.len() > 20_000_000 {
+        return Err("画像は20 MB 以下にしてください".into());
     }
-    let name = safe_filename(&filename, ".jpg")?;
-    let path = storage_root()?.join("photos").join(&name);
-    fs::write(&path, &bytes).map_err(|e| format!("写真保存エラー: {e}"))?;
-    Ok(path.to_string_lossy().into_owned())
+    save("photos", &filename, ".jpg", &bytes)
 }
-
 #[tauri::command]
 fn open_storage_dir() -> Result<(), String> {
-    let root = storage_root()?;
+    let (root, _) = storage_root()?;
     #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(&root)
-            .spawn()
-            .map_err(|e| format!("Finder 起動エラー: {e}"))?;
-    }
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("explorer")
-            .arg(&root)
-            .spawn()
-            .map_err(|e| format!("Explorer 起動エラー: {e}"))?;
-    }
+    std::process::Command::new("/usr/bin/open")
+        .arg(&root)
+        .spawn()
+        .map_err(error)?;
     Ok(())
 }
-
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -129,4 +187,36 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Loadform 2 Master");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn exclusive_save_and_confined_reads() {
+        let path = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        std::fs::create_dir(&path).unwrap();
+        let dir = open(&path, dir_flags(), Mode::empty()).unwrap();
+        commit_file(&dir, "example.json", b"first").unwrap();
+        assert!(commit_file(&dir, "example.json", b"second").is_err());
+        let mut contents = String::new();
+        case_file(&dir, "example.json")
+            .unwrap()
+            .read_to_string(&mut contents)
+            .unwrap();
+        assert_eq!(contents, "first");
+        for name in [
+            "../case.json",
+            "sub/case.json",
+            ".hidden.json",
+            "file.jpg",
+            "..\\bad.json",
+        ] {
+            assert!(case_file(&dir, name).is_err());
+        }
+        std::os::unix::fs::symlink("example.json", path.join("alias.json")).unwrap();
+        assert!(case_file(&dir, "alias.json").is_err());
+        std::os::unix::fs::symlink(&path, path.join("cases")).unwrap();
+        assert!(subdir(&dir, "cases").is_err());
+    }
 }

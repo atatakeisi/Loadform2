@@ -14,11 +14,12 @@ try {
     page.on("pageerror", e => errors.push(e.message));
     page.setDefaultTimeout(3500);
     await page.goto("http://127.0.0.1:8766/");
+    await page.click('[data-do="openDispatch:0"]');
     const canvas = page.locator(".stage canvas");
     await canvas.scrollIntoViewIfNeeded();
     const rect = await canvas.boundingBox();
-    const x = Math.round(rect.x + rect.width * .58);
-    const y = Math.round(rect.y + rect.height * .53);
+    let x = Math.round(rect.x + rect.width * .58);
+    let y = Math.round(rect.y + rect.height * .53);
     const turn = page.locator(".turn-button");
     const rows = () => page.locator(".orders tbody").innerText();
     await page.locator(".position-editor summary").evaluate(el => el.click());
@@ -43,6 +44,11 @@ try {
     await page.locator('[data-do="undo"]').tap();
     assert.equal(await rows(), start);
     assert(await priority.isDisabled());
+    // Tapping Undo scrolls the title bar into view on landscape tablets.
+    await canvas.scrollIntoViewIfNeeded();
+    const afterUndo = await canvas.boundingBox();
+    x = Math.round(afterUndo.x + afterUndo.width * .58);
+    y = Math.round(afterUndo.y + afterUndo.height * .53);
     await touch("touchStart");
     await touch("touchMove", 50, 25);
     await touch("touchEnd");

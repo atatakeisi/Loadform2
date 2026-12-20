@@ -201,7 +201,12 @@ impl App {
         Ok(())
     }
     pub fn key(&mut self, k: &str) -> R {
-        if dialog().open() || self.page != 0 || self.worker.is_some() || self.step.is_some() {
+        if self.viewer_only
+            || dialog().open()
+            || self.page != 0
+            || self.worker.is_some()
+            || self.step.is_some()
+        {
             return Ok(());
         }
         if k == "Escape" && self.drag.take().is_some() {

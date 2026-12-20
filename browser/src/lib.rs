@@ -52,9 +52,12 @@ struct App {
     last_tick: f64,
     last_action: String,
     field: field::FieldState,
+    other_fields: std::collections::HashMap<String, field::FieldState>,
+    generation: u64,
     viewer_only: bool,
     master_dir: String,
     local_files: Vec<V>,
+    local_failures: Vec<V>,
     relay: relay::RelayState,
 }
 impl App {
@@ -91,28 +94,62 @@ impl App {
             last_tick: 0.,
             last_action: String::new(),
             field: field::FieldState::default(),
+            other_fields: Default::default(),
+            generation: 0,
             viewer_only: false,
             master_dir: String::new(),
             local_files: vec![],
+            local_failures: vec![],
             relay: relay::RelayState::default(),
         }
     }
+    fn require_editor(&self) -> R {
+        need(!self.viewer_only, "子機モードでは変更できません")
+    }
+    fn detach_session(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.relay = relay::RelayState::default();
+    }
+    fn invalidate_plan(&mut self) {
+        self.detach_session();
+        self.field.reset();
+        for field in self.other_fields.values_mut() {
+            field.reset();
+        }
+        self.other_fields.clear();
+    }
     fn replace(&mut self, s: V, page: usize, dirty: bool) {
+        self.invalidate_plan();
+        self.show_dispatch(s, page, dirty);
+    }
+    fn show_dispatch(&mut self, s: V, page: usize, dirty: bool) {
+        if dispatch_id(&self.s) != dispatch_id(&s) {
+            self.other_fields.insert(
+                dispatch_id(&self.s).to_owned(),
+                std::mem::take(&mut self.field),
+            );
+            self.field = self
+                .other_fields
+                .remove(dispatch_id(&s))
+                .unwrap_or_default();
+        }
         self.worker = None;
         self.undo.clear();
         self.reset_step();
         self.sel = None;
         self.page = page;
+        self.field.missing_alert.clear();
         self.camera = Camera::new(s["entry"] == "右側");
         self.s = s;
         self.dirty = dirty;
         self.modified = false;
         self.last_action.clear();
-        self.field.reset();
+        self.restore_progress();
         close()
     }
     fn open(&mut self, v: V) -> R {
-        let next = valid(v)?;
+        self.require_editor()?;
+        let next = import_snapshot(v)?;
         if !self.dirty || confirm("未保存の作業を置き換えますか？") {
             self.replace(next, 8, false);
             self.render()
@@ -134,41 +171,36 @@ impl App {
             return Err("探索を中断してから操作してください".into());
         }
         if self.viewer_only {
-            if a == "page" && !matches!(i, 8 | 0 | 6 | 7) {
-                return Err("子機モード（閲覧専用）のため開けません".into());
+            if !self.relay.blocked.is_empty() && !matches!(a, "sessionOpen" | "close") {
+                return Err("現場リンクを確認してください".into());
             }
-            if matches!(
+            let allowed = match a {
+                "page" => matches!(i, 8 | 0 | 6 | 7),
+                "phase" => i < 2,
+                "view" => i < VIEWS.len(),
+                "pick" => i < units(&self.s).len(),
+                "close" | "openDispatch" | "selectDispatch" | "axes" | "labels" | "listMode"
+                | "next" | "prev" | "jump" | "all" | "flow" | "play" | "plus" | "minus"
+                | "reset" | "print" | "order" | "fieldCamera" | "fieldVerifyVisual"
+                | "fieldVerifyPhoto" | "fieldResetGate" | "fieldToggle" | "fieldFilter"
+                | "fieldComplete" | "fieldExport" | "fieldHelp" | "sessionOpen"
+                | "relayPollNow" => true,
+                _ => false,
+            };
+            need(allowed, "子機モードでは変更できません")?;
+        }
+        if self.modified
+            && matches!(
                 a,
-                "save"
-                    | "removeVersion"
+                "page"
                     | "new"
                     | "duplicate"
-                    | "apply"
-                    | "applyOnly"
-                    | "run"
-                    | "useTruck"
-                    | "undo"
-                    | "compact"
-                    | "repack"
-                    | "move"
-                    | "turn"
-                    | "adjust"
-                    | "draft"
-                    | "pin"
-                    | "unpin"
-                    | "rotatePack"
-                    | "edit"
-                    | "copy"
-                    | "add"
-                    | "commit"
+                    | "openDispatch"
+                    | "selectDispatch"
                     | "addDispatch"
                     | "removeDispatch"
-                    | "moveOverflow"
-            ) {
-                return Err("子機モード（閲覧専用）のため変更できません".into());
-            }
-        }
-        if self.modified && matches!(a, "page" | "new" | "duplicate") {
+            )
+        {
             if a == "duplicate" {
                 self.apply(false)?
             } else if !confirm("編集中の条件を破棄しますか？") {
@@ -200,6 +232,7 @@ impl App {
             "new" | "duplicate" => {
                 let mut s = self.s.clone();
                 s["version"] = json!(1);
+                s["case_id"] = json!(new_id());
                 if a == "new" {
                     s["team"] = json!("");
                     s["leader"] = json!("");
@@ -210,6 +243,7 @@ impl App {
                     s["time"] = json!("");
                     s["edges"] = json!([[], []]);
                     s["choices"] = json!([]);
+                    s["selected"] = json!(0);
                     s["dispatches"] = json!([]);
                     s["active_dispatch"] = json!(0);
                     for u in s["units"].as_array_mut().unwrap() {
@@ -270,6 +304,7 @@ impl App {
             }
             "undo" => {
                 if let Some((mut s, sel)) = self.undo.pop() {
+                    self.invalidate_plan();
                     s["version"] = self.s["version"].clone();
                     self.s = s;
                     self.sel = sel;
@@ -280,6 +315,7 @@ impl App {
                 }
             }
             "choose" => {
+                self.invalidate_plan();
                 self.s["selected"] = json!(i);
                 sync_active_dispatch(&mut self.s);
                 self.undo.clear();
@@ -294,7 +330,7 @@ impl App {
                 switch_dispatch(&mut s, i)?;
                 let next = valid(s)?;
                 let target_page = if a == "openDispatch" { 0 } else { self.page };
-                self.replace(next, target_page, self.dirty);
+                self.show_dispatch(next, target_page, self.dirty);
             }
             "addDispatch" => {
                 let mut s = self.s.clone();
@@ -357,7 +393,7 @@ impl App {
                 return self.commit_edit(self.sel, c, true);
             }
             "pick" => {
-                if self.sel == Some(i) && !dialog().open() {
+                if !self.viewer_only && self.sel == Some(i) && !dialog().open() {
                     return self.move_dialog(i);
                 }
                 self.reset_step();
@@ -371,6 +407,7 @@ impl App {
             }
             "phase" => {
                 self.phase = i;
+                self.field.missing_alert.clear();
                 self.reset_step();
                 self.sel = None
             }
@@ -458,11 +495,14 @@ impl App {
                 }
                 return Ok(());
             }
+            "sessionOpen" => return self.open_session(),
+            "retryLocal" => return self.retry_local(i),
+            "relayStop" => self.detach_session(),
             "relayPublish" => return self.relay_publish(),
             "relayCopy" => return self.relay_copy_line(),
             "relayCopyUrl" => return self.relay_copy_url(),
             "relayPollNow" => {
-                relay::poll_remote_events(self.relay.url.clone(), self.relay.token.clone());
+                self.poll_session();
                 return Ok(());
             }
             "fieldHelp" => {
@@ -471,7 +511,7 @@ impl App {
                     "<div class='quick-guide'>\
                       <div class='qg-step qg-1'><b>1. 表紙で日付・会場・車番を確認</b><p>まず開催日・会場・運搬用トラック車番（地域名＋下4桁）に間違いがないか確認します。</p></div>\
                       <div class='qg-step qg-2'><b>2. トラック欄をタップ → 3D 積載図を確認</b><p>背景ドラッグで視点を回せます。右側の「▶ 連続再生」で積み込み・荷降ろしの順番を確認できます。複数台ある場合は上部の号車ボタンで切り替えます。</p></div>\
-                      <div class='qg-step qg-3'><b>3.「現場チェック」で車番確認 ＆ 実行チェック</b><p>担当者名を入力して「車番一致を確認」を押し、積んだ機材を1点ずつタップします（チェックした瞬間に指揮者へ自動で届きます）。</p></div>\
+                      <div class='qg-step qg-3'><b>3.「現場チェック」で車番確認 ＆ 実行チェック</b><p>担当者名を入力して「車番一致を確認」を押し、積んだ機材を1点ずつタップします（送信状況が「同期済み」になったことを確認してください）。</p></div>\
                       <div class='qg-step qg-4'><b>4. 載せ忘れチェックで完了</b><p>最後に「完了確認」を押して、未チェック機材が残っていないか確認します。</p></div>\
                       <p class='hint-box'>※ この画面は閲覧・チェック専用（変更不可）です。配置や車両の変更が必要な場合は作業指揮者へ連絡してください。</p>\
                     </div>"
@@ -493,6 +533,14 @@ impl App {
     }
     fn input_event(&mut self, target: Element, change: bool) -> R {
         let name = prop(&target, "name");
+        if self.viewer_only
+            && (self.page != 7
+                || !self.relay.blocked.is_empty()
+                || self.field.plate_verified
+                || (target.id() != "platePhoto" && name != "fieldStaff"))
+        {
+            return Ok(());
+        }
         if target.id() == "upload" {
             if change {
                 read_file()
@@ -581,6 +629,7 @@ pub fn start() -> Result<(), JsValue> {
             let rect = target.get_bounding_client_rect();
             let ev: web_sys::MouseEvent = ev.unchecked_into();
             event(|a| {
+                a.require_editor()?;
                 a.point(
                     "face",
                     face.parse().unwrap(),
@@ -599,7 +648,7 @@ pub fn start() -> Result<(), JsValue> {
     }
     on(&win(), "beforeunload", |ev| {
         event(|a| {
-            if a.dirty || a.modified {
+            if a.dirty || a.modified || a.saving || !a.local_failures.is_empty() {
                 ev.prevent_default();
                 ev.unchecked_ref::<web_sys::BeforeUnloadEvent>()
                     .set_return_value(" ")
@@ -639,12 +688,7 @@ pub fn start() -> Result<(), JsValue> {
     let tick = Closure::<dyn FnMut()>::new(|| {
         event(|a| {
             a.tick();
-            if a.relay.polling && !a.relay.token.is_empty() && !a.relay.url.is_empty() {
-                a.relay.poll_tick = a.relay.poll_tick.wrapping_add(1);
-                if a.relay.poll_tick.is_multiple_of(150) {
-                    relay::poll_remote_events(a.relay.url.clone(), a.relay.token.clone());
-                }
-            }
+            a.relay_tick();
             Ok(())
         })
     });
@@ -655,28 +699,27 @@ pub fn start() -> Result<(), JsValue> {
     tick.forget();
     event(|a| {
         let q = win().location().search().unwrap_or_default();
-        if q.contains("mode=viewer") || q.contains("view=1") || q.contains("session=") {
-            a.viewer_only = true;
+        let params = web_sys::UrlSearchParams::new_with_str(&q).map_err(js_error)?;
+        a.viewer_only = params.get_all("mode").iter().any(|v| v == "viewer")
+            || params.get_all("view").iter().any(|v| v == "1")
+            || params.has("session");
+        if params.has("session") {
+            let token = params.get("session").unwrap_or_default();
+            a.relay.blocked = "現場リンクを確認できません。新しいリンクを取得してください。".into();
+            if params.get_all("session").length() == 1
+                && !params.has("relay")
+                && relay::valid_token(&token)
+                && !relay::base_url().is_empty()
+            {
+                a.relay.token = token;
+                a.relay.blocked =
+                    "作業指揮者から別途受け取った確認コードを入力してください。".into();
+            }
+            a.render();
+            return Ok(());
         }
-        if q.contains("session=") {
-            let mut token = String::new();
-            let mut relay_url = String::new();
-            for pair in q.trim_start_matches('?').split('&') {
-                if let Some((k, v)) = pair.split_once('=') {
-                    if k == "session" {
-                        token = v.to_string();
-                    } else if k == "relay" {
-                        relay_url = js_sys::decode_uri_component(v)
-                            .map(String::from)
-                            .unwrap_or_else(|_| v.to_string());
-                    }
-                }
-            }
-            if !token.is_empty() && !relay_url.is_empty() {
-                a.render();
-                relay::load_remote_session(relay_url, token);
-                return Ok(());
-            }
+        if !a.viewer_only {
+            history::refresh(true);
         }
         if matches!(q.as_str(), "?wing=left" | "?wing=right") {
             a.s["vehicle"] = json!("V03");
@@ -692,6 +735,5 @@ pub fn start() -> Result<(), JsValue> {
         a.render();
         Ok(())
     });
-    history::refresh(true);
     Ok(())
 }

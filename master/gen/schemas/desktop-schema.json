@@ -123,6 +123,78 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the list_cases_local command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-cases-local",
+          "markdownDescription": "Enables the list_cases_local command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the load_case_local command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-load-case-local",
+          "markdownDescription": "Enables the load_case_local command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the master_dir command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-master-dir",
+          "markdownDescription": "Enables the master_dir command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_storage_dir command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-storage-dir",
+          "markdownDescription": "Enables the open_storage_dir command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_case_local command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-case-local",
+          "markdownDescription": "Enables the save_case_local command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_plate_photo_local command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-plate-photo-local",
+          "markdownDescription": "Enables the save_plate_photo_local command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_cases_local command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-cases-local",
+          "markdownDescription": "Denies the list_cases_local command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the load_case_local command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-load-case-local",
+          "markdownDescription": "Denies the load_case_local command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the master_dir command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-master-dir",
+          "markdownDescription": "Denies the master_dir command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_storage_dir command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-storage-dir",
+          "markdownDescription": "Denies the open_storage_dir command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_case_local command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-case-local",
+          "markdownDescription": "Denies the save_case_local command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_plate_photo_local command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-plate-photo-local",
+          "markdownDescription": "Denies the save_plate_photo_local command without any pre-configured scope."
+        },
+        {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",
           "type": "string",
           "const": "core:default",

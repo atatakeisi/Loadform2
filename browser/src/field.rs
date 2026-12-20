@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 #[derive(Default)]
 pub struct FieldState {
     pub staff: String,
+    pub gate_id: String,
     pub photo_url: String,
     pub photo_meta: String,
     pub plate_verified: bool,
@@ -102,7 +103,7 @@ impl App {
         self.field.photo_url = url;
         self.field.photo_meta = format!("{}（{kb} KB・{hms} 撮影）", file.name());
         #[cfg(target_arch = "wasm32")]
-        if is_master_app() {
+        if is_master_app() && !self.viewer_only {
             let v = truck(&self.s);
             let pname = format!(
                 "{}_{}_{}.jpg",
@@ -115,9 +116,12 @@ impl App {
                 if let Ok(buf) = wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await {
                     let bytes = js_sys::Uint8Array::new(&buf);
                     let args = js_sys::Array::of2(&pname.into(), &bytes.into());
-                    if master_call("savePhoto", &args).await.is_ok() {
-                        toast("ナンバープレート写真を Mac ローカルフォルダにも保存しました");
+                    match master_call("savePhoto", &args).await {
+                        Ok(_) => toast("車番写真を Mac に保存しました"),
+                        Err(e) => toast(&format!("写真の Mac 保存失敗：{e}")),
                     }
+                } else {
+                    toast("写真を保存できませんでした");
                 }
             });
         }
@@ -138,6 +142,11 @@ impl App {
         let (_, hms, iso) = now_parts();
         let v = truck(&self.s);
         let full_plate = plate(v).to_string();
+        need(
+            staff.chars().count() <= 80 && !t(&v["plate"]).trim().is_empty(),
+            "登録された車番と担当者名（80文字以内）を確認してください",
+        )?;
+        self.field.gate_id = new_id();
         self.field.staff = staff.clone();
         self.field.plate_verified = true;
         self.field.plate_verified_at = hms;
@@ -150,8 +159,7 @@ impl App {
             "staff_name": staff,
             "client_ts": iso
         });
-        self.field.events.push(ev.clone());
-        relay::push_event(self.relay.url.clone(), self.relay.token.clone(), ev);
+        self.record_event(ev)?;
         self.render();
         toast("車番照合を完了しました。手順チェックを開始できます");
         Ok(())
@@ -159,6 +167,7 @@ impl App {
 
     pub fn field_reset_gate(&mut self) -> R {
         self.field.plate_verified = false;
+        self.field.gate_id.clear();
         self.field.plate_verified_at.clear();
         self.field.missing_alert.clear();
         self.render();
@@ -181,6 +190,10 @@ impl App {
         let a = units(&self.s);
         let key = a.get(item_idx).map(|u| txt(&u["key"])).unwrap_or_default();
         let phase = self.phase;
+        need(
+            self.seq().iter().any(|k| id(k) == item_idx),
+            "対象外の機材です",
+        )?;
         let now_checked = if self.field.checked[phase].contains(&item_idx) {
             self.field.checked[phase].remove(&item_idx);
             self.field.checked_meta[phase].remove(&item_idx);
@@ -201,19 +214,19 @@ impl App {
             "staff_name": staff,
             "client_ts": iso
         });
-        self.field.events.push(ev.clone());
-        relay::push_event(self.relay.url.clone(), self.relay.token.clone(), ev);
+        self.record_event(ev)?;
         self.render();
         Ok(())
     }
 
     pub fn field_complete(&mut self) -> R {
-        need(
-            self.field.plate_verified,
-            "先に車番照合を完了してください",
-        )?;
+        need(self.field.plate_verified, "先に車番照合を完了してください")?;
         let a = units(&self.s);
         let phase = self.phase;
+        need(
+            planning::full(self.current()) && !a.is_empty() && self.seq().len() == a.len(),
+            "未積載または条件違反があるため全数完了できません",
+        )?;
         let missing: Vec<String> = self
             .seq()
             .iter()
@@ -231,7 +244,8 @@ impl App {
         }
         let (_, _, iso) = now_parts();
         self.field.missing_alert.clear();
-        self.field.completed[phase] = true;
+        let remote = self.viewer_only && !self.relay.token.is_empty();
+        self.field.completed[phase] = !remote;
         let ev = json!({
             "type": "phase_completed",
             "phase": phase,
@@ -239,10 +253,13 @@ impl App {
             "staff_name": self.field.staff,
             "client_ts": iso
         });
-        self.field.events.push(ev.clone());
-        relay::push_event(self.relay.url.clone(), self.relay.token.clone(), ev);
+        self.record_event(ev)?;
         self.render();
-        toast(&format!("{}の全数チェックが完了しました", PHASE[phase]));
+        if remote {
+            toast("完了確認を送信します。同期結果を確認してください")
+        } else {
+            toast(&format!("{}の全数チェックが完了しました", PHASE[phase]));
+        }
         Ok(())
     }
 
@@ -263,6 +280,7 @@ impl App {
                 "event_name": s["name"],
                 "version": s["version"]
             },
+            "dispatch_id": dispatch_id(s),
             "vehicle": {
                 "id": v["id"],
                 "name": v["name"],
@@ -306,7 +324,8 @@ impl App {
             .iter()
             .filter(|k| self.field.checked[phase].contains(&id(k)))
             .count();
-        let remaining = seq.len().saturating_sub(checked_count);
+        let remaining = a.len().saturating_sub(checked_count);
+        let ready = planning::full(self.current()) && !a.is_empty() && seq.len() == a.len();
         let (local_today, _, _) = now_parts();
         let today = if self.relay.server_date.is_empty() {
             local_today
@@ -318,6 +337,7 @@ impl App {
         } else {
             "サーバー時刻 JST"
         };
+        let today = esc(&today);
         let date_str = t(&s["date"]);
         let date_warn = normalized_date(date_str)
             .filter(|d| *d != today)
@@ -371,6 +391,7 @@ impl App {
             e(&s["entry"])
         );
 
+        out += &self.sync_status();
         // Step 1: Staff + Plate Photo Verification Gate
         out += "<section class='pad field-gate'>";
         if self.field.plate_verified {
@@ -430,7 +451,11 @@ impl App {
               <div class='bar'><b>{} / {} 点 完了</b><span class='{}'>{}</span></div>\
               <progress value='{checked_count}' max='{}'></progress>\
             </div>",
-            if self.field.plate_verified { "" } else { "locked" },
+            if self.field.plate_verified {
+                ""
+            } else {
+                "locked"
+            },
             PHASE[phase],
             tabs("phase", phase, &PHASE),
             b(
@@ -443,18 +468,20 @@ impl App {
             ),
             btn("page:0", "3D積載図を見る →", "link"),
             checked_count,
-            seq.len(),
-            if remaining == 0 && !seq.is_empty() {
+            a.len(),
+            if remaining == 0 && ready {
                 "pass"
             } else {
                 "notice"
             },
-            if remaining == 0 && !seq.is_empty() {
+            if remaining == 0 && ready {
                 "全数チェック済み".into()
+            } else if !ready {
+                "未積載または条件違反あり・完了不可".into()
             } else {
                 format!("残り未チェック {remaining} 点")
             },
-            seq.len().max(1)
+            a.len().max(1)
         );
 
         if !self.field.missing_alert.is_empty() {
@@ -472,7 +499,7 @@ impl App {
                 "<div class='field-done'><b>✅ {}の全数（{} 点）チェック完了を記録しました</b>（担当：{}）</div>",
                 PHASE[phase],
                 seq.len(),
-                esc(&self.field.staff)
+                self.field.events.iter().rev().find(|ev|ev["type"]=="phase_completed" && id(&ev["phase"])==phase).map(|ev|e(&ev["staff_name"])).unwrap_or_default()
             );
         }
 
@@ -519,7 +546,7 @@ impl App {
             "<div class='apply-bar'>\
               {}\
               {}\
-              <small>チェック記録 {} 件（Phase 2 でマスターPCへリアルタイム自動送信予定）</small>\
+              <small>チェック記録 {} 件</small>\
             </div>\
             </section>",
             btn("fieldComplete", "完了確認（載せ忘れチェック）", "primary"),
