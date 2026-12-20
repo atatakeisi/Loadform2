@@ -465,6 +465,21 @@ impl App {
                 relay::poll_remote_events(self.relay.url.clone(), self.relay.token.clone());
                 return Ok(());
             }
+            "fieldHelp" => {
+                modal(
+                    "現場スタッフ用・かんたん操作ガイド",
+                    "<div class='quick-guide'>\
+                      <div class='qg-step qg-1'><b>1. 表紙で日付・会場・車番を確認</b><p>まず開催日・会場・運搬用トラック車番（地域名＋下4桁）に間違いがないか確認します。</p></div>\
+                      <div class='qg-step qg-2'><b>2. トラック欄をタップ → 3D 積載図を確認</b><p>背景ドラッグで視点を回せます。右側の「▶ 連続再生」で積み込み・荷降ろしの順番を確認できます。複数台ある場合は上部の号車ボタンで切り替えます。</p></div>\
+                      <div class='qg-step qg-3'><b>3.「現場チェック」で車番確認 ＆ 実行チェック</b><p>担当者名を入力して「車番一致を確認」を押し、積んだ機材を1点ずつタップします（チェックした瞬間に指揮者へ自動で届きます）。</p></div>\
+                      <div class='qg-step qg-4'><b>4. 載せ忘れチェックで完了</b><p>最後に「完了確認」を押して、未チェック機材が残っていないか確認します。</p></div>\
+                      <p class='hint-box'>※ この画面は閲覧・チェック専用（変更不可）です。配置や車両の変更が必要な場合は作業指揮者へ連絡してください。</p>\
+                    </div>"
+                        .into(),
+                    btn("close", "OK・閉じる", "primary"),
+                );
+                return Ok(());
+            }
             _ => return Ok(()),
         }
         self.render();

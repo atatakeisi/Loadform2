@@ -527,7 +527,12 @@ impl App {
                 if i == self.page { "on" } else { "" },
             )
         }
-        html("header",&(nav+"<a class='help-link' href='guide.html' target='_blank' rel='noopener'>使い方ガイド ↗</a></nav>"));
+        let help_item = if self.viewer_only {
+            btn("fieldHelp", "？ 操作方法", "viewer-help-btn")
+        } else {
+            "<a class='help-link' href='guide.html' target='_blank' rel='noopener'>使い方ガイド ↗</a>".into()
+        };
+        html("header", &(nav + &help_item + "</nav>"));
         let s = &self.s;
         let v = truck(s);
         let body = if !self.relay.expired_error.is_empty() {

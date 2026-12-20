@@ -158,7 +158,10 @@ impl App {
             btn("page:7", "現場チェック（車番確認・実行）へ →", "primary"),
             b("page:6", "作業手順書を見る"),
             if self.viewer_only {
-                "<div class='cover-master-links'><span>子機モード（閲覧・確認専用・変更不可）</span></div>".to_string()
+                format!(
+                    "<div class='cover-master-links'><span>子機モード（閲覧・確認専用・変更不可）</span>{}</div>",
+                    btn("fieldHelp", "？ かんたん操作方法を見る", "tactile-help-btn")
+                )
             } else {
                 format!(
                     "<div class='cover-master-links'><span>試作・入力画面から反映：</span>{}{}{}</div>",
