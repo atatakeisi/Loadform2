@@ -1,6 +1,6 @@
 use super::*;
 use planning::{box_for, full};
-use settings::{plate, AXES};
+use settings::AXES;
 pub const PHASE: [&str; 2] = ["積み込み", "荷降ろし"];
 pub const TABS: [&str; 9] = [
     "積載計画",
@@ -15,6 +15,9 @@ pub const TABS: [&str; 9] = [
 ];
 pub const VIEWS: [&str; 4] = ["3D", "上面", "側面", "後面"];
 fn status(c: &V) -> &'static str {
+    if c.is_null() {
+        return "<span class='pill'>配置未計算</span>";
+    }
     if c["report"]["hard"] != true {
         "<span class='bad'>条件違反・仮配置</span>"
     } else if !full(c) {
@@ -422,7 +425,8 @@ impl App {
             "取出し前"
         };
         s += &format!(
-            "</small></section><aside><section><div class='head bar'><h2>{} · {}点</h2>{}</div>",
+            "</small></section><aside>{}<section><div class='head bar'><h2>{} · {}点</h2>{}</div>",
+            self.palette(),
             if self.grouped {
                 "機材リスト"
             } else {
@@ -455,10 +459,20 @@ impl App {
                 )
             )
         }
+        if let Some(problem) = arr(&r["issues"]).first() {
+            s += &format!("<div class='pad bad'>{}</div>", esc(&issue(problem, &a)));
+        }
         if let Some(i) = active {
             let u = &a[i];
             let bx = box_for(c, i);
             let [w, d, _] = size(u, n(&bx["r"]));
+            if !self.viewer_only && self.step.is_none() {
+                s += &btn(
+                    &format!("unload:{i}"),
+                    "この1点を荷室から下ろす（パレットへ戻す）",
+                    "unload",
+                );
+            }
             s+=&format!("<div class='pad'><h3>{}　{}</h3>{w} × {d} mm　{} kg<small>X {}　Y {} mm　{}　{}</small>{}</div>",e(&u["key"]),e(&u["name"]),kg(n(&u["g"])),bx["x"],bx["y"],e(&u["variant"]),e(&u["notes"]),if self.viewer_only {String::new()} else {btn(&format!("move:{i}"),"位置・向き・順番を修正","link")})
         }
         s += "<div class='list'>";
@@ -507,6 +521,9 @@ impl App {
                     ),
                 )
             }
+        }
+        if c.is_null() {
+            return s + "</div><p class='pad'>パレットから仮置きするか、案件・条件で数量を入力して自動配置してください。</p></section></aside></div>";
         }
         let v = truck(&self.s);
         let volume = seq
@@ -576,6 +593,7 @@ impl App {
                 _ if self.worker.is_some() => {
                     "<section class='pad'>候補を独立検証しています…</section>".into()
                 }
+                0 if !self.viewer_only => self.overview(),
                 _ if self.current().is_null() => format!(
                     "<section class='pad'>配置未計算　{}</section>",
                     if self.viewer_only {
@@ -620,8 +638,7 @@ impl App {
                 } else {
                     txt(&d["label"])
                 };
-                let tr = truck_by_id(s, t(&d["vehicle"]));
-                let (_, main_no) = plate_parts(plate(tr));
+                let (_, main_no) = plate_parts(dispatch_plate(s, d));
                 let mark = if idx == active_idx { "● " } else { "○ " };
                 btns += &btn(
                     &format!("selectDispatch:{idx}"),
@@ -637,9 +654,14 @@ impl App {
         } else {
             String::new()
         };
-        let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'>{team_tag}<h1>{}</h1>{dispatch_tag}<span class='truck-tag'>{} · {}</span><span class='pill'>v{}</span>{}</div><div class='muted'>{}{addr_tag}　{}　{}搬入出　{} × {} × {} mm</div>{dispatch_bar}</div><div class='case-actions'>{}</div></div>",e(&s["name"]),field::format_plate_html(plate(v)),e(&v["id"]),s["version"],if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),e(&s["entry"]),v["w"],v["d"],v["h"],self.controls());
+        let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'>{team_tag}<h1>{}</h1>{dispatch_tag}<span class='truck-tag'>{} · {}</span><span class='pill'>v{}</span>{}</div><div class='muted'>{}{addr_tag}　{}　{}搬入出　{} × {} × {} mm</div>{dispatch_bar}</div><div class='case-actions'>{}</div></div>",e(&s["name"]),field::format_plate_html(active_plate(s)),e(&v["id"]),s["version"],if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),e(&s["entry"]),v["w"],v["d"],v["h"],self.controls());
         self.drag = None;
+        self.card_drag = None;
+        let scroll = find("#paletteCards").map(|cards| cards.scroll_top());
         html("main",&format!("{title}<div id='body'>{body}</div><footer>△　{NOTICE}　床置き・直進限定。軸重・固定・人体動作は未評価。 <a href='guide.html#terms'>利用条件・免責事項</a></footer>"));
+        if let (Some(scroll), Some(cards)) = (scroll, find("#paletteCards")) {
+            cards.set_scroll_top(scroll);
+        }
         if self.page == 1 {
             self.preview();
         }

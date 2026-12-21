@@ -104,7 +104,9 @@ impl App {
             let mut u = blank(tr);
             for &(k, idx) in &columns {
                 if let Some(raw) = idx.and_then(|j| row.get(j)) {
-                    u[k] = if u[k].is_number() {
+                    u[k] = if k == "plates" {
+                        parse(raw).unwrap_or(V::Null)
+                    } else if u[k].is_number() {
                         let x = if matches!(k, "g" | "max") && unit == "kg" {
                             grams(raw.trim()).ok()
                         } else {
@@ -141,13 +143,12 @@ impl App {
     pub fn export(&self, kind: &str) -> R {
         let s = &self.s;
         let tr = self.page == 3;
-        let v = truck(s);
         let file = |prefix: &str, ext: &str| {
             format!(
                 "{}_{}_{}_v{}.{}",
                 prefix,
                 t(&s["name"]).chars().take(22).collect::<String>(),
-                settings::plate(v).chars().take(22).collect::<String>(),
+                active_plate(s).chars().take(22).collect::<String>(),
                 s["version"],
                 ext
             )
@@ -174,7 +175,7 @@ impl App {
                         },
                         txt(&s["name"]),
                         txt(&s["vehicle"]),
-                        settings::plate(v).into(),
+                        active_plate(s).into(),
                         txt(&s["version"]),
                         arr(&r["missing"])
                             .iter()

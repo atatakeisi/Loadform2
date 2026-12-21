@@ -1,5 +1,4 @@
 use super::*;
-use settings::plate;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
@@ -75,6 +74,9 @@ fn normalized_date(raw: &str) -> Option<String> {
 }
 
 pub fn format_plate_html(raw: &str) -> String {
+    if raw.is_empty() {
+        return "車番未登録".into();
+    }
     let (prefix, main) = plate_parts(raw);
     if prefix.is_empty() {
         format!("<span class='plate-main'>{}</span>", esc(main))
@@ -104,11 +106,10 @@ impl App {
         self.field.photo_meta = format!("{}（{kb} KB・{hms} 撮影）", file.name());
         #[cfg(target_arch = "wasm32")]
         if is_master_app() && !self.viewer_only {
-            let v = truck(&self.s);
             let pname = format!(
                 "{}_{}_{}.jpg",
                 t(&self.s["date"]).chars().take(12).collect::<String>(),
-                plate(v).chars().take(20).collect::<String>(),
+                active_plate(&self.s).chars().take(20).collect::<String>(),
                 hms.replace(':', "")
             )
             .replace(|c: char| c.is_control() || "\\/:*?\"<>|".contains(c), "_");
@@ -140,10 +141,9 @@ impl App {
             )?;
         }
         let (_, hms, iso) = now_parts();
-        let v = truck(&self.s);
-        let full_plate = plate(v).to_string();
+        let full_plate = active_plate(&self.s).to_string();
         need(
-            staff.chars().count() <= 80 && !t(&v["plate"]).trim().is_empty(),
+            staff.chars().count() <= 80 && !full_plate.is_empty(),
             "登録された車番と担当者名（80文字以内）を確認してください",
         )?;
         self.field.gate_id = new_id();
@@ -284,7 +284,7 @@ impl App {
             "vehicle": {
                 "id": v["id"],
                 "name": v["name"],
-                "plate_full": plate(v),
+                "plate_full": active_plate(&self.s),
                 "entry": s["entry"]
             },
             "verification": {
@@ -308,7 +308,7 @@ impl App {
             "progress_{}_{}_{}.json",
             t(&s["date"]).chars().take(12).collect::<String>(),
             t(&s["name"]).chars().take(18).collect::<String>(),
-            plate(v).chars().take(20).collect::<String>()
+            active_plate(&self.s).chars().take(20).collect::<String>()
         )
         .replace(|c: char| c.is_control() || "\\/:*?\"<>|".contains(c), "_");
         download(&fname, &serde_json::to_string_pretty(&payload).unwrap())
@@ -386,7 +386,7 @@ impl App {
             e(&s["name"]),
             esc(&place_text),
             esc(&team_label),
-            format_plate_html(plate(v)),
+            format_plate_html(active_plate(&self.s)),
             e(&v["name"]),
             e(&s["entry"])
         );

@@ -55,20 +55,25 @@ function targets(s) {
   );
   check(Number.isInteger(s.active_dispatch) && s.dispatches[s.active_dispatch]);
   const result = {};
+  const plates = new Set();
   for (const d of s.dispatches) {
     check(typeof d?.vehicle === "string" && d.vehicle.length <= 40);
     const truck = s.trucks.find((t) => t?.id === d.vehicle);
+    const fallback = typeof truck?.plate === "string" && truck.plate.trim();
+    const plate = d.plate ?? (fallback || truck?.plates?.[0]);
     check(
-      validId(d?.id) &&
+      truck && validId(d?.id) &&
         !result[d.id] &&
-        typeof truck?.plate === "string" &&
-        truck.plate.trim() &&
-        truck.plate.length <= 40 &&
+        typeof plate === "string" &&
+        plate.trim() &&
+        plate.length <= 40 &&
+        !plates.has(plate.replace(/\s/g, "")) &&
         d.q &&
         typeof d.q === "object" &&
         !Array.isArray(d.q) &&
         Object.keys(d.q).every((k) => stock.has(k)),
     );
+    plates.add(plate.replace(/\s/g, ""));
     if (s.dispatches[s.active_dispatch] === d) {
       check(s.vehicle === d.vehicle && s.units.every((u) => u.q === (d.q[u.id] ?? 0)));
     }
@@ -96,7 +101,7 @@ function targets(s) {
         all(choice.plan?.order?.[1]),
       "全号車の車番と全数配置を確認してください",
     );
-    result[d.id] = { vehicle: d.vehicle, plate: truck.plate, keys };
+    result[d.id] = { vehicle: d.vehicle, plate: plate.trim(), keys };
   }
   return result;
 }

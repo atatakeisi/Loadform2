@@ -1,4 +1,6 @@
-use rustix::fs::{mkdirat, open, openat, renameat_with, Dir, Mode, OFlags, RenameFlags};
+use rustix::fs::{
+    mkdirat, open, openat, renameat_with, statat, AtFlags, Dir, FileType, Mode, OFlags, RenameFlags,
+};
 use rustix::io::Errno;
 use serde::Serialize;
 use std::{
@@ -56,6 +58,9 @@ fn safe_filename(raw: &str, ext: &str) -> Result<(), String> {
     Ok(())
 }
 fn commit_file(dir: &OwnedFd, name: &str, bytes: &[u8]) -> Result<(), String> {
+    write_atomic(dir, name, bytes, RenameFlags::NOREPLACE)
+}
+fn write_atomic(dir: &OwnedFd, name: &str, bytes: &[u8], flags: RenameFlags) -> Result<(), String> {
     // A failed write can only leave an unlisted .partial file.
     let temp = format!(".{}.partial", Uuid::new_v4());
     let fd = openat(
@@ -68,7 +73,7 @@ fn commit_file(dir: &OwnedFd, name: &str, bytes: &[u8]) -> Result<(), String> {
     let mut file = File::from(fd);
     file.write_all(bytes).map_err(error)?;
     file.sync_all().map_err(error)?;
-    renameat_with(dir, &temp, dir, name, RenameFlags::NOREPLACE).map_err(error)
+    renameat_with(dir, &temp, dir, name, flags).map_err(error)
 }
 fn save(folder: &str, filename: &str, ext: &str, bytes: &[u8]) -> Result<String, String> {
     safe_filename(filename, ext)?;
@@ -148,15 +153,49 @@ fn list_cases_local() -> Result<Vec<LocalCaseInfo>, String> {
 #[tauri::command]
 fn load_case_local(filename: String) -> Result<String, String> {
     let dir = subdir(&storage_root()?.1, "cases")?;
+    read_json(case_file(&dir, &filename)?)
+}
+fn read_json(file: File) -> Result<String, String> {
     let mut text = String::new();
-    case_file(&dir, &filename)?
-        .take(MAX_JSON + 1)
+    file.take(MAX_JSON + 1)
         .read_to_string(&mut text)
         .map_err(error)?;
     if text.len() as u64 > MAX_JSON {
         return Err("JSON サイズ超過".into());
     }
     Ok(text)
+}
+const CATALOG: &str = "catalog.json";
+fn catalog_exists(root: &OwnedFd) -> Result<bool, String> {
+    match statat(root, CATALOG, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(stat) if FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile => Ok(true),
+        Ok(_) => Err("保有マスターの保存先が通常ファイルではありません".into()),
+        Err(Errno::NOENT) => Ok(false),
+        Err(e) => Err(error(e)),
+    }
+}
+#[tauri::command]
+fn load_catalog_local() -> Result<Option<String>, String> {
+    let (_, root) = storage_root()?;
+    if !catalog_exists(&root)? {
+        return Ok(None);
+    }
+    read_json(case_file(&root, CATALOG)?).map(Some)
+}
+fn store_catalog(root: &OwnedFd, content: &str) -> Result<(), String> {
+    if content.len() as u64 > MAX_JSON
+        || !serde_json::from_str::<serde_json::Value>(content).is_ok_and(|v| {
+            v["schema"] == "loadform-catalog-v1" && v["trucks"].is_array() && v["units"].is_array()
+        })
+    {
+        return Err("8 MB 以下の保有マスター JSON が必要です".into());
+    }
+    catalog_exists(root)?;
+    write_atomic(root, CATALOG, content.as_bytes(), RenameFlags::empty())
+}
+#[tauri::command]
+fn save_catalog_local(content: String) -> Result<(), String> {
+    store_catalog(&storage_root()?.1, &content)
 }
 #[tauri::command]
 fn save_plate_photo_local(filename: String, bytes: Vec<u8>) -> Result<String, String> {
@@ -203,6 +242,8 @@ fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             master_dir,
+            load_catalog_local,
+            save_catalog_local,
             save_case_local,
             list_cases_local,
             load_case_local,
@@ -222,6 +263,21 @@ mod tests {
         let path = std::env::temp_dir().join(Uuid::new_v4().to_string());
         std::fs::create_dir(&path).unwrap();
         let dir = open(&path, dir_flags(), Mode::empty()).unwrap();
+        let catalog = r#"{"schema":"loadform-catalog-v1","trucks":[],"units":[]}"#;
+        assert!(!catalog_exists(&dir).unwrap());
+        store_catalog(&dir, catalog).unwrap();
+        let updated = format!("{catalog} ");
+        store_catalog(&dir, &updated).unwrap();
+        assert!(store_catalog(&dir, "{}").is_err());
+        assert!(store_catalog(&dir, &" ".repeat(MAX_JSON as usize + 1)).is_err());
+        assert_eq!(
+            read_json(case_file(&dir, CATALOG).unwrap()).unwrap(),
+            updated
+        );
+        let nested = subdir(&dir, "nested").unwrap();
+        std::os::unix::fs::symlink("../catalog.json", path.join("nested/catalog.json")).unwrap();
+        assert!(store_catalog(&nested, catalog).is_err());
+        assert!(case_file(&nested, CATALOG).is_err());
         commit_file(&dir, "example.json", b"first").unwrap();
         assert!(commit_file(&dir, "example.json", b"second").is_err());
         let mut contents = String::new();

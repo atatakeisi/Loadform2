@@ -10,18 +10,21 @@ const COMMON: [(&str, &str); 9] = [
     ("evidence", "根拠"),
     ("verified", "確認日"),
 ];
-const UNIT: [(&str, &str); 8] = [
+const UNIT: [(&str, &str); 9] = [
     ("variant", "運搬仕様"),
     ("category", "分類"),
     ("maker", "メーカー"),
     ("model", "型番"),
     ("method", "取扱方法"),
     ("g", "総重量 kg"),
-    ("stock", "在庫"),
+    ("stock", "保有総数（在庫）"),
+    ("zone", "標準設置場所"),
     ("group", "標準荷降組"),
 ];
-const VEHICLE: [(&str, &str); 5] = [
-    ("plate", "車番（フル表記 例：品川 100 あ 12-34）"),
+const VEHICLE: [(&str, &str); 7] = [
+    ("plate", "代表車番（任意）"),
+    ("fleet_count", "事務所保管台数（台）"),
+    ("plates", "登録車番リスト（改行区切り）"),
     ("max", "最大積載量 kg"),
     ("left", "開口左端 mm"),
     ("door", "後部開口幅 mm"),
@@ -37,7 +40,16 @@ const FACES: [&str; 6] = ["L", "R", "F", "B", "U", "T"];
 fn number(k: &str) -> bool {
     matches!(
         k,
-        "w" | "d" | "h" | "g" | "max" | "stock" | "left" | "door" | "high" | "group"
+        "w" | "d"
+            | "h"
+            | "g"
+            | "max"
+            | "stock"
+            | "left"
+            | "door"
+            | "high"
+            | "group"
+            | "fleet_count"
     )
 }
 pub fn fields(tr: bool) -> Vec<(&'static str, &'static str)> {
@@ -56,7 +68,10 @@ pub fn blank(tr: bool) -> V {
     }
     v["revision"] = json!(1);
     v["type"] = json!("CSV");
-    if !tr {
+    if tr {
+        v["fleet_count"] = json!(1);
+        v.as_object_mut().unwrap().remove("plates");
+    } else {
         v["category"] = json!("未分類");
         v["variant"] = json!("未確認");
         v["method"] = json!("未確認");
@@ -88,6 +103,8 @@ impl App {
             TABS[self.page]
         );
         for (k, title) in [
+            ("catalogSave", "保有マスターへ反映（永続保存）"),
+            ("catalogImport", "最新の在庫・仕様をこの案件へ取り込む"),
             ("add", "新規登録"),
             ("csv", "CSV 出力"),
             ("importcsv", "CSV 取込"),
@@ -132,16 +149,25 @@ impl App {
             {
                 continue;
             }
-            let summary = if tr {
-                format!("{} × {} mm　{}", u["door"], u["high"], e(&u["side"]))
-            } else {
-                format!(
-                    "在庫 {}　取っ手 {} / 車輪 {}",
-                    u["stock"],
+            let summary =
+                if tr {
+                    format!(
+                        "保管 {} 台　{}<small>開口 {} × {} mm　{}</small>",
+                        u["fleet_count"],
+                        esc(&registered(u).collect::<Vec<_>>().join(" / ")),
+                        u["door"],
+                        u["high"],
+                        e(&u["side"])
+                    )
+                } else {
+                    let used = used_total(&self.s, u);
+                    format!(
+                    "保有総数（在庫）{}　使用 {used}　残 {}<small>{}　取っ手 {} / 車輪 {}</small>",
+                    u["stock"], n(&u["stock"]) - used, e(&u["zone"]),
                     arr(&u["handles"]).len(),
                     arr(&u["casters"]).len()
                 )
-            };
+                };
             rows+=&format!("<tr><td>{}</td><td>{}<small>{} {}</small></td><td>{} × {} × {}</td><td>{}</td><td>{summary}</td><td>{}{}</td></tr>",e(&u["id"]),e(&u["name"]),e(&u["type"]),e(&u[if tr{"plate"}else{"variant"}]),u["w"],u["d"],u["h"],kg(n(&u[if tr{"max"}else{"g"}])),b(&format!("edit:{i}"),"詳細"),b(&format!("copy:{i}"),"複製"));
         }
         table("ID|名称・型|幅 × 奥行 × 高さ mm|重量 kg|仕様|操作", rows)
@@ -160,7 +186,9 @@ impl App {
             }
             u["revision"] = json!(0);
             if tr {
-                u["plate"] = json!("")
+                u["plate"] = json!("");
+                u["plates"] = json!([]);
+                u["fleet_count"] = json!(1)
             } else {
                 u["q"] = json!(0)
             }
@@ -172,7 +200,10 @@ impl App {
             } else {
                 txt(&u[k])
             };
-            let content = if k == "id" && mode == "edit" {
+            let content = if k == "plates" {
+                let list = arr(&u[k]).iter().map(e).collect::<Vec<_>>().join("\n");
+                format!("<textarea name='plates' rows='3' placeholder='品川 100 あ 10-01'>{list}</textarea>")
+            } else if k == "id" && mode == "edit" {
                 format!("<input name='id' readonly value='{}'>", esc(&val))
             } else {
                 field(k, val, if number(k) { "number" } else { "text" })
@@ -341,7 +372,13 @@ impl App {
         let tr = self.page == 3;
         let u = &mut self.draft;
         for (k, _) in fields(tr) {
-            u[k] = if matches!(k, "g" | "max") {
+            u[k] = if k == "plates" {
+                json!(input(k)
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .collect::<Vec<_>>())
+            } else if matches!(k, "g" | "max") {
                 json!(grams(&input(k))?)
             } else if number(k) {
                 json!(int(k)?)

@@ -1,6 +1,9 @@
 fn main() {
     let commands = tauri_build::AppManifest::new().commands(&[
         "master_dir",
+        "load_catalog_local",
+        "save_catalog_local",
+        "load_publish_key_local",
         "save_case_local",
         "list_cases_local",
         "load_case_local",

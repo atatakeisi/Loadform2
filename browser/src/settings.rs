@@ -4,7 +4,7 @@ fn truck_label(v: &V) -> String {
     format!("{} ｜ {} ｜ {}", plate(v), t(&v["name"]), t(&v["id"]))
 }
 pub fn plate(v: &V) -> &str {
-    let p = t(&v["plate"]);
+    let p = registered(v).next().unwrap_or("");
     if p.is_empty() {
         "車番未登録"
     } else {
@@ -27,13 +27,45 @@ impl App {
                 .map(|v| (txt(&v["id"]), truck_label(v))),
         )
     }
+    pub fn plate_fields(&self, v: &V) -> String {
+        let s = &self.s;
+        let active = id(&s["active_dispatch"]);
+        let value = if v["id"] == s["vehicle"] {
+            active_plate(s)
+        } else {
+            free_plate(s, v, active)
+        };
+        let mut choices = vec![(String::new(), "手入力・傭車".into())];
+        choices.extend(registered(v).map(|p| (p.to_owned(), p.to_owned())));
+        let count = 1 + arr(&s["dispatches"])
+            .iter()
+            .enumerate()
+            .filter(|(i, d)| *i != active && d["vehicle"] == v["id"])
+            .count();
+        let fleet = id(&v["fleet_count"]);
+        let warning = if count > fleet {
+            format!("<small class='notice'>保管 {fleet} 台を超える配車（{count} 台）です。追加手配の車番を確認してください。</small>")
+        } else {
+            String::new()
+        };
+        format!("{}<label>当日車番（手入力可）<input name='dispatchPlate' maxlength='40' value='{}' placeholder='例：品川 100 あ 10-01'>{warning}</label>",
+            label("登録車番から選択", options("plateChoice",value,choices)),esc(value))
+    }
     pub fn picker(&self) -> String {
         let mut list = vec![];
         for v in arr(&self.s["trucks"]) {
             for d in entries(v) {
                 list.push((
                     format!("{}:{d}", t(&v["id"])),
-                    format!("{} · {} · {d}", plate(v), t(&v["name"])),
+                    format!(
+                        "{} · {} · {d}",
+                        if v["id"] == self.s["vehicle"] {
+                            active_plate(&self.s)
+                        } else {
+                            plate(v)
+                        },
+                        t(&v["name"])
+                    ),
                 ))
             }
         }
@@ -64,11 +96,12 @@ impl App {
             html(
                 "#truckPreview",
                 &format!(
-                    "<p>{} × {} × {} mm　{} kg</p>{}",
+                    "<p>{} × {} × {} mm　{} kg</p><div class='form'>{}{}</div>",
                     v["w"],
                     v["d"],
                     v["h"],
                     kg(n(&v["max"])),
+                    self.plate_fields(v),
                     label("搬入口", select("switchEntry", entry, &entries(v)))
                 ),
             )
@@ -112,11 +145,10 @@ impl App {
             } else {
                 txt(&d["label"])
             };
-            let tr = truck_by_id(s, t(&d["vehicle"]));
             let mark = if idx == active_idx { "● " } else { "○ " };
             dispatch_tabs += &btn(
                 &format!("selectDispatch:{idx}"),
-                &format!("{mark}{}（{}）", esc(&lbl), esc(plate(tr))),
+                &format!("{mark}{}（{}）", esc(&lbl), esc(dispatch_plate(s, d))),
                 if idx == active_idx {
                     "dispatch-btn on"
                 } else {
@@ -154,7 +186,11 @@ impl App {
             "補助具など kg",
             field("extra", kg(n(&s["extra"])).replace(',', ""), "number"),
         );
-        out += &label("車両", self.vehicle_select("vehicle", t(&s["vehicle"])));
+        out += &label("車種", self.vehicle_select("vehicle", t(&s["vehicle"])));
+        out += &format!(
+            "<div id='plateFields' style='display:contents'>{}</div>",
+            self.plate_fields(truck(s))
+        );
         let mut opts = vec!["後方", "左側", "右側"];
         if s["entry"] == "側面" {
             opts.push("側面")
@@ -182,7 +218,7 @@ impl App {
             });
         }
         head_cols.extend([
-            "合計 / 在庫".into(),
+            "全号車合計 / 保有総数（在庫）・残数".into(),
             "積込順位".into(),
             "積込条件".into(),
             "荷降順位".into(),
@@ -192,7 +228,7 @@ impl App {
         for (i, u) in arr(&s["units"]).iter().enumerate() {
             let uid = t(&u["id"]);
             let stock = n(&u["stock"]);
-            let mut sum = 0i64;
+            let sum = used_total(s, u);
             rows += &format!(
                 "<tr><td>{} <small>{}</small></td><td><input name='zone{i}' list='zoneList' value='{}' placeholder='例：ステージ' style='width:105px'></td>",
                 e(&u["name"]),
@@ -205,18 +241,18 @@ impl App {
                 } else {
                     disp["q"].get(uid).map(n).unwrap_or(0)
                 };
-                sum += q_val;
                 let fname = if d == active_idx {
                     format!("q{i}")
                 } else {
                     format!("dq_{d}_{i}")
                 };
-                rows += &format!("<td>{}</td>", field(&fname, q_val, "number"));
+                rows += &format!("<td><input type='number' min='0' max='{}' name='{fname}' value='{q_val}'></td>",(stock-sum+q_val).min(300));
             }
             let over = sum > stock;
             rows += &format!(
-                "<td><span id='stockSum{i}' class='{}'>{sum} / {stock}{}</span></td>",
+                "<td><span id='stockSum{i}' class='{}'>{sum} / {stock}　残 {}{}</span></td>",
                 if over { "bad" } else { "pill" },
+                stock - sum,
                 if over { " 超過" } else { "" }
             );
             for k in 0..2usize {
@@ -248,7 +284,7 @@ impl App {
         }
         out += "<div class='apply-bar'>";
         out += &b("applyOnly", "条件のみ反映");
-        out += "<small>※ 現在の配置をクリアして条件だけ反映します（自動配置は「反映して再計算」）</small></div>";
+        out += "<small>※ 配置に関わる変更を反映した号車は未計算に戻ります（自動配置は「反映して再計算」）</small></div>";
         out + "</div></section>"
     }
     pub fn preview(&self) -> Option<i64> {
@@ -286,18 +322,35 @@ impl App {
         let mut dims = vec![];
         for (i, u) in arr(&self.s["units"]).iter().enumerate() {
             let cur_q = int(&format!("q{i}")).unwrap_or(0).clamp(0, 300);
-            let mut sum = cur_q;
+            let mut inputs = vec![];
+            let mut sum = 0;
             for d in 0..d_len {
-                if d != active_idx {
-                    sum += int(&format!("dq_{d}_{i}")).unwrap_or(0).clamp(0, 300);
-                }
+                let name = if d == active_idx {
+                    format!("q{i}")
+                } else {
+                    format!("dq_{d}_{i}")
+                };
+                let input = el(&format!("[name={name}]"));
+                let qty = prop(&input, "value").parse::<i64>().unwrap_or(0).max(0);
+                sum = i64::saturating_add(sum, qty);
+                inputs.push((input, qty));
             }
             let stock = n(&u["stock"]);
+            for (input, qty) in inputs {
+                let limit = (stock - (sum - qty)).clamp(0, 300);
+                let _ = input.set_attribute("max", &limit.to_string());
+                if limit == 0 && qty == 0 {
+                    let _ = input.set_attribute("disabled", "");
+                } else {
+                    let _ = input.remove_attribute("disabled");
+                }
+            }
             if let Some(badge) = find(&format!("#stockSum{i}")) {
                 let over = sum > stock;
                 badge.set_class_name(if over { "bad" } else { "pill" });
                 badge.set_text_content(Some(&format!(
-                    "{sum} / {stock}{}",
+                    "{sum} / {stock}　残 {}{}",
+                    stock - sum,
                     if over { " 超過" } else { "" }
                 )));
             }
@@ -350,6 +403,7 @@ impl App {
         let active_idx = id(&s["active_dispatch"]);
         let new_label = input("dispatchLabel");
         if let Some(slot) = s["dispatches"].get_mut(active_idx) {
+            slot["plate"] = json!(input("dispatchPlate"));
             slot["label"] = json!(if new_label.is_empty() {
                 format!("{}号車", active_idx + 1)
             } else {

@@ -15,13 +15,16 @@ async fn connect() -> Result<IdbDatabase, JsValue> {
     let req = win()
         .indexed_db()?
         .ok_or(JsValue::NULL)?
-        .open_with_u32("loadform", 1)?;
+        .open_with_u32("loadform", 2)?;
     let r = req.clone();
     let cb = Closure::<dyn FnMut()>::new(move || {
         let db: IdbDatabase = r.result().unwrap().unchecked_into();
         let params = IdbObjectStoreParameters::new();
         params.set_auto_increment(true);
-        let _ = db.create_object_store_with_optional_parameters("versions", &params);
+        if !db.object_store_names().contains("versions") {
+            let _ = db.create_object_store_with_optional_parameters("versions", &params);
+        }
+        let _ = db.create_object_store("catalog");
     });
     req.set_onupgradeneeded(Some(cb.as_ref().unchecked_ref()));
     let db = wait_req(&req).await?;
@@ -30,6 +33,52 @@ async fn connect() -> Result<IdbDatabase, JsValue> {
 }
 fn decode(v: &JsValue) -> Result<V, JsValue> {
     parse(&JSON::stringify(v)?.as_string().unwrap_or_default()).map_err(JsValue::from)
+}
+async fn browser_catalog(save: Option<&str>) -> Result<Option<String>, JsValue> {
+    let db = connect().await?;
+    let mode = if save.is_some() {
+        Mode::Readwrite
+    } else {
+        Mode::Readonly
+    };
+    let tx = db.transaction_with_str_and_mode("catalog", mode)?;
+    db.close();
+    let store = tx.object_store("catalog")?;
+    let key = JsValue::from("base");
+    if let Some(content) = save {
+        store.put_with_key(&JSON::parse(content)?, &key)?;
+        let done = Promise::new(&mut |ok, err| {
+            tx.set_oncomplete(Some(&ok));
+            tx.set_onabort(Some(&err));
+        });
+        JsFuture::from(done).await?;
+        return Ok(None);
+    }
+    let value = wait_req(&store.get(&key)?).await?;
+    if value.is_undefined() {
+        return Ok(None);
+    }
+    Ok(Some(JSON::stringify(&value)?.into()))
+}
+async fn catalog_io(save: Option<String>) -> R<Option<V>> {
+    let data = if is_master_app() {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(content) = save {
+            master_call("saveCatalog", &Array::of1(&content.into())).await?;
+            None
+        } else {
+            master_call("loadCatalog", &Array::new()).await?.as_string()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        unreachable!()
+    } else {
+        browser_catalog(save.as_deref()).await.map_err(js_error)?
+    };
+    data.map(|raw| {
+        need(raw.len() <= 8_000_000, "保有マスターは8 MBまでです")?;
+        load_catalog(parse(&raw)?)
+    })
+    .transpose()
 }
 enum Action {
     Read,
@@ -159,7 +208,9 @@ fn start(action: Action, initial: bool) {
                 }
                 Action::Save(copy) => {
                     if a.s == copy && !a.modified {
+                        let confirmed = std::mem::take(&mut a.relay.confirmed_sig);
                         a.detach_session();
+                        a.relay.confirmed_sig = confirmed;
                         a.s["version"] = json!(ver);
                         a.dirty = false;
                         a.render()
@@ -294,6 +345,82 @@ pub fn master_load_case(filename: String) {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn master_load_case(_filename: String) {}
 impl App {
+    pub fn catalog_action(&mut self, action: &str) -> R {
+        self.require_editor()?;
+        need(!self.catalog_busy, "保有マスターの処理中です")?;
+        let save = if action == "catalogSave" {
+            let content = catalog(&self.s).to_string();
+            need(content.len() <= 8_000_000, "保有マスターは8 MBまでです")?;
+            if !confirm(
+                "この案件の車両と機材で保有マスターを更新しますか？ 全号車の使用数は含みません。",
+            ) {
+                return Ok(());
+            }
+            Some(content)
+        } else {
+            None
+        };
+        let action_is_save = save.is_some();
+        let new_case = action == "new";
+        let snapshot = self.s.clone();
+        let page = self.page;
+        let edited = self.modified;
+        self.catalog_busy = true;
+        spawn_local(async move {
+            let result = catalog_io(save).await;
+            event(move |app| {
+                app.catalog_busy = false;
+                app.require_editor()?;
+                let c = result.map_err(|e| format!("保有マスターの処理に失敗しました。{e}"))?;
+                if action_is_save {
+                    toast("保有マスターを保存しました");
+                    return Ok(());
+                }
+                need(
+                    app.s == snapshot
+                        && app.modified == edited
+                        && app.page == page
+                        && app.worker.is_none()
+                        && !dialog().open(),
+                    "案件が変更されました。もう一度実行してください",
+                )?;
+                if new_case {
+                    let base = c.unwrap_or_else(|| catalog(&snapshot));
+                    let mut s = snapshot;
+                    s["trucks"] = base["trucks"].clone();
+                    s["units"] = base["units"].clone();
+                    s["vehicle"] = s["trucks"][0]["id"].clone();
+                    s["entry"] = json!("後方");
+                    s["extra"] = json!(0);
+                    s["version"] = json!(1);
+                    s["case_id"] = json!(new_id());
+                    for k in ["team", "leader", "venue", "address", "date", "time"] {
+                        s[k] = json!("");
+                    }
+                    s["name"] = json!("新規案件");
+                    s["edges"] = json!([[], []]);
+                    s["choices"] = json!([]);
+                    s["selected"] = json!(0);
+                    s["dispatches"] = json!([]);
+                    s["active_dispatch"] = json!(0);
+                    app.replace(valid(s)?, 1, true);
+                    app.render();
+                } else {
+                    let base = c.ok_or("保有マスターが未保存です")?;
+                    let next = incorporate(snapshot, base)?;
+                    if next == app.s {
+                        toast("保有マスターは最新です");
+                    } else if confirm("全号車に最新の在庫・仕様と標準設置場所を取り込み、配置を再検証しますか？ 寸法変更時は再計算してください。") {
+                        app.replace(next,page,true);
+                        app.render();
+                        toast("取り込みました。寸法・仕様が変わった号車は再計算してください");
+                    }
+                }
+                Ok(())
+            });
+        });
+        Ok(())
+    }
     fn refresh_history_view(&mut self) {
         // Asynchronous IndexedDB and Finder results can arrive during key entry.
         let form =

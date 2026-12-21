@@ -1622,3 +1622,18 @@ nav button.viewer-help-btn:active {
   font-size: 13px;
   color: #152b44;
 }
+
+/* Inventory alongside the current truck */
+.palette { padding: 10px; margin-bottom: 12px; }
+.palette > button, .palette > input { width: 100%; }
+.palette > button { color: #12504b; background: #e7f7f3; border-color: #aad8ce; }
+.palette > input { margin: 8px 0; }
+#paletteCards { max-height: min(36vh, 400px); overflow: auto; overscroll-behavior: contain; }
+.stock-card { padding: 10px 6px; border-top: 1px solid #dde5ed; overflow-wrap: anywhere; cursor: grab; user-select: none; }
+.stock-card .bar { margin-top: 6px; font-size: 13px; color: #14634e; }
+.stock-card[aria-disabled=true], input[type=number]:disabled { background: #edf0f4; color: #646d79; cursor: default; }
+.stock-card[aria-disabled=true] strong { color: #606b78; }
+#cardGhost { position: fixed; z-index: 100; pointer-events: none; background: #16375a; color: white; border-radius: 8px; padding: 10px 14px; max-width: 280px; overflow-wrap: anywhere; }
+#scene[data-drop] { outline: 4px solid #00866a; outline-offset: -5px; background: #e0f8f3; }
+.unload { margin: 8px 10px 0; max-width: calc(100% - 20px); white-space: normal; color: #96371b; }
+@media print { .palette, .unload { display: none; } }

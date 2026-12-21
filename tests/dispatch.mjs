@@ -57,7 +57,12 @@ try {
   await click("edit:0");
   await p.fill("[name=plate]","車番 1234");
   await click("commit");
-  assert.match(await plate(),/1234/);
+  // Editing the representative number must preserve the day's assignment.
+  assert.match(await plate(),/10-01/);
+  await click("edit:0");
+  assert.equal(await p.inputValue("[name=plate]"),"車番 1234");
+  assert.equal(await p.inputValue("[name=fleet_count]"),"2");
+  await click("close");
   await click("copy:0");
   assert.equal(await p.inputValue("[name=plate]"),"");
   assert.deepEqual(errors,[]);

@@ -30,6 +30,26 @@ try {
     const box = p.locator('[data-pick="0"]');
     await box.click();
     const before = await box.innerHTML();
+    assert.equal(await p.locator(
+      ".palette, [data-card], [data-do^='place:'], [data-do^='unload:'], [name=q0], [data-do^=catalog]",
+    ).count(), 0);
+    const count = await p.locator("[data-pick]").count();
+    await p.evaluate(() => {
+      const card = document.createElement("button");
+      card.dataset.card = "0";
+      card.setAttribute("aria-disabled", "false");
+      document.body.append(card);
+      for (const action of ["palette", "place:0", "unload:0", "catalogSave", "catalogImport", "page:1", "applyOnly"]) {
+        card.dataset.do = action;
+        card.click();
+      }
+      for (const type of ["pointerdown", "pointermove", "pointerup"]) {
+        card.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "mouse", clientX: 400, clientY: 450 }));
+      }
+      card.remove();
+    });
+    assert.equal(await p.locator("[data-pick]").count(), count);
+    assert.equal(await p.locator(".palette, #cardGhost, #scene[data-drop], [name=q0]").count(), 0);
     await p.keyboard.press("r");
     assert.equal(await box.innerHTML(), before);
     await box.click();
@@ -87,9 +107,15 @@ try {
   await click(master, "page:5");
   master.once("dialog", (d) => d.accept());
   await click(master, "sample");
+  await click(master, "page:1");
+  await field(master, "dispatchPlate").fill("代車 90-01");
+  await click(master, "applyOnly");
   await click(master, "page:5");
   await click(master, "relayReview");
+  assert.match(await master.innerText("dialog"), /90-01/);
   await click(master, "relayConfirm");
+  await master.locator(".wizard-step [data-do=save]").click();
+  await master.waitForSelector(".title .pill:text-is('v2')");
   await field(master, "publishKey").fill(secret);
   await field(master, "relayValidUntil").fill(
     new Date(Date.now() + 86400000 + 32400000).toISOString().slice(0, 19) + "+09:00",
@@ -102,6 +128,7 @@ try {
   assert(link.startsWith(origin));
   assert.match(link.slice(origin.length), /^\?session=[a-f0-9]{32}$/);
   const line = await master.locator(".relay-issued textarea").inputValue();
+  assert.match(line, /代車 90-01/);
   assert(!line.includes(code) && !line.includes(secret));
 
   const p = await page();
@@ -128,6 +155,7 @@ try {
     await click(p, "fieldVerifyVisual");
     await p.waitForSelector("#syncStatus:has-text('同期済み')");
   };
+  assert.match(await p.innerText(".field-plate-box"), /90-01/);
   await verify("担当A");
   await click(p, "fieldToggle:0");
   await p.waitForSelector("#syncStatus:has-text('同期済み')");
@@ -180,7 +208,12 @@ try {
     let failed = false;
     window.__TAURI__ = {
       core: {
-        invoke: async (cmd) => {
+        invoke: async (cmd, args) => {
+          if (cmd === "save_catalog_local") {
+            window.testCatalog = JSON.parse(args.content);
+            return;
+          }
+          if (cmd === "load_catalog_local") return JSON.stringify(window.testCatalog);
           if (cmd === "master_dir") return "TEST";
           if (cmd === "list_cases_local") return [];
           if (cmd === "save_case_local" && !failed) {
@@ -197,6 +230,18 @@ try {
   await mac.waitForSelector("output:has-text('Mac 保存失敗')");
   await click(mac, "retryLocal:0");
   await mac.waitForSelector("output:has-text('ブラウザと Mac に保存')");
+  await click(mac, "page:2");
+  mac.once("dialog", d => d.accept());
+  await click(mac, "catalogSave");
+  await mac.waitForSelector("output:has-text('保有マスターを保存')");
+  const base = await mac.evaluate(() => window.testCatalog);
+  assert.equal(base.schema, "loadform-catalog-v1");
+  assert(base.units.every(u => u.q === 0));
+  assert(!("dispatches" in base));
+  await mac.evaluate(() => { window.testCatalog.units[0].stock = 37; });
+  await click(mac, "page:1");
+  await click(mac, "new");
+  await mac.waitForSelector("#stockSum0:has-text('0 / 37')");
   assert.deepEqual(errors, []);
   console.log(
     "PASS dispatch, viewer lock, session gate, two trucks, offline reload, expiration, duplicate and local retry",

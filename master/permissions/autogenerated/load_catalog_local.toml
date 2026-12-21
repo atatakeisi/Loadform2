@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-load-catalog-local"
+description = "Enables the load_catalog_local command without any pre-configured scope."
+commands.allow = ["load_catalog_local"]
+
+[[permission]]
+identifier = "deny-load-catalog-local"
+description = "Denies the load_catalog_local command without any pre-configured scope."
+commands.deny = ["load_catalog_local"]

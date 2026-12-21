@@ -73,6 +73,11 @@ impl Projection {
         let y = y / self.camera.pitch.sin();
         [(c * x + s * y) / self.scale, (c * y - s * x) / self.scale]
     }
+    fn floor(&self, x: f64, y: f64) -> [f64; 2] {
+        // At z=0 the projected origin already includes the camera's height offset.
+        let [ox, oy, _] = self.project([0.; 3]);
+        self.delta(x - ox, y - oy)
+    }
     fn pick(&self, x: f64, y: f64, p: Point, d: Point) -> Option<f64> {
         // Ray / axis-aligned box intersection, using the same orthographic view as the GPU.
         let [dx, dy] = self.delta(x - self.w / 2., y - self.h / 2.);
@@ -205,6 +210,24 @@ impl Gpu {
     }
 }
 impl App {
+    fn box_color(&self, u: &V, i: usize, selected: bool) -> u32 {
+        if arr(&self.current()["report"]["issues"])
+            .iter()
+            .any(|issue| match t(&issue[0]) {
+                "OVERLAP" | "SPACING" | "BLOCKED" | "STRICT" => {
+                    id(&issue[1]) == i || id(&issue[2]) == i
+                }
+                "MASS" | "UNSUPPORTED" => false,
+                _ => id(&issue[1]) == i,
+            })
+        {
+            0xe54748
+        } else if selected {
+            0xffb146
+        } else {
+            color(u)
+        }
+    }
     fn projection(&self) -> Option<Projection> {
         let c = &self.gpu.as_ref()?.canvas;
         let (w, h) = (c.client_width(), c.client_height());
@@ -321,7 +344,7 @@ impl App {
                 }
             }
             let edge = if selected { 0xd15311 } else { 0x233d57 };
-            mesh.block(p, dims, if selected { 0xffb146 } else { color(u) }, edge);
+            mesh.block(p, dims, self.box_color(u, i, selected), edge);
             for g in arr(&u["handles"]).iter().chain(arr(&u["casters"])) {
                 let pos = local(point(&g["p"]), u, r);
                 let marker = std::array::from_fn(|j| p[j] + pos[j] - 30.);
@@ -403,16 +426,43 @@ impl App {
     pub fn delta(&self, x: f64, y: f64) -> [f64; 2] {
         self.projection().map(|p| p.delta(x, y)).unwrap_or([0.; 2])
     }
+    pub fn drop_point(&self, x: f64, y: f64) -> Option<[f64; 2]> {
+        let area = find("#scene > canvas, #scene > svg")?.get_bounding_client_rect();
+        let (x, y) = (x - area.left(), y - area.top());
+        if !(0.0..=area.width()).contains(&x) || !(0.0..=area.height()).contains(&y) {
+            return None;
+        }
+        if self.view == 0 {
+            return Some(self.projection()?.floor(x, y));
+        }
+        // SVG preserveAspectRatio defaults to xMidYMid meet, including letterboxing.
+        let (w, h, f) = self.svg_size();
+        let scale = (area.width() / (w + 6 * f) as f64).min(area.height() / (h + 6 * f) as f64);
+        let x = (x - area.width() / 2.) / scale + w as f64 / 2.;
+        let y = (y - area.height() / 2.) / scale + h as f64 / 2.;
+        Some(match self.view {
+            1 => [x, y],
+            2 => [n(&truck(&self.s)["w"]) as f64 / 2., x],
+            _ => [x, n(&truck(&self.s)["d"]) as f64],
+        })
+    }
+    fn svg_size(&self) -> (i64, i64, i64) {
+        let [w, d, h] = size(truck(&self.s), 0);
+        let (w, h) = match self.view {
+            1 => (w, d),
+            2 => (d, h),
+            _ => (w, h),
+        };
+        (w, h, (w.max(h) / 42).max(1))
+    }
     fn svg(&self) {
         let v = truck(&self.s);
-        let dims = size(v, 0);
         let (i, j) = match self.view {
             1 => (0, 1),
             2 => (1, 2),
             _ => (0, 2),
         };
-        let (w, h) = (dims[i], dims[j]);
-        let f = (w.max(h) / 42).max(1);
+        let (w, h, f) = self.svg_size();
         let entry = t(&self.s["entry"]);
         let mut s=format!("<svg viewBox='{} {} {} {}'><rect width='{w}' height='{h}' fill='#eef2f8' stroke='#485a75' stroke-width='12'/><g text-anchor='middle' font-size='{f}'><text x='{}' y='-{}'>{}　{w} mm</text><text x='{}' y='{}'>{}　{h} mm</text></g>",-3*f,-3*f,w+6*f,h+6*f,w/2,f,if j==1{"前方"}else{VIEWS[self.view]},w/2,h+f*2,if j==1{format!("{entry}開口　奥行")}else{"高さ".into()});
         for x in (500..w).step_by(500) {
@@ -443,7 +493,7 @@ impl App {
             let p = [n(&b["x"]), n(&b["y"]), 0];
             let x = p[i];
             let y = if j == 2 { h - d[j] } else { p[j] };
-            s+=&format!("<g data-pick='{k}' data-do='pick:{k}' style='cursor:pointer'><rect x='{x}' y='{y}' width='{}' height='{}' fill='#{:06x}' stroke='{}' stroke-width='12'/>",d[i],d[j],color(u),if self.sel==Some(k){"#172133"}else{"white"});
+            s+=&format!("<g data-pick='{k}' data-do='pick:{k}' style='cursor:pointer'><rect x='{x}' y='{y}' width='{}' height='{}' fill='#{:06x}' stroke='{}' stroke-width='12'/>",d[i],d[j],self.box_color(u,k,false),if self.sel==Some(k){"#172133"}else{"white"});
             for g in arr(&u["handles"]).iter().chain(arr(&u["casters"])) {
                 let q = local(point(&g["p"]), u, r);
                 s += &format!(
@@ -484,5 +534,22 @@ impl App {
             s+=&format!("<rect x='{}' y='{}' width='{}' height='{}' fill='none' stroke='#2f66cb' stroke-width='20' stroke-dasharray='55 30'/>",v["left"],h-n(&v["high"]),v["door"],v["high"])
         }
         html("#scene", &(s + "</svg>"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn floor_inverts_rotated_orthographic_projection() {
+        let s = parse(SAMPLE).unwrap();
+        for (yaw, pitch, zoom) in [(-0.958, 0.558, 1.), (1.1, 0.08, 0.3), (3.2, 1.56, 6.)] {
+            let p = Camera { yaw, pitch, zoom }.project(truck(&s), 897., 545.);
+            for point in [[0., 0., 0.], [1245., 3321., 0.], [2350., 6200., 0.]] {
+                let [x, y, _] = p.project(point);
+                let [a, b] = p.floor(x, y);
+                assert!((a - point[0]).abs() < 1e-7 && (b - point[1]).abs() < 1e-7);
+            }
+        }
     }
 }

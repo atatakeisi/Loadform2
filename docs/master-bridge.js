@@ -3,6 +3,8 @@
   window.loadformMaster = {
     active: Boolean(invoke),
     dir: () => (invoke ? invoke("master_dir") : Promise.resolve("")),
+    loadCatalog: () => invoke("load_catalog_local"),
+    saveCatalog: (content) => invoke("save_catalog_local", { content }),
     saveCase: (filename, content) =>
       invoke ? invoke("save_case_local", { filename, content }) : Promise.resolve(""),
     listCases: () => (invoke ? invoke("list_cases_local") : Promise.resolve([])),

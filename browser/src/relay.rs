@@ -1,5 +1,4 @@
 use super::*;
-use settings::plate;
 
 #[derive(Default)]
 pub struct RelayState {
@@ -20,7 +19,7 @@ pub struct RelayState {
     next_poll: f64,
     deadline: f64,
     refresh: bool,
-    confirmed_sig: String,
+    pub(super) confirmed_sig: String,
     copied_line: bool,
     copied_url: bool,
     copied_code: bool,
@@ -70,13 +69,12 @@ fn default_valid_until(date: &str) -> String {
 fn build_line_text(s: &V, share_url: &str, valid_until: &str) -> String {
     let mut plates = vec![];
     for (idx, d) in arr(&s["dispatches"]).iter().enumerate() {
-        let tr = truck_by_id(s, t(&d["vehicle"]));
         let lbl = if t(&d["label"]).is_empty() {
             format!("{}号車", idx + 1)
         } else {
             txt(&d["label"])
         };
-        plates.push(format!("・{lbl}：{}", plate(tr)));
+        plates.push(format!("・{lbl}：{}", dispatch_plate(s, d)));
     }
     format!(
         "【Loadform 2 現場確認リンク（閲覧・チェック専用）】\n\
@@ -114,12 +112,11 @@ impl App {
             txt(&s["case_id"]),
         ];
         for d in arr(&s["dispatches"]) {
-            let tr = truck_by_id(s, t(&d["vehicle"]));
             parts.push(format!(
                 "{}:{}:{}:{}",
                 t(&d["id"]),
                 t(&d["vehicle"]),
-                plate(tr),
+                dispatch_plate(s, d),
                 d["q"]
             ));
         }
@@ -132,9 +129,7 @@ impl App {
                 let c = &d["choices"][id(&d["selected"])];
                 planning::full(c)
                     && !arr(&c["plan"]["boxes"]).is_empty()
-                    && !t(&truck_by_id(s, t(&d["vehicle"]))["plate"])
-                        .trim()
-                        .is_empty()
+                    && !dispatch_plate(s, d).is_empty()
             })
     }
     pub fn relay_review_modal(&self) -> R {
@@ -144,7 +139,9 @@ impl App {
             "先に全号車の車番登録・全数配置・検証を完了してください",
         )?;
         let s = &self.s;
-        let date_disp = format!("{} {}", t(&s["date"]), t(&s["time"])).trim().to_string();
+        let date_disp = format!("{} {}", t(&s["date"]), t(&s["time"]))
+            .trim()
+            .to_string();
         let mut trucks_html = String::new();
         for (idx, d) in arr(&s["dispatches"]).iter().enumerate() {
             let tr = truck_by_id(s, t(&d["vehicle"]));
@@ -160,7 +157,7 @@ impl App {
             trucks_html += &format!(
                 "<div class='review-truck'><b>{}</b>：{}（{} · {count}点 · <span class='pass'>配置OK</span>）</div>",
                 esc(&lbl),
-                field::format_plate_html(plate(tr)),
+                field::format_plate_html(dispatch_plate(s,d)),
                 e(&tr["name"])
             );
         }
@@ -184,7 +181,11 @@ impl App {
         modal(
             "STEP 1：発行前の最終確認",
             body,
-            btn("relayConfirm", "上記内容に間違いがないことを確認（次へ）", "primary"),
+            btn(
+                "relayConfirm",
+                "上記内容に間違いがないことを確認（次へ）",
+                "primary",
+            ),
         );
         Ok(())
     }
@@ -548,9 +549,7 @@ impl App {
                 let c = &d["choices"][id(&d["selected"])];
                 planning::full(c)
                     && !arr(&c["plan"]["boxes"]).is_empty()
-                    && !t(&truck_by_id(&next, t(&d["vehicle"]))["plate"])
-                        .trim()
-                        .is_empty()
+                    && !dispatch_plate(&next, d).is_empty()
             }),
             "全号車の車番登録・全数配置・検証が必要です",
         )?;
@@ -706,7 +705,10 @@ impl App {
         let step2_state = if step2_locked {
             "<span class='pill'>🔒 STEP 1 完了後に解除</span>".to_string()
         } else if step2_done || step3_done {
-            format!("<span class='pass'>✓ 保存済み（v{}）</span>", self.s["version"])
+            format!(
+                "<span class='pass'>✓ 保存済み（v{}）</span>",
+                self.s["version"]
+            )
         } else {
             "<span class='notice'>未保存の変更あり</span>".to_string()
         };
@@ -747,16 +749,14 @@ impl App {
             String::new()
         };
         let step3_body = if step3_done {
-            format!(
-                "<p>有効期限：<b>{}</b></p>",
-                esc(&self.relay.valid_until)
-            )
+            format!("<p>有効期限：<b>{}</b></p>", esc(&self.relay.valid_until))
         } else {
             let dis = if step3_locked { "disabled" } else { "" };
             let pub_btn = if self.relay.busy {
                 "<button type='button' disabled>発行中…</button>".to_string()
             } else if step3_locked {
-                "<button type='button' data-do='relayPublish' disabled>現場リンクを発行</button>".to_string()
+                "<button type='button' data-do='relayPublish' disabled>現場リンクを発行</button>"
+                    .to_string()
             } else {
                 btn("relayPublish", "現場リンクを発行", "primary")
             };
@@ -845,9 +845,21 @@ impl App {
                 })
                 .collect();
 
-            let line_lbl = if self.relay.copied_line { "✓ LINE 用テキスト（コピー済）" } else { "① LINE 用テキストをコピー" };
-            let url_lbl = if self.relay.copied_url { "✓ URL だけ（コピー済）" } else { "② URL だけコピー" };
-            let code_lbl = if self.relay.copied_code { "✓ 確認コード（コピー済）" } else { "③ 確認コードをコピー（別経路）" };
+            let line_lbl = if self.relay.copied_line {
+                "✓ LINE 用テキスト（コピー済）"
+            } else {
+                "① LINE 用テキストをコピー"
+            };
+            let url_lbl = if self.relay.copied_url {
+                "✓ URL だけ（コピー済）"
+            } else {
+                "② URL だけコピー"
+            };
+            let code_lbl = if self.relay.copied_code {
+                "✓ 確認コード（コピー済）"
+            } else {
+                "③ 確認コードをコピー（別経路）"
+            };
 
             out += &format!(
                 "<div class='wizard-step wizard-active'>\

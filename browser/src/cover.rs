@@ -1,7 +1,6 @@
 use super::*;
 use field::format_plate_html;
 use planning::full;
-use settings::plate;
 
 impl App {
     pub fn cover(&self) -> String {
@@ -101,7 +100,7 @@ impl App {
                 </button>",
                 idx + 1,
                 esc(&label),
-                format_plate_html(plate(v)),
+                format_plate_html(dispatch_plate(s, d)),
                 e(&v["name"]),
                 e(&d["entry"]),
                 kg(mass),

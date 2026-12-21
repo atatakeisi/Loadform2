@@ -6,6 +6,7 @@ import { gateway, randomId, expiry } from "../relay/src/service.mjs";
 const origin = "http://127.0.0.1:8787";
 const snapshot = JSON.parse(await readFile(new URL("../docs/sample.json", import.meta.url)));
 snapshot.case_id = randomId();
+snapshot.dispatches[0].plate = "傭車 42-42";
 const key = randomId();
 const service = localService(key, origin);
 const jst = (ms) => new Date(ms + 32400000).toISOString().slice(0, 19) + "+09:00";
@@ -57,6 +58,9 @@ export async function checkRelay(serve, publishKey, allowedOrigin) {
   await call("", publishKey, 403, payload, "https://untrusted.invalid");
   await call("", randomId(), 401, payload);
   await call("", publishKey, 400, { ...payload, valid_until: "wrong" });
+  const duplicate = structuredClone(payload);
+  duplicate.case_snapshot.dispatches[1].plate = "傭車　42-42";
+  await call("", publishKey, 400, duplicate);
   const partial = structuredClone(payload);
   partial.case_snapshot.dispatches[1].choices[0].report.missing = [0];
   await call("", publishKey, 400, partial);
@@ -84,7 +88,7 @@ export async function checkRelay(serve, publishKey, allowedOrigin) {
       staff_name: "担当A",
       dispatch_id: d.id,
       vehicle_id: d.vehicle,
-      plate_full: snapshot.trucks.find((t) => t.id === d.vehicle).plate,
+      plate_full: d.plate,
     };
   }
   const a = gate(d1),

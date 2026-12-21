@@ -161,6 +161,9 @@ fn safe(v: &V, d: usize) -> bool {
 pub fn range(v: &V, l: i64, h: i64) -> bool {
     v.as_i64().is_some_and(|x| (l..=h).contains(&x))
 }
+fn valid_plate(p: &V) -> bool {
+    p.is_string() && t(p).encode_utf16().count() <= 40
+}
 pub fn master_ok(v: &V, is_truck: bool) -> R {
     let key = t(&v["id"]);
     need(
@@ -186,9 +189,12 @@ pub fn master_ok(v: &V, is_truck: bool) -> R {
     )?;
     if is_truck {
         need(
-            v.get("plate")
-                .is_none_or(|x| x.is_string() && t(x).encode_utf16().count() <= 40),
-            "車番は40文字以内です",
+            v.get("plate").is_none_or(valid_plate)
+                && v.get("fleet_count").is_none_or(|x| range(x, 1, 100))
+                && v.get("plates").is_none_or(|list| {
+                    list.is_array() && arr(list).len() <= 100 && arr(list).iter().all(valid_plate)
+                }),
+            "保管台数は1〜100台、登録車番は100件まで、各40文字以内です",
         )?;
         return need(
             range(&v["left"], 0, w)
@@ -287,6 +293,61 @@ pub fn new_id() -> String {
     }
 }
 
+pub fn registered(v: &V) -> impl Iterator<Item = &str> {
+    let mut seen = HashSet::new();
+    std::iter::once(t(&v["plate"]))
+        .chain(arr(&v["plates"]).iter().map(t))
+        .map(str::trim)
+        .filter(move |p| !p.is_empty() && seen.insert(*p))
+}
+pub fn dispatch_plate<'a>(s: &'a V, d: &'a V) -> &'a str {
+    let p = t(&d["plate"]).trim();
+    if p.is_empty() {
+        let default = registered(truck_by_id(s, t(&d["vehicle"])))
+            .next()
+            .unwrap_or("");
+        // A repeated vehicle type can await a rental plate when all numbers are in use.
+        if arr(&s["dispatches"]).iter().any(|other| {
+            !t(&other["plate"]).is_empty() && plate_key(t(&other["plate"])) == plate_key(default)
+        }) {
+            ""
+        } else {
+            default
+        }
+    } else {
+        p
+    }
+}
+pub fn active_plate(s: &V) -> &str {
+    dispatch_plate(s, &s["dispatches"][id(&s["active_dispatch"])])
+}
+pub fn plate_key(p: &str) -> String {
+    p.split_whitespace().collect()
+}
+pub fn free_plate<'a>(s: &'a V, v: &'a V, skip: usize) -> &'a str {
+    registered(v)
+        .find(|p| {
+            arr(&s["dispatches"])
+                .iter()
+                .enumerate()
+                .all(|(i, d)| i == skip || plate_key(dispatch_plate(s, d)) != plate_key(p))
+        })
+        .unwrap_or("")
+}
+pub fn used_total(s: &V, u: &V) -> i64 {
+    arr(&s["dispatches"])
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            if i == id(&s["active_dispatch"]) {
+                n(&u["q"])
+            } else {
+                n(&d["q"][t(&u["id"])])
+            }
+        })
+        .sum()
+}
+
 pub fn dispatch_id(s: &V) -> &str {
     t(&s["dispatches"][id(&s["active_dispatch"])]["id"])
 }
@@ -297,6 +358,7 @@ pub fn dispatch_from_top(s: &V, label: &str) -> V {
     }
     json!({
         "id": dispatch_id(s),
+        "plate": t(&s["dispatches"][id(&s["active_dispatch"])]["plate"]),
         "label": label,
         "vehicle": s["vehicle"],
         "entry": s["entry"],
@@ -377,6 +439,7 @@ fn append_dispatch(s: &mut V) -> R<usize> {
         "id": new_id(),
         "label": label,
         "vehicle": vehicle,
+        "plate": free_plate(s, truck_by_id(s, &vehicle), len),
         "entry": "後方",
         "extra": 0,
         "q": {},
@@ -528,6 +591,38 @@ pub fn valid(mut s: V) -> R<V> {
             && matches!(t(&s["entry"]), "後方" | "左側" | "右側" | "側面"),
         "案件・探索条件を確認してください",
     )?;
+    normalize_masters(&mut s)?;
+    if s.get("case_id").is_none() {
+        s["case_id"] = json!(new_id());
+    }
+    need(valid_id(&s["case_id"]), "案件ID不正")?;
+    if s.get("dispatches").is_none() || s["dispatches"] == json!([]) {
+        s["dispatches"] = json!([dispatch_from_top(&s, "1号車")]);
+        s["dispatches"][0]["id"] = json!(new_id());
+        s["active_dispatch"] = json!(0);
+    }
+    validate_dispatches(s)
+}
+
+fn normalize_masters(s: &mut V) -> R {
+    if let Some(list) = s["trucks"].as_array_mut() {
+        for v in list {
+            need(v.is_object(), "車両データ不正")?;
+            if v.get("fleet_count").is_none() {
+                v["fleet_count"] = json!(1);
+            }
+            if v.get("plate").is_none() {
+                v["plate"] = json!("");
+            }
+            if v.get("plates").is_none() {
+                v["plates"] = if t(&v["plate"]).trim().is_empty() {
+                    json!([])
+                } else {
+                    json!([v["plate"]])
+                };
+            }
+        }
+    }
     if let Some(list) = s["units"].as_array_mut() {
         for u in list {
             need(u.is_object(), "機材データ不正")?;
@@ -545,15 +640,62 @@ pub fn valid(mut s: V) -> R<V> {
             need(ids.insert(t(&u["id"])), "ID 重複")?
         }
     }
-    if s.get("case_id").is_none() {
-        s["case_id"] = json!(new_id());
+    Ok(())
+}
+pub fn catalog(s: &V) -> V {
+    let mut c = json!({"schema":"loadform-catalog-v1", "trucks":s["trucks"], "units":s["units"]});
+    for u in c["units"].as_array_mut().unwrap() {
+        u["q"] = json!(0);
+        u["rank"] = json!([1, n(&u["group"]).min(9999)]);
+        u["mode"] = json!(["自由", "優先"]);
     }
-    need(valid_id(&s["case_id"]), "案件ID不正")?;
-    if s.get("dispatches").is_none() || s["dispatches"] == json!([]) {
-        s["dispatches"] = json!([dispatch_from_top(&s, "1号車")]);
-        s["dispatches"][0]["id"] = json!(new_id());
-        s["active_dispatch"] = json!(0);
+    c
+}
+pub fn load_catalog(mut c: V) -> R<V> {
+    need(
+        c["schema"] == "loadform-catalog-v1" && safe(&c, 0),
+        "保有マスターの形式が不正です",
+    )?;
+    normalize_masters(&mut c)?;
+    Ok(catalog(&c))
+}
+pub fn incorporate(mut s: V, c: V) -> R<V> {
+    sync_active_dispatch(&mut s);
+    let mut next = c["units"].clone();
+    for u in next.as_array_mut().unwrap() {
+        if let Some(old) = arr(&s["units"]).iter().find(|v| v["id"] == u["id"]) {
+            for k in ["q", "rank", "mode"] {
+                u[k] = old[k].clone();
+            }
+        }
     }
+    // Keep the case's item order: every placement refers to its expanded index.
+    next.as_array_mut().unwrap().sort_by_key(|u| {
+        arr(&s["units"])
+            .iter()
+            .position(|v| v["id"] == u["id"])
+            .unwrap_or(usize::MAX)
+    });
+    let mut removed = Vec::new();
+    for u in arr(&s["units"]) {
+        if !arr(&next).iter().any(|v| v["id"] == u["id"]) {
+            need(
+                used_total(&s, u) == 0,
+                "使用中の機材が保有マスターにありません",
+            )?;
+            removed.push(txt(&u["id"]));
+        }
+    }
+    for d in s["dispatches"].as_array_mut().unwrap() {
+        for key in &removed {
+            d["q"].as_object_mut().unwrap().remove(key);
+        }
+    }
+    s["units"] = next;
+    s["trucks"] = c["trucks"].clone();
+    valid(s)
+}
+fn validate_dispatches(mut s: V) -> R<V> {
     let len = arr(&s["dispatches"]).len();
     need(
         (1..=10).contains(&len) && range(&s["active_dispatch"], 0, len as i64 - 1),
@@ -566,6 +708,10 @@ pub fn valid(mut s: V) -> R<V> {
             d.is_object() && d["label"].is_string(),
             "号車の形式が不正です",
         )?;
+        need(
+            d.get("plate").is_none_or(valid_plate),
+            "当日車番は40文字以内です",
+        )?;
         if d.get("id").is_none() {
             d["id"] = json!(new_id());
         }
@@ -576,6 +722,16 @@ pub fn valid(mut s: V) -> R<V> {
     }
     // The top level is the editing buffer for the active truck only.
     sync_active_dispatch(&mut s);
+    let mut plates = HashSet::new();
+    for i in 0..len {
+        let d = &s["dispatches"][i];
+        let p = dispatch_plate(&s, d).to_owned();
+        need(
+            p.is_empty() || plates.insert(plate_key(&p)),
+            "当日車番が他の号車と重複しています",
+        )?;
+        s["dispatches"][i]["plate"] = json!(p);
+    }
     let mut remaining: std::collections::HashMap<_, _> = arr(&s["units"])
         .iter()
         .map(|u| (txt(&u["id"]), n(&u["stock"])))
@@ -836,6 +992,62 @@ mod tests {
         assert_eq!(dispatch_id(&s), one);
         remove_dispatch(&mut s, 0).unwrap();
         assert_eq!(dispatch_id(&s), two);
+    }
+    #[test]
+    fn catalog_migrates_and_merges_without_reassigning_boxes() {
+        let mut legacy = parse(SAMPLE).unwrap();
+        for tr in legacy["trucks"].as_array_mut().unwrap() {
+            tr.as_object_mut().unwrap().remove("fleet_count");
+            tr.as_object_mut().unwrap().remove("plates");
+        }
+        for d in legacy["dispatches"].as_array_mut().unwrap() {
+            d.as_object_mut().unwrap().remove("plate");
+        }
+        let s = import_snapshot(legacy).unwrap();
+        assert_eq!(truck(&s)["fleet_count"], 1);
+        assert_eq!(truck(&s)["plates"], json!(["品川 100 あ 10-01"]));
+        assert_eq!(active_plate(&s), "品川 100 あ 10-01");
+        assert_eq!(valid(s.clone()).unwrap(), s);
+        let mut c = load_catalog(catalog(&s)).unwrap();
+        assert!(arr(&c["units"]).iter().all(|u| u["q"] == 0));
+        assert!(c.get("dispatches").is_none());
+        assert_eq!(load_catalog(c.clone()).unwrap(), c);
+        c["units"][4]["stock"] = json!(5);
+        assert!(incorporate(s.clone(), c.clone()).is_err());
+        c["units"][4]["stock"] = json!(6);
+        c["units"].as_array_mut().unwrap().reverse();
+        let merged = incorporate(s.clone(), c).unwrap();
+        assert_eq!(merged["units"][4]["stock"], 6);
+        assert_eq!(merged["dispatches"], s["dispatches"]);
+        for (k, v) in [
+            ("fleet_count", json!(0)),
+            ("fleet_count", json!(101)),
+            ("plates", json!(vec!["X"; 101])),
+            ("plates", json!([1])),
+            ("plates", json!(["あ".repeat(41)])),
+        ] {
+            let mut bad = catalog(&s);
+            bad["trucks"][0][k] = v;
+            assert!(load_catalog(bad).is_err());
+        }
+    }
+    #[test]
+    fn dispatch_numbers_survive_switches_and_reject_duplicates() {
+        let mut s = valid(parse(SAMPLE).unwrap()).unwrap();
+        s["trucks"][0]["plate"] = json!("");
+        s["dispatches"][0]["plate"] = json!("");
+        assert_eq!(active_plate(&s), "品川 100 あ 10-01");
+        s["dispatches"][0]["plate"] = json!("代車 01");
+        switch_dispatch(&mut s, 1).unwrap();
+        s["dispatches"][1]["plate"] = json!("代車　01");
+        assert!(valid(s.clone()).is_err());
+        s["dispatches"][1]["plate"] = json!("x".repeat(41));
+        assert!(valid(s.clone()).is_err());
+        s["dispatches"][1]["plate"] = json!("代車 02");
+        let mut s = valid(s).unwrap();
+        switch_dispatch(&mut s, 0).unwrap();
+        assert_eq!(active_plate(&s), "代車 01");
+        assert_eq!(valid(s.clone()).unwrap(), s);
     }
     #[test]
     fn decimal() {

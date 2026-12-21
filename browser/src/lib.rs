@@ -7,6 +7,7 @@ mod history;
 mod interaction;
 mod master;
 mod model;
+mod palette;
 mod planning;
 mod relay;
 mod settings;
@@ -30,8 +31,12 @@ struct App {
     dirty: bool,
     modified: bool,
     saving: bool,
+    catalog_busy: bool,
     editor: bool,
     grouped: bool,
+    palette_open: bool,
+    palette_query: String,
+    card_drag: Option<(i32, usize)>,
     labels: bool,
     undo: Vec<(V, Option<usize>)>,
     hist: Vec<V>,
@@ -72,8 +77,12 @@ impl App {
             dirty: false,
             modified: false,
             saving: false,
+            catalog_busy: false,
             editor: false,
             grouped: false,
+            palette_open: false,
+            palette_query: String::new(),
+            card_drag: None,
             labels: true,
             undo: vec![],
             hist: vec![],
@@ -156,12 +165,12 @@ impl App {
         }
         Ok(())
     }
-    fn changed(&mut self, mut s: V) -> R {
-        s["choices"] = json!([]);
-        s["selected"] = json!(0);
+    fn changed(&mut self, s: V) -> R {
+        self.require_editor()?;
+        // Master edits preserve item order and quantities. Re-audit the existing placements.
         self.replace(valid(s)?, self.page, true);
         self.render();
-        toast("変更を反映しました。再計算してください");
+        toast("変更を反映しました。寸法・仕様が変わった号車は再計算してください");
         Ok(())
     }
     fn action(&mut self, key: &str, target: &Element) -> R {
@@ -229,31 +238,12 @@ impl App {
                 return Ok(());
             }
             "export" | "order" | "csv" | "template" => return self.export(a),
-            "new" | "duplicate" => {
+            "new" | "catalogSave" | "catalogImport" => return self.catalog_action(a),
+            "duplicate" => {
                 let mut s = self.s.clone();
                 s["version"] = json!(1);
                 s["case_id"] = json!(new_id());
-                if a == "new" {
-                    s["team"] = json!("");
-                    s["leader"] = json!("");
-                    s["name"] = json!("新規案件");
-                    s["venue"] = json!("");
-                    s["address"] = json!("");
-                    s["date"] = json!("");
-                    s["time"] = json!("");
-                    s["edges"] = json!([[], []]);
-                    s["choices"] = json!([]);
-                    s["selected"] = json!(0);
-                    s["dispatches"] = json!([]);
-                    s["active_dispatch"] = json!(0);
-                    for u in s["units"].as_array_mut().unwrap() {
-                        u["q"] = json!(0);
-                        u["rank"] = json!([1, n(&u["group"]).min(9999)]);
-                        u["mode"] = json!(["自由", "優先"])
-                    }
-                } else {
-                    s["name"] = json!(format!("{} 複製", t(&s["name"])))
-                }
+                s["name"] = json!(format!("{} 複製", t(&s["name"])));
                 self.replace(valid(s)?, 1, true)
             }
             "setSpacing" => {
@@ -289,6 +279,8 @@ impl App {
             "useTruck" => {
                 let mut s = self.s.clone();
                 s["vehicle"] = json!(input("switchTruck"));
+                let active = id(&s["active_dispatch"]);
+                s["dispatches"][active]["plate"] = json!(input("dispatchPlate"));
                 s["entry"] = json!(input("switchEntry"));
                 if s == self.s {
                     close();
@@ -366,6 +358,9 @@ impl App {
                 modal("XYZ 図解", settings::AXES.into(), b("close", "閉じる"));
                 return Ok(());
             }
+            "palette" => self.palette_open = !self.palette_open,
+            "place" => return self.change_load(palette::Change::Place(i, None)),
+            "unload" => return self.change_load(palette::Change::Unload(i)),
             "compact" => return self.compact(),
             "repack" => return self.repack(&self.current().clone()),
             "move" => return self.move_dialog(i),
@@ -562,6 +557,21 @@ impl App {
             self.field.staff = prop(&target, "value").trim().into();
             return Ok(());
         }
+        if name == "paletteQuery" {
+            self.palette_query = prop(&target, "value");
+            html("#paletteCards", &self.cards());
+            return Ok(());
+        }
+        if name == "plateChoice" {
+            set_value("[name=dispatchPlate]", &input("plateChoice"));
+        } else if name == "dispatchPlate" {
+            set_value("[name=plateChoice]", "");
+        } else if name == "vehicle" && self.page == 1 {
+            html(
+                "#plateFields",
+                &self.plate_fields(truck_by_id(&self.s, &input("vehicle"))),
+            );
+        }
         if name == "quickTruck" {
             if change {
                 self.switch_dialog()
@@ -653,7 +663,7 @@ pub fn start() -> Result<(), JsValue> {
     }
     on(&win(), "beforeunload", |ev| {
         event(|a| {
-            if a.dirty || a.modified || a.saving || !a.local_failures.is_empty() {
+            if a.dirty || a.modified || a.saving || a.catalog_busy || !a.local_failures.is_empty() {
                 ev.prevent_default();
                 ev.unchecked_ref::<web_sys::BeforeUnloadEvent>()
                     .set_return_value(" ")
@@ -728,6 +738,7 @@ pub fn start() -> Result<(), JsValue> {
         }
         if matches!(q.as_str(), "?wing=left" | "?wing=right") {
             a.s["vehicle"] = json!("V03");
+            a.s["dispatches"][0]["plate"] = json!("");
             a.s["entry"] = json!(if q.ends_with("left") {
                 "左側"
             } else {

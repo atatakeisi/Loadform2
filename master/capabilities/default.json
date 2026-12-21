@@ -4,6 +4,7 @@
   "description": "Default capability for Loadform 2 Master",
   "windows": ["main"],
   "permissions": [
+    "allow-load-catalog-local", "allow-save-catalog-local", "allow-load-publish-key-local",
     "allow-master-dir", "allow-save-case-local", "allow-list-cases-local",
     "allow-load-case-local", "allow-save-plate-photo-local", "allow-open-storage-dir"
   ]
