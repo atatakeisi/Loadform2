@@ -498,9 +498,7 @@ impl App {
             "relayLoadKey" => return self.relay_load_key(),
             "relayIssuedModal" => return self.relay_issued_modal(),
             "relayPublish" => return self.relay_publish(),
-            "relayCopy" => return self.relay_copy_line(),
-            "relayCopyUrl" => return self.relay_copy_url(),
-            "relayCopyCode" => return self.relay_copy_code(),
+            "relayCopy" | "relayCopyUrl" | "relayCopyCode" => return self.relay_copy(a),
             "relayPollNow" => {
                 self.poll_session();
                 return Ok(());
@@ -539,6 +537,16 @@ impl App {
                 || self.field.plate_verified
                 || (target.id() != "platePhoto" && name != "fieldStaff"))
         {
+            return Ok(());
+        }
+        if target.id() == "publishKeyFile" {
+            if change {
+                return self.read_key_file(target);
+            }
+            return Ok(());
+        }
+        if name == "publishKey" {
+            relay::key_status();
             return Ok(());
         }
         if target.id() == "upload" {

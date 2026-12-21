@@ -113,19 +113,57 @@ try {
   await click(master, "page:5");
   await click(master, "relayReview");
   assert.match(await master.innerText("dialog"), /90-01/);
+  const review = master.locator(".publish-review");
+  assert.equal(await review.locator(".qg-step").count(), 5);
+  assert(await review.locator(".qg-step > div").evaluateAll(nodes =>
+    nodes.every(node => parseFloat(getComputedStyle(node).fontSize) >= 22 &&
+      node.getBoundingClientRect().left > node.previousElementSibling.getBoundingClientRect().right)));
+  for (const width of [960, 390, 1440]) {
+    await master.setViewportSize({ width, height: 940 });
+    assert(await master.locator("dialog").evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+  }
+  await master.locator("dialog").screenshot({ path: "screens/publish-review.png" });
   await click(master, "relayConfirm");
   await master.locator(".wizard-step [data-do=save]").click();
   await master.waitForSelector(".title .pill:text-is('v2')");
-  await field(master, "publishKey").fill(secret);
+  const chooseKey = async (contents) => {
+    const [picker] = await Promise.all([master.waitForEvent("filechooser"), click(master, "relayLoadKey")]);
+    await picker.setFiles({ name: "PUBLISH_KEY.txt", mimeType: "text/plain", buffer: Buffer.from(contents) });
+  };
+  await chooseKey("invalid");
+  await master.waitForSelector("#keyStatus:has-text('形式')");
+  assert.equal(await field(master, "publishKey").inputValue(), "");
+  await chooseKey(secret + "\n");
+  await master.waitForSelector("#keyStatus:has-text('読み込みました')");
+  assert.equal(await field(master, "publishKey").getAttribute("type"), "password");
+  assert(!(await master.innerText("body")).includes(secret));
   await field(master, "relayValidUntil").fill(
     new Date(Date.now() + 86400000 + 32400000).toISOString().slice(0, 19) + "+09:00",
   );
   await click(master, "relayPublish");
   await master.waitForSelector(".relay-issued");
+  const urlButton = master.locator("dialog [data-do=relayCopyUrl]");
+  await master.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      writeText: async () => { throw new Error("denied"); },
+    } });
+  });
+  await urlButton.click();
+  await master.waitForSelector(".copy-status:has-text('自動コピーができません')");
+  assert.doesNotMatch(await urlButton.innerText(), /コピー済/);
+  assert(await master.locator("dialog [data-copy=url]").evaluate(el =>
+    el.selectionStart === 0 && el.selectionEnd === el.value.length));
+  await master.evaluate(() => {
+    navigator.clipboard.writeText = async value => { window.copiedValue = value; };
+  });
+  await urlButton.click();
+  await master.waitForSelector(".copy-status:has-text('コピーしました')");
+  assert.match(await urlButton.innerText(), /コピー済/);
   await click(master, "close");
   const link = await master.locator(".relay-issued a").getAttribute("href");
   const code = await field(master, "fieldCode").inputValue();
   assert(link.startsWith(origin));
+  assert.equal(await master.evaluate(() => window.copiedValue), link);
   assert.match(link.slice(origin.length), /^\?session=[a-f0-9]{32}$/);
   const line = await master.locator(".relay-issued textarea").inputValue();
   assert.match(line, /代車 90-01/);
@@ -204,7 +242,7 @@ try {
   assert.equal(await p.locator(".field-list").count(), 0);
 
   const mac = await page();
-  await mac.addInitScript(() => {
+  await mac.addInitScript((testKey) => {
     let failed = false;
     window.__TAURI__ = {
       core: {
@@ -214,6 +252,7 @@ try {
             return;
           }
           if (cmd === "load_catalog_local") return JSON.stringify(window.testCatalog);
+          if (cmd === "load_publish_key_local") return testKey;
           if (cmd === "master_dir") return "TEST";
           if (cmd === "list_cases_local") return [];
           if (cmd === "save_case_local" && !failed) {
@@ -224,12 +263,25 @@ try {
         },
       },
     };
-  });
+  }, secret);
   await mac.goto(origin);
   await click(mac, "save");
   await mac.waitForSelector("output:has-text('Mac 保存失敗')");
   await click(mac, "retryLocal:0");
   await mac.waitForSelector("output:has-text('ブラウザと Mac に保存')");
+  await click(mac, "page:5");
+  assert(await field(mac, "publishKey").isDisabled());
+  await click(mac, "relayReview");
+  await click(mac, "relayConfirm");
+  await mac.waitForFunction(() => !!document.querySelector("[name=publishKey]")?.value);
+  assert.equal(await field(mac, "publishKey").inputValue(), secret);
+  await field(mac, "relayValidUntil").fill(
+    new Date(Date.now() + 86400000 + 32400000).toISOString().slice(0, 19) + "+09:00",
+  );
+  await click(mac, "relayPublish");
+  await mac.waitForSelector("dialog [data-copy=url]");
+  assert((await mac.locator("dialog [data-copy=url]").inputValue()).startsWith("https://atatakeisi.github.io/Loadform2/?session="));
+  await click(mac, "close");
   await click(mac, "page:2");
   mac.once("dialog", d => d.accept());
   await click(mac, "catalogSave");

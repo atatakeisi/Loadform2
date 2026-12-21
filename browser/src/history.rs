@@ -213,7 +213,8 @@ fn start(action: Action, initial: bool) {
                         a.relay.confirmed_sig = confirmed;
                         a.s["version"] = json!(ver);
                         a.dirty = false;
-                        a.render()
+                        a.render();
+                        a.auto_load_key()
                     }
                     if is_master_app() {
                         let mut saved = copy.clone();
@@ -429,6 +430,7 @@ impl App {
         if let Some((key, until)) = form {
             set_value("[name=publishKey]", &key);
             set_value("[name=relayValidUntil]", &until);
+            relay::key_status();
         }
     }
     pub fn retry_local(&mut self, i: usize) -> R {

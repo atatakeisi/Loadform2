@@ -108,7 +108,7 @@ impl App {
         let pins = priority.iter().map(|b| b["i"].clone()).collect::<Vec<_>>();
         let opts = WorkerOptions::new();
         opts.set_type(WorkerType::Module);
-        let worker = Worker::new_with_options("thread.js", &opts).map_err(js_error)?;
+        let worker = Worker::new_with_options("thread.js?v=0.3.0", &opts).map_err(js_error)?;
         let message = Closure::wrap(Box::new(move |msg: MessageEvent| {
             event(move |a| {
                 let v = parse(&msg.data().as_string().ok_or("探索応答不正")?)?;

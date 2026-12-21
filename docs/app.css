@@ -1617,10 +1617,70 @@ nav button.viewer-help-btn:active {
   user-select: none;
   filter: grayscale(0.45);
 }
+dialog:has(.publish-review) {
+  width: min(1100px, 96vw);
+  max-height: 94vh;
+}
+dialog:has(.publish-review) h2 { font-size: 22px; }
+.publish-review {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.publish-review .qg-step {
+  display: grid;
+  grid-template-columns: clamp(185px, 20vw, 240px) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 13px 18px;
+  font-size: clamp(22px, 2.1vw, 30px);
+  font-weight: 750;
+}
+.publish-review b { font-size: 18px; margin: 0; }
+.publish-review small {
+  display: block;
+  font-size: clamp(17px, 1.5vw, 21px);
+  font-weight: 550;
+  color: #334764;
+  margin-top: 3px;
+}
 .review-truck {
-  margin-top: 4px;
-  font-size: 13px;
-  color: #152b44;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 12px;
+  font-size: clamp(18px, 1.6vw, 23px);
+}
+.review-truck + .review-truck {
+  border-top: 1px solid #a9d9c7;
+  padding-top: 10px;
+  margin-top: 10px;
+}
+.review-plate {
+  font-size: clamp(25px, 2.5vw, 36px);
+  color: #105740;
+  font-variant-numeric: tabular-nums;
+}
+.review-plate .plate-main { white-space: nowrap; }
+dialog [data-do=relayConfirm] { margin-left: auto; font-size: 17px; white-space: normal; }
+.key-help, #keyStatus, .copy-status { font-size: 16px; color: #263f60; }
+#keyStatus, .copy-status { font-weight: 650; }
+.wizard-step [data-do=relayPublish] { margin-left: auto; }
+.wizard-step .tools, dialog:has(.copy-status) .tools { flex-wrap: wrap; }
+dialog [data-copy] { width: 100%; font-size: 16px; }
+@media (max-width: 800px) {
+  dialog:has(.publish-review) { padding: 12px; }
+  dialog:has(.publish-review) .head { top: -12px; }
+  dialog:has(.publish-review) h2 { font-size: 18px; }
+  dialog:has(.publish-review) > .tools:last-child { bottom: -12px; }
+  .publish-review .qg-step, .review-truck { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .publish-review .qg-step { padding: 10px 12px; }
+  .publish-review b { font-size: 16px; }
+  .review-plate .plate-main { white-space: normal; }
+  .wizard-step .form { grid-template-columns: minmax(0, 1fr); }
+  .wizard-step button, dialog:has(.copy-status) button { white-space: normal; }
 }
 
 /* Inventory alongside the current truck */

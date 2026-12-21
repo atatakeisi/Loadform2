@@ -17,7 +17,7 @@ js-sys = "=0.3.107"
 wasm-bindgen-futures = "=0.4.80"
 web-sys = { version = "=0.3.107", features = [
 "console","Crypto","UrlSearchParams","Window","Document","HtmlElement","Element","Event","EventTarget","Node","NodeList",
-"HtmlDialogElement","HtmlInputElement","HtmlAnchorElement","HtmlCanvasElement","DomRect",
+"HtmlDialogElement","HtmlInputElement","HtmlTextAreaElement","HtmlAnchorElement","HtmlCanvasElement","DomRect",
 "WebGlRenderingContext","WebGlProgram","WebGlShader","WebGlBuffer","WebGlUniformLocation",
 "File","FileList","Blob","Url","Location","Worker","WorkerOptions","WorkerType","MessageEvent",
 "PointerEvent","KeyboardEvent","WheelEvent","MouseEvent","BeforeUnloadEvent",

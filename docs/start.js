@@ -1,6 +1,6 @@
-import init, { start } from "./pkg/loadform.js";
+import init, { start } from "./pkg/loadform.js?v=0.3.0";
 try {
-  await init();
+  await init({ module_or_path: new URL("./pkg/loadform_bg.wasm?v=0.3.0", import.meta.url) });
   start();
 } catch (error) {
   document.querySelector("main").textContent = "起動できませんでした。ページを再読み込みしてください。";
