@@ -13,6 +13,9 @@ pub struct Drag {
 }
 impl App {
     pub fn pointer(&mut self, ev: PointerEvent) -> R {
+        if self.venue_pointer(ev.clone())? {
+            return Ok(());
+        }
         let x = ev.client_x() as f64;
         let y = ev.client_y() as f64;
         if let Some((pointer, row)) = self.card_drag {
@@ -216,6 +219,13 @@ impl App {
         let _ = el("#scene").remove_attribute("data-drop");
     }
     pub fn key(&mut self, k: &str) -> R {
+        if self.venue.drag.is_some() {
+            if k == "Escape" {
+                self.venue_cancel_drag();
+                self.render();
+            }
+            return Ok(());
+        }
         if self.card_drag.is_some() {
             if k == "Escape" {
                 self.cancel_card();

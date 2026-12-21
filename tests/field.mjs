@@ -39,7 +39,7 @@ try {
       card.dataset.card = "0";
       card.setAttribute("aria-disabled", "false");
       document.body.append(card);
-      for (const action of ["palette", "place:0", "unload:0", "catalogSave", "catalogImport", "page:1", "applyOnly", "returnTrip", "relayUpdate"]) {
+      for (const action of ["palette", "place:0", "unload:0", "catalogSave", "catalogImport", "page:1", "applyOnly", "returnTrip", "relayUpdate", "venueAddZone:0", "venueAddItem:0", "venueDeleteItem", "venueUploadBg"]) {
         card.dataset.do = action;
         card.click();
       }
@@ -187,6 +187,13 @@ try {
   assert.equal(await p.locator(".cover-board").count(), 0);
   await unlock(code);
   await lock(p);
+  await click(p, "page:9");
+  await p.waitForSelector("#venueSvg [data-vitem]");
+  assert.equal(await p.locator(".venue-palette, [data-do^='venueAddZone:'], [data-do='venueDeleteItem']").count(), 0);
+  await click(p, "venueSelectItem:0");
+  await p.waitForSelector("[data-do='venueJump3d:0']");
+  await click(p, "venueJump3d:0");
+  await p.waitForSelector("#scene");
   await click(p, "page:7");
   const verify = async (staff) => {
     await field(p, "fieldStaff").fill(staff);

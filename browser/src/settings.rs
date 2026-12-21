@@ -525,6 +525,7 @@ impl App {
                 s["choices"] = json!([]);
                 s["selected"] = json!(0);
             }
+            reconcile_venue_from_dispatches(&mut s);
             let next = valid(s)?;
             self.replace(next, 1, true);
             if notify {

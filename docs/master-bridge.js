@@ -102,4 +102,44 @@
         : drain(id, key, revision, edition),
     copyText: async (text) => navigator.clipboard.writeText(text),
   });
+
+  window.loadformVenue = Object.freeze({
+    compressImage: async (file) => {
+      if (!file || !/^image\/(jpeg|png|webp)$/.test(file.type)) {
+        throw Error("JPG / PNG / WebP 画像を選択してください");
+      }
+      if (file.size > 20_000_000) {
+        throw Error("画像は 20 MB 以下にしてください");
+      }
+      const url = URL.createObjectURL(file);
+      try {
+        const img = await new Promise((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(Error("画像を読み込めません"));
+          el.src = url;
+        });
+        const encode = (maxDim, quality) => {
+          const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+          const w = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+          const h = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          return canvas.toDataURL("image/jpeg", quality);
+        };
+        let out = encode(1600, 0.72);
+        if (out.length > 950_000) out = encode(1280, 0.6);
+        if (out.length > 1_150_000) out = encode(960, 0.5);
+        if (out.length > 1_200_000) throw Error("圧縮後もサイズが大きすぎます。別の画像をお試しください");
+        return out;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    },
+  });
 })();

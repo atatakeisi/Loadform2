@@ -201,6 +201,23 @@ impl App {
                 plan
             ));
         }
+        let vl = &s["venue_layout"];
+        let bg = t(&vl["bg_image"]);
+        let bg_sig = if bg.len() <= 64 {
+            bg.to_string()
+        } else {
+            format!("{}:{}:{}", bg.len(), &bg[..32], &bg[bg.len() - 32..])
+        };
+        parts.push(format!(
+            "vl:{}:{}:{}:{}:{}:{}:{}",
+            t(&vl["mode"]),
+            n(&vl["width_m"]),
+            n(&vl["depth_m"]),
+            n(&vl["bg_opacity"]),
+            bg_sig,
+            vl["zones"],
+            vl["items"]
+        ));
         parts.join("|")
     }
     fn dispatches_ready(&self) -> bool {

@@ -1362,5 +1362,231 @@
       "selected": 0
     }
   ],
-  "active_dispatch": 0
+  "active_dispatch": 0,
+  "venue_layout": {
+    "mode": "outbound",
+    "width_m": 30,
+    "depth_m": 20,
+    "bg_image": "",
+    "bg_opacity": 45,
+    "zones": [
+      {
+        "id": "z_monitor",
+        "name": "モニター・袖",
+        "kind": "monitor",
+        "x": 20,
+        "y": 40,
+        "w": 150,
+        "h": 250,
+        "priority": 2,
+        "dispatch_id": "5fc6a57e92fc4f94b550f516f320b5a1",
+        "color": "#0f766e"
+      },
+      {
+        "id": "z_stage",
+        "name": "ステージ",
+        "kind": "stage",
+        "x": 185,
+        "y": 40,
+        "w": 465,
+        "h": 250,
+        "priority": 1,
+        "dispatch_id": "78940817613f49c2adf5308b37c950ab",
+        "color": "#1d4ed8"
+      },
+      {
+        "id": "z_power",
+        "name": "電源・アンプ袖",
+        "kind": "power",
+        "x": 665,
+        "y": 40,
+        "w": 155,
+        "h": 250,
+        "priority": 2,
+        "dispatch_id": "78940817613f49c2adf5308b37c950ab",
+        "color": "#c2410c"
+      },
+      {
+        "id": "z_dock",
+        "name": "搬入口（トラック着け）",
+        "kind": "dock",
+        "x": 835,
+        "y": 40,
+        "w": 145,
+        "h": 250,
+        "priority": 0,
+        "dispatch_id": "",
+        "color": "#146346"
+      },
+      {
+        "id": "z_audience",
+        "name": "客席エリア",
+        "kind": "audience",
+        "x": 120,
+        "y": 330,
+        "w": 600,
+        "h": 320,
+        "priority": 0,
+        "dispatch_id": "",
+        "color": "#64748b"
+      },
+      {
+        "id": "z_foh",
+        "name": "FOH（PA卓）",
+        "kind": "foh",
+        "x": 240,
+        "y": 700,
+        "w": 360,
+        "h": 240,
+        "priority": 3,
+        "dispatch_id": "78940817613f49c2adf5308b37c950ab",
+        "color": "#7c3aed"
+      }
+    ],
+    "items": [
+      {
+        "id": "vl_sp_l",
+        "unit_id": "SP",
+        "qty": 2,
+        "x": 245,
+        "y": 145,
+        "zone_id": "z_stage",
+        "dispatch_id": "78940817613f49c2adf5308b37c950ab",
+        "priority": 1,
+        "note": "ステージ下手 PA"
+      },
+      {
+        "id": "vl_sp_r",
+        "unit_id": "SP",
+        "qty": 2,
+        "x": 585,
+        "y": 145,
+        "zone_id": "z_stage",
+        "dispatch_id": "78940817613f49c2adf5308b37c950ab",
+        "priority": 1,
+        "note": "ステージ上手 PA"
+      },
+      {
+        "id": "vl_sub",
+        "unit_id": "SUB",
+        "qty": 2,
+        "x": 415,
+        "y": 230,
+        "zone_id": "z_stage",
+        "dispatch_id": "78940817613f49c2adf5308b37c950ab",
+        "priority": 1,
+        "note": "ステージ前サブ"
+      },
+      {
+        "id": "vl_amp",
+        "unit_id": "AMP",
+        "qty": 3,
+        "x": 742,
+        "y": 140,
+        "zone_id": "z_power",
+        "dispatch_id": "78940817613f49c2adf5308b37c950ab",
+        "priority": 2,
+        "note": "上手アンプラック"
+      },
+      {
+        "id": "vl_cb_stage",
+        "unit_id": "CB",
+        "qty": 2,
+        "x": 742,
+        "y": 225,
+        "zone_id": "z_power",
+        "dispatch_id": "78940817613f49c2adf5308b37c950ab",
+        "priority": 2,
+        "note": "スピーカー回線"
+      },
+      {
+        "id": "vl_tool_stage",
+        "unit_id": "TOOL",
+        "qty": 1,
+        "x": 742,
+        "y": 78,
+        "zone_id": "z_power",
+        "dispatch_id": "78940817613f49c2adf5308b37c950ab",
+        "priority": 2,
+        "note": "ステージ工具"
+      },
+      {
+        "id": "vl_foh",
+        "unit_id": "FOH",
+        "qty": 1,
+        "x": 420,
+        "y": 800,
+        "zone_id": "z_foh",
+        "dispatch_id": "78940817613f49c2adf5308b37c950ab",
+        "priority": 3,
+        "note": "PA メイン卓"
+      },
+      {
+        "id": "vl_cb_foh",
+        "unit_id": "CB",
+        "qty": 2,
+        "x": 530,
+        "y": 820,
+        "zone_id": "z_foh",
+        "dispatch_id": "78940817613f49c2adf5308b37c950ab",
+        "priority": 3,
+        "note": "マルチケーブル"
+      },
+      {
+        "id": "vl_tool_foh",
+        "unit_id": "TOOL",
+        "qty": 1,
+        "x": 310,
+        "y": 820,
+        "zone_id": "z_foh",
+        "dispatch_id": "78940817613f49c2adf5308b37c950ab",
+        "priority": 3,
+        "note": "FOH 予備・工具"
+      },
+      {
+        "id": "vl_mon",
+        "unit_id": "MON",
+        "qty": 4,
+        "x": 415,
+        "y": 135,
+        "zone_id": "z_stage",
+        "dispatch_id": "5fc6a57e92fc4f94b550f516f320b5a1",
+        "priority": 2,
+        "note": "フットモニター"
+      },
+      {
+        "id": "vl_st",
+        "unit_id": "ST",
+        "qty": 3,
+        "x": 95,
+        "y": 145,
+        "zone_id": "z_monitor",
+        "dispatch_id": "5fc6a57e92fc4f94b550f516f320b5a1",
+        "priority": 2,
+        "note": "スタンド類"
+      },
+      {
+        "id": "vl_cb_mon",
+        "unit_id": "CB",
+        "qty": 2,
+        "x": 95,
+        "y": 225,
+        "zone_id": "z_monitor",
+        "dispatch_id": "5fc6a57e92fc4f94b550f516f320b5a1",
+        "priority": 2,
+        "note": "ステージ回線"
+      },
+      {
+        "id": "vl_tool_mon",
+        "unit_id": "TOOL",
+        "qty": 1,
+        "x": 95,
+        "y": 78,
+        "zone_id": "z_monitor",
+        "dispatch_id": "5fc6a57e92fc4f94b550f516f320b5a1",
+        "priority": 2,
+        "note": "モニター袖工具"
+      }
+    ]
+  }
 }

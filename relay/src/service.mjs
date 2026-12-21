@@ -103,6 +103,18 @@ function targets(s) {
     );
     result[d.id] = { vehicle: d.vehicle, plate: plate.trim(), keys };
   }
+  if (s.venue_layout !== undefined && s.venue_layout !== null) {
+    const vl = s.venue_layout;
+    check(vl && typeof vl === "object" && !Array.isArray(vl), "会場見取り図の形式が不正です");
+    const bg = vl.bg_image ?? "";
+    check(
+      typeof bg === "string" &&
+        (bg === "" ||
+          (bg.length <= 1_200_000 &&
+            /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(bg))),
+      "会場図面画像の形式またはサイズを確認してください",
+    );
+  }
   return result;
 }
 async function readBody(request, max) {

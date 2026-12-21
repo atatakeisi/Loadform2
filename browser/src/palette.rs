@@ -138,6 +138,7 @@ fn changed_load(mut s: V, change: Change) -> R<(V, Option<usize>, String)> {
     };
     s["selected"] = json!(0);
     sync_active_dispatch(&mut s);
+    reconcile_venue_from_dispatches(&mut s);
     // valid audits every nonempty plan, including inactive trucks.
     Ok((valid(s)?, selected, log))
 }

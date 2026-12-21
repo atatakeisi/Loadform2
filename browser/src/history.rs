@@ -406,6 +406,7 @@ impl App {
                     s["selected"] = json!(0);
                     s["dispatches"] = json!([]);
                     s["active_dispatch"] = json!(0);
+                    s["venue_layout"] = default_venue_layout();
                     app.replace(valid(s)?, 1, true);
                     app.render();
                 } else {

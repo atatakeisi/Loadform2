@@ -146,7 +146,7 @@ impl App {
                 </div>\
               </div>\
               <div class='cover-actions-bar'>\
-                <div class='tools'>{}{}</div>\
+                <div class='tools'>{}{}{}</div>\
                 {}\
               </div>\
             </section>",
@@ -154,6 +154,7 @@ impl App {
             esc(&date_display),
             e(&s["name"]),
             dispatches.len(),
+            btn("page:9", "🗺 会場見取り図を見る", "tactile-sync-btn"),
             btn("page:7", "現場チェック（車番確認・実行）へ →", "primary"),
             b("page:6", "作業手順書を見る"),
             if self.viewer_only {

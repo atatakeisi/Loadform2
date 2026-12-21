@@ -144,16 +144,45 @@ pub fn audit(s: &V, c: &mut V) -> R {
     c["report"] = report;
     Ok(())
 }
+pub fn valid_bg_image(s: &str) -> bool {
+    if s.is_empty() {
+        return true;
+    }
+    if s.len() > 1_200_000 {
+        return false;
+    }
+    let Some(rest) = s
+        .strip_prefix("data:image/jpeg;base64,")
+        .or_else(|| s.strip_prefix("data:image/png;base64,"))
+        .or_else(|| s.strip_prefix("data:image/webp;base64,"))
+    else {
+        return false;
+    };
+    !rest.is_empty()
+        && rest
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+}
 fn safe(v: &V, d: usize) -> bool {
+    safe_inner(v, d, false)
+}
+fn safe_inner(v: &V, d: usize, allow_bg: bool) -> bool {
     d < 16
         && match v {
-            V::String(x) => x.encode_utf16().count() <= 2000,
+            V::String(x) => {
+                if allow_bg {
+                    valid_bg_image(x)
+                } else {
+                    x.encode_utf16().count() <= 2000
+                }
+            }
             V::Number(x) => x
                 .as_i64()
                 .is_some_and(|x| x.unsigned_abs() <= 9007199254740991),
-            V::Array(a) => a.iter().all(|x| safe(x, d + 1)),
+            V::Array(a) => a.iter().all(|x| safe_inner(x, d + 1, false)),
             V::Object(o) => o.iter().all(|(k, v)| {
-                !matches!(k.as_str(), "__proto__" | "constructor" | "prototype") && safe(v, d + 1)
+                !matches!(k.as_str(), "__proto__" | "constructor" | "prototype")
+                    && safe_inner(v, d + 1, d == 1 && k == "bg_image")
             }),
             _ => true,
         }
@@ -457,8 +486,21 @@ pub fn remove_dispatch(s: &mut V, target: usize) -> R {
     let len = arr(&s["dispatches"]).len();
     need(len > 1, "最後の1台は削除できません")?;
     need(target < len, "指定の号車が見つかりません")?;
+    let removed_id = txt(&s["dispatches"][target]["id"]);
     if let Some(list) = s["dispatches"].as_array_mut() {
         list.remove(target);
+    }
+    if let Some(vl) = s.get_mut("venue_layout").and_then(V::as_object_mut) {
+        if let Some(zones) = vl.get_mut("zones").and_then(V::as_array_mut) {
+            for z in zones {
+                if t(&z["dispatch_id"]) == removed_id {
+                    z["dispatch_id"] = json!("");
+                }
+            }
+        }
+        if let Some(items) = vl.get_mut("items").and_then(V::as_array_mut) {
+            items.retain(|it| t(&it["dispatch_id"]) != removed_id);
+        }
     }
     let next = target.min(len - 2);
     load_dispatch(s, next)
@@ -518,7 +560,341 @@ pub fn move_overflow_to_next_dispatch(s: &mut V) -> R<usize> {
         slot["selected"] = json!(0);
     }
     load_dispatch(s, target)?;
+    reconcile_venue_from_dispatches(s);
     Ok(total_moved)
+}
+pub fn default_venue_layout() -> V {
+    json!({
+        "mode": "outbound",
+        "width_m": 30,
+        "depth_m": 20,
+        "bg_image": "",
+        "bg_opacity": 45,
+        "zones": [],
+        "items": []
+    })
+}
+pub fn zone_default_color(kind: &str) -> &'static str {
+    match kind {
+        "stage" => "#1d4ed8",
+        "audience" => "#64748b",
+        "foh" => "#7c3aed",
+        "monitor" => "#0f766e",
+        "power" => "#c2410c",
+        "dock" => "#146346",
+        _ => "#334155",
+    }
+}
+fn valid_hex_color(s: &str) -> bool {
+    s.len() == 7
+        && s.starts_with('#')
+        && s.as_bytes()[1..].iter().all(|b| b.is_ascii_hexdigit())
+}
+pub fn find_zone_at(s: &V, x: i64, y: i64) -> Option<V> {
+    arr(&s["venue_layout"]["zones"])
+        .iter()
+        .rev()
+        .find(|z| {
+            let zx = n(&z["x"]);
+            let zy = n(&z["y"]);
+            let zw = n(&z["w"]);
+            let zh = n(&z["h"]);
+            x >= zx && x <= zx + zw && y >= zy && y <= zy + zh
+        })
+        .cloned()
+}
+/// Syncs venue layout placements into every dispatch's quantities, unit zones, and unloading priority.
+/// Preserves existing 3D choices on dispatches whose quantities did not change.
+pub fn sync_venue_to_dispatches(s: &mut V) -> R<Vec<usize>> {
+    sync_active_dispatch(s);
+    let items = arr(&s["venue_layout"]["items"]).to_vec();
+    if items.is_empty() {
+        return Ok(vec![]);
+    }
+    let zones_map: std::collections::HashMap<String, String> = arr(&s["venue_layout"]["zones"])
+        .iter()
+        .map(|z| (txt(&z["id"]), txt(&z["name"])))
+        .collect();
+    let is_return = t(&s["venue_layout"]["mode"]) == "return";
+    let priority_phase = if is_return { 0 } else { 1 };
+    let mut per_dispatch: std::collections::HashMap<String, std::collections::HashMap<String, i64>> =
+        Default::default();
+    let mut unit_zones: std::collections::HashMap<String, Vec<String>> = Default::default();
+    let mut unit_min_prio: std::collections::HashMap<String, i64> = Default::default();
+
+    for it in &items {
+        let did = txt(&it["dispatch_id"]);
+        let uid = txt(&it["unit_id"]);
+        let qty = n(&it["qty"]);
+        *per_dispatch
+            .entry(did)
+            .or_default()
+            .entry(uid.clone())
+            .or_insert(0) += qty;
+        if let Some(zname) = zones_map.get(t(&it["zone_id"])) {
+            let zt = zname.trim();
+            if !zt.is_empty() {
+                let list = unit_zones.entry(uid.clone()).or_default();
+                if !list.iter().any(|x| x == zt) {
+                    list.push(zt.to_string());
+                }
+            }
+        }
+        let prio = n(&it["priority"]);
+        if prio > 0 {
+            unit_min_prio
+                .entry(uid)
+                .and_modify(|p| *p = (*p).min(prio))
+                .or_insert(prio);
+        }
+    }
+
+    let unit_ids: Vec<String> = arr(&s["units"]).iter().map(|u| txt(&u["id"])).collect();
+    if let Some(list) = s["units"].as_array_mut() {
+        for u in list {
+            let uid = txt(&u["id"]);
+            if let Some(zs) = unit_zones.get(&uid) {
+                u["zone"] = json!(zs.join("・"));
+            }
+            if let Some(&prio) = unit_min_prio.get(&uid) {
+                u["rank"][priority_phase] = json!(prio.clamp(0, 9999));
+                if t(&u["mode"][priority_phase]) == "自由" {
+                    u["mode"][priority_phase] = json!("優先");
+                }
+            }
+        }
+    }
+
+    let mut changed = vec![];
+    let active = id(&s["active_dispatch"]);
+    if let Some(dispatches) = s["dispatches"].as_array_mut() {
+        for (idx, d) in dispatches.iter_mut().enumerate() {
+            let did = txt(&d["id"]);
+            let target_map = per_dispatch.get(&did);
+            let mut next_q = serde_json::Map::new();
+            let mut q_changed = false;
+            for uid in &unit_ids {
+                let old_val = d["q"].get(uid).map(n).unwrap_or(0);
+                let new_val = target_map
+                    .and_then(|m| m.get(uid))
+                    .copied()
+                    .unwrap_or(0);
+                if old_val != new_val {
+                    q_changed = true;
+                }
+                next_q.insert(uid.clone(), json!(new_val));
+            }
+            if q_changed {
+                d["q"] = V::Object(next_q);
+                d["choices"] = json!([]);
+                d["selected"] = json!(0);
+                changed.push(idx);
+            }
+        }
+    }
+    load_dispatch(s, active)?;
+    Ok(changed)
+}
+/// Keeps existing venue layout items aligned when dispatch quantities are edited outside the venue tab.
+pub fn reconcile_venue_from_dispatches(s: &mut V) {
+    if arr(&s["venue_layout"]["items"]).is_empty() {
+        return;
+    }
+    sync_active_dispatch(s);
+    let zones: Vec<V> = arr(&s["venue_layout"]["zones"]).to_vec();
+    let unit_meta: Vec<(String, String, i64)> = arr(&s["units"])
+        .iter()
+        .map(|u| (txt(&u["id"]), txt(&u["zone"]), n(&u["rank"][1]).clamp(0, 99)))
+        .collect();
+    let dispatches: Vec<(String, V)> = arr(&s["dispatches"])
+        .iter()
+        .map(|d| (txt(&d["id"]), d["q"].clone()))
+        .collect();
+    let mut items = arr(&s["venue_layout"]["items"]).to_vec();
+    for (did, qmap) in &dispatches {
+        for (uid, uzone, uprio) in &unit_meta {
+            let target = qmap.get(uid).map(n).unwrap_or(0);
+            let current: i64 = items
+                .iter()
+                .filter(|it| t(&it["dispatch_id"]) == did && t(&it["unit_id"]) == uid)
+                .map(|it| n(&it["qty"]))
+                .sum();
+            if current < target {
+                let diff = target - current;
+                if let Some(existing) = items
+                    .iter_mut()
+                    .rev()
+                    .find(|it| t(&it["dispatch_id"]) == did && t(&it["unit_id"]) == uid)
+                {
+                    existing["qty"] = json!(n(&existing["qty"]) + diff);
+                } else {
+                    let matched_zone = zones
+                        .iter()
+                        .find(|z| !uzone.is_empty() && uzone.contains(t(&z["name"])))
+                        .or_else(|| zones.iter().find(|z| t(&z["dispatch_id"]) == did))
+                        .or_else(|| zones.iter().find(|z| t(&z["kind"]) == "dock"));
+                    let (x, y, zid, prio) = if let Some(z) = matched_zone {
+                        (
+                            (n(&z["x"]) + n(&z["w"]) / 2).clamp(20, 980),
+                            (n(&z["y"]) + n(&z["h"]) / 2).clamp(20, 980),
+                            txt(&z["id"]),
+                            if n(&z["priority"]) > 0 {
+                                n(&z["priority"])
+                            } else {
+                                *uprio
+                            },
+                        )
+                    } else {
+                        (500, 500, String::new(), *uprio)
+                    };
+                    items.push(json!({
+                        "id": new_id(),
+                        "unit_id": uid,
+                        "qty": diff,
+                        "x": x,
+                        "y": y,
+                        "zone_id": zid,
+                        "dispatch_id": did,
+                        "priority": prio.clamp(0, 99),
+                        "note": ""
+                    }));
+                }
+            } else if current > target {
+                let mut excess = current - target;
+                for it in items.iter_mut().rev() {
+                    if excess == 0 {
+                        break;
+                    }
+                    if t(&it["dispatch_id"]) == did && t(&it["unit_id"]) == uid {
+                        let q = n(&it["qty"]);
+                        let take = q.min(excess);
+                        it["qty"] = json!(q - take);
+                        excess -= take;
+                    }
+                }
+                items.retain(|it| n(&it["qty"]) > 0);
+            }
+        }
+    }
+    s["venue_layout"]["items"] = json!(items);
+}
+/// Generates starter zones (if empty) and populates markers from the current dispatches.
+pub fn populate_venue_from_dispatches(s: &mut V) -> R {
+    sync_active_dispatch(s);
+    if !s["venue_layout"].is_object() {
+        s["venue_layout"] = default_venue_layout();
+    }
+    let d0 = arr(&s["dispatches"])
+        .first()
+        .map(|d| txt(&d["id"]))
+        .unwrap_or_default();
+    let d1 = arr(&s["dispatches"])
+        .get(1)
+        .map(|d| txt(&d["id"]))
+        .unwrap_or_else(|| d0.clone());
+    if arr(&s["venue_layout"]["zones"]).is_empty() {
+        s["venue_layout"]["zones"] = json!([
+            {
+                "id": "z_stage",
+                "name": "ステージ",
+                "kind": "stage",
+                "x": 160, "y": 40, "w": 540, "h": 240,
+                "priority": 1,
+                "dispatch_id": d0,
+                "color": zone_default_color("stage")
+            },
+            {
+                "id": "z_monitor",
+                "name": "モニター・袖",
+                "kind": "monitor",
+                "x": 30, "y": 60, "w": 120, "h": 220,
+                "priority": 2,
+                "dispatch_id": d1,
+                "color": zone_default_color("monitor")
+            },
+            {
+                "id": "z_dock",
+                "name": "搬入口（トラック着け）",
+                "kind": "dock",
+                "x": 740, "y": 40, "w": 230, "h": 240,
+                "priority": 0,
+                "dispatch_id": "",
+                "color": zone_default_color("dock")
+            },
+            {
+                "id": "z_audience",
+                "name": "客席エリア",
+                "kind": "audience",
+                "x": 120, "y": 320, "w": 620, "h": 340,
+                "priority": 0,
+                "dispatch_id": "",
+                "color": zone_default_color("audience")
+            },
+            {
+                "id": "z_foh",
+                "name": "FOH（PA卓）",
+                "kind": "foh",
+                "x": 290, "y": 710, "w": 280, "h": 220,
+                "priority": 3,
+                "dispatch_id": d0,
+                "color": zone_default_color("foh")
+            }
+        ]);
+    }
+    let zones = arr(&s["venue_layout"]["zones"]).to_vec();
+    let mut zone_slot: std::collections::HashMap<String, usize> = Default::default();
+    let mut new_items = vec![];
+    for d in arr(&s["dispatches"]) {
+        let did = txt(&d["id"]);
+        for u in arr(&s["units"]) {
+            let uid = txt(&u["id"]);
+            let q = d["q"].get(&uid).map(n).unwrap_or(0);
+            if q <= 0 {
+                continue;
+            }
+            let uzone = t(&u["zone"]).trim();
+            let z = zones
+                .iter()
+                .find(|z| !uzone.is_empty() && (uzone.contains(t(&z["name"])) || t(&z["name"]).contains(uzone)))
+                .or_else(|| zones.iter().find(|z| t(&z["dispatch_id"]) == did))
+                .or_else(|| zones.first());
+            let (x, y, zid, prio) = if let Some(z) = z {
+                let zkey = txt(&z["id"]);
+                let slot = *zone_slot.entry(zkey.clone()).or_insert(0);
+                *zone_slot.get_mut(&zkey).unwrap() += 1;
+                let cols = ((n(&z["w"]) / 110).max(1)) as usize;
+                let col = (slot % cols) as i64;
+                let row = (slot / cols) as i64;
+                let zx = n(&z["x"]);
+                let zy = n(&z["y"]);
+                let zw = n(&z["w"]);
+                let zh = n(&z["h"]);
+                let px = (zx + 55 + col * 105).min(zx + zw - 35).max(zx + 25);
+                let py = (zy + 65 + row * 75).min(zy + zh - 30).max(zy + 35);
+                let p = if n(&z["priority"]) > 0 {
+                    n(&z["priority"])
+                } else {
+                    n(&u["rank"][1]).clamp(0, 99)
+                };
+                (px, py, zkey, p)
+            } else {
+                (500, 500, String::new(), n(&u["rank"][1]).clamp(0, 99))
+            };
+            new_items.push(json!({
+                "id": new_id(),
+                "unit_id": uid,
+                "qty": q,
+                "x": x.clamp(20, 980),
+                "y": y.clamp(20, 980),
+                "zone_id": zid,
+                "dispatch_id": did,
+                "priority": prio.clamp(0, 99),
+                "note": ""
+            }));
+        }
+    }
+    s["venue_layout"]["items"] = json!(new_items);
+    Ok(())
 }
 pub fn make_return_trip(orig: &V) -> R<V> {
     let mut s = orig.clone();
@@ -587,11 +963,48 @@ pub fn make_return_trip(orig: &V) -> R<V> {
     };
 
     let active = id(&s["active_dispatch"]);
+    let mut dispatch_id_map: std::collections::HashMap<String, String> = Default::default();
     if let Some(dispatches) = s["dispatches"].as_array_mut() {
         for d in dispatches {
-            d["id"] = json!(new_id());
+            let old_id = txt(&d["id"]);
+            let fresh_id = new_id();
+            dispatch_id_map.insert(old_id, fresh_id.clone());
+            d["id"] = json!(fresh_id);
             d["edges"] = reverse_edges(&d["edges"]);
             reverse_choices(&mut d["choices"]);
+        }
+    }
+    if let Some(vl) = s.get_mut("venue_layout").and_then(V::as_object_mut) {
+        let next_mode = if vl.get("mode").and_then(V::as_str) == Some("return") {
+            "outbound"
+        } else {
+            "return"
+        };
+        vl.insert("mode".into(), json!(next_mode));
+        let mut min_p = i64::MAX;
+        let mut max_p = i64::MIN;
+        for key in ["zones", "items"] {
+            for entry in arr(vl.get(key).unwrap_or(&V::Null)) {
+                let p = n(&entry["priority"]);
+                if p > 0 {
+                    min_p = min_p.min(p);
+                    max_p = max_p.max(p);
+                }
+            }
+        }
+        for key in ["zones", "items"] {
+            if let Some(list) = vl.get_mut(key).and_then(V::as_array_mut) {
+                for entry in list {
+                    let old_d = txt(&entry["dispatch_id"]);
+                    if let Some(mapped) = dispatch_id_map.get(&old_d) {
+                        entry["dispatch_id"] = json!(mapped);
+                    }
+                    let p = n(&entry["priority"]);
+                    if p > 0 && min_p <= max_p {
+                        entry["priority"] = json!((max_p - p + min_p).clamp(1, 99));
+                    }
+                }
+            }
         }
     }
     load_dispatch(&mut s, active)?;
@@ -677,8 +1090,134 @@ pub fn valid(mut s: V) -> R<V> {
         s["dispatches"] = json!([dispatch_from_top(&s, "1号車")]);
         s["dispatches"][0]["id"] = json!(new_id());
         s["active_dispatch"] = json!(0);
+        if s.get("venue_layout").is_some() {
+            s["venue_layout"] = default_venue_layout();
+        }
     }
-    validate_dispatches(s)
+    let mut s = validate_dispatches(s)?;
+    validate_venue_layout(&mut s)?;
+    Ok(s)
+}
+fn validate_venue_layout(s: &mut V) -> R {
+    if s.get("venue_layout").is_none() || s["venue_layout"].is_null() {
+        s["venue_layout"] = default_venue_layout();
+    }
+    need(s["venue_layout"].is_object(), "会場見取り図の形式が不正です")?;
+    let vl = s["venue_layout"].as_object_mut().unwrap();
+    if vl.get("mode").is_none() {
+        vl.insert("mode".into(), json!("outbound"));
+    }
+    if vl.get("width_m").is_none() {
+        vl.insert("width_m".into(), json!(30));
+    }
+    if vl.get("depth_m").is_none() {
+        vl.insert("depth_m".into(), json!(20));
+    }
+    if vl.get("bg_image").is_none() {
+        vl.insert("bg_image".into(), json!(""));
+    }
+    if vl.get("bg_opacity").is_none() {
+        vl.insert("bg_opacity".into(), json!(45));
+    }
+    if vl.get("zones").is_none() {
+        vl.insert("zones".into(), json!([]));
+    }
+    if vl.get("items").is_none() {
+        vl.insert("items".into(), json!([]));
+    }
+    let vl = &s["venue_layout"];
+    need(
+        matches!(t(&vl["mode"]), "outbound" | "return")
+            && range(&vl["width_m"], 1, 500)
+            && range(&vl["depth_m"], 1, 500)
+            && vl["bg_image"].is_string()
+            && valid_bg_image(t(&vl["bg_image"]))
+            && range(&vl["bg_opacity"], 0, 100)
+            && vl["zones"].is_array()
+            && vl["items"].is_array()
+            && arr(&vl["zones"]).len() <= 40
+            && arr(&vl["items"]).len() <= 300,
+        "会場見取り図の設定または背景画像を確認してください",
+    )?;
+    let dispatch_ids: HashSet<String> = arr(&s["dispatches"])
+        .iter()
+        .map(|d| txt(&d["id"]))
+        .collect();
+    let unit_stock: std::collections::HashMap<String, i64> = arr(&s["units"])
+        .iter()
+        .map(|u| (txt(&u["id"]), n(&u["stock"])))
+        .collect();
+    let mut zone_ids = HashSet::new();
+    for z in arr(&vl["zones"]) {
+        let zid = t(&z["id"]);
+        let kind = t(&z["kind"]);
+        let did = t(&z["dispatch_id"]);
+        let x = n(&z["x"]);
+        let y = n(&z["y"]);
+        let w = n(&z["w"]);
+        let h = n(&z["h"]);
+        need(
+            z.is_object()
+                && !zid.is_empty()
+                && zid.encode_utf16().count() <= 40
+                && zone_ids.insert(zid.to_string())
+                && z["name"].is_string()
+                && t(&z["name"]).encode_utf16().count() <= 60
+                && matches!(
+                    kind,
+                    "stage" | "audience" | "foh" | "monitor" | "power" | "dock" | "custom"
+                )
+                && range(&z["x"], 0, 980)
+                && range(&z["y"], 0, 980)
+                && range(&z["w"], 20, 1000)
+                && range(&z["h"], 20, 1000)
+                && x + w <= 1000
+                && y + h <= 1000
+                && range(&z["priority"], 0, 99)
+                && z["dispatch_id"].is_string()
+                && (did.is_empty() || dispatch_ids.contains(did))
+                && z["color"].is_string()
+                && valid_hex_color(t(&z["color"])),
+            "会場ゾーンの定義が不正です",
+        )?;
+    }
+    let mut item_ids = HashSet::new();
+    let mut used_stock: std::collections::HashMap<String, i64> = Default::default();
+    let mut used_per_dispatch: std::collections::HashMap<String, i64> = Default::default();
+    for it in arr(&vl["items"]) {
+        let iid = t(&it["id"]);
+        let uid = t(&it["unit_id"]);
+        let zid = t(&it["zone_id"]);
+        let did = t(&it["dispatch_id"]);
+        let qty = n(&it["qty"]);
+        need(
+            it.is_object()
+                && !iid.is_empty()
+                && iid.encode_utf16().count() <= 40
+                && item_ids.insert(iid.to_string())
+                && unit_stock.contains_key(uid)
+                && range(&it["qty"], 1, 300)
+                && range(&it["x"], 0, 1000)
+                && range(&it["y"], 0, 1000)
+                && it["zone_id"].is_string()
+                && (zid.is_empty() || zone_ids.contains(zid))
+                && dispatch_ids.contains(did)
+                && range(&it["priority"], 0, 99)
+                && it["note"].is_string()
+                && t(&it["note"]).encode_utf16().count() <= 120,
+            "見取り図の機材配置データが不正です",
+        )?;
+        let u_total = used_stock.entry(uid.to_string()).or_insert(0);
+        *u_total += qty;
+        need(
+            *u_total <= unit_stock[uid],
+            &format!("{uid} の見取り図配置合計が保有在庫を超えています"),
+        )?;
+        let d_total = used_per_dispatch.entry(did.to_string()).or_insert(0);
+        *d_total += qty;
+        need(*d_total <= 300, "1台あたり見取り図配置は上限300点です")?;
+    }
+    Ok(())
 }
 
 fn normalize_masters(s: &mut V) -> R {
@@ -767,6 +1306,13 @@ pub fn incorporate(mut s: V, c: V) -> R<V> {
         for key in &removed {
             d["q"].as_object_mut().unwrap().remove(key);
         }
+    }
+    if let Some(items) = s
+        .get_mut("venue_layout")
+        .and_then(|vl| vl.get_mut("items"))
+        .and_then(V::as_array_mut)
+    {
+        items.retain(|it| !removed.iter().any(|k| k == t(&it["unit_id"])));
     }
     s["units"] = next;
     s["trucks"] = c["trucks"].clone();
@@ -1195,5 +1741,58 @@ mod tests {
         assert!(t(&back["name"]).ends_with("（往路）"));
         assert_eq!(back["choices"][0]["plan"]["order"][0], json!(out_o0));
         assert_eq!(back["choices"][0]["plan"]["order"][1], json!(out_o1));
+    }
+    #[test]
+    fn venue_layout_sync_security_and_return_trip() {
+        let mut s = valid(parse(SAMPLE).unwrap()).unwrap();
+        populate_venue_from_dispatches(&mut s).unwrap();
+        let mut s = valid(s).unwrap();
+        assert!(!arr(&s["venue_layout"]["zones"]).is_empty());
+        assert!(!arr(&s["venue_layout"]["items"]).is_empty());
+        // Syncing unchanged placements preserves existing 3D choices on every dispatch.
+        let changed = sync_venue_to_dispatches(&mut s).unwrap();
+        assert!(changed.is_empty());
+        assert!(!arr(&s["dispatches"][0]["choices"]).is_empty());
+        assert!(!arr(&s["dispatches"][1]["choices"]).is_empty());
+        // Adding 1 item to dispatch 0 on venue layout updates only dispatch 0 and keeps dispatch 1 choices intact.
+        let d0 = txt(&s["dispatches"][0]["id"]);
+        let z0 = txt(&s["venue_layout"]["zones"][0]["id"]);
+        s["venue_layout"]["items"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+                "id": new_id(),
+                "unit_id": "SP",
+                "qty": 1,
+                "x": 220,
+                "y": 140,
+                "zone_id": z0,
+                "dispatch_id": d0,
+                "priority": 1,
+                "note": "追加テスト"
+            }));
+        let changed = sync_venue_to_dispatches(&mut s).unwrap();
+        assert_eq!(changed, vec![0]);
+        let s = valid(s).unwrap();
+        assert_eq!(s["dispatches"][0]["q"]["SP"], 5);
+        assert!(arr(&s["dispatches"][0]["choices"]).is_empty());
+        assert!(!arr(&s["dispatches"][1]["choices"]).is_empty());
+        // Background image security: reject SVG & external URL, allow valid JPEG base64.
+        let mut bad_svg = s.clone();
+        bad_svg["venue_layout"]["bg_image"] = json!("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=");
+        assert!(valid(bad_svg).is_err());
+        let mut bad_url = s.clone();
+        bad_url["venue_layout"]["bg_image"] = json!("https://example.com/map.jpg");
+        assert!(valid(bad_url).is_err());
+        let mut good_jpg = s.clone();
+        good_jpg["venue_layout"]["bg_image"] = json!("data:image/jpeg;base64,/9j/4AAQSkZJRg==");
+        assert!(valid(good_jpg).is_ok());
+        // Return trip remaps dispatch IDs and toggles mode + priority cleanly.
+        let ret = make_return_trip(&s).unwrap();
+        assert_eq!(ret["venue_layout"]["mode"], "return");
+        let ret_d0 = txt(&ret["dispatches"][0]["id"]);
+        assert!(arr(&ret["venue_layout"]["items"])
+            .iter()
+            .any(|it| t(&it["dispatch_id"]) == ret_d0));
     }
 }

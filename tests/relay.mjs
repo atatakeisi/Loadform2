@@ -67,6 +67,9 @@ export async function checkRelay(serve, publishKey, allowedOrigin) {
   const partial = structuredClone(payload);
   partial.case_snapshot.dispatches[1].choices[0].report.missing = [0];
   await call("", publishKey, 400, partial);
+  const badSvg = structuredClone(payload);
+  badSvg.case_snapshot.venue_layout = { bg_image: "data:image/svg+xml;base64,PHN2Zz4=" };
+  await call("", publishKey, 400, badSvg);
   const {
     token,
     field_code: code,

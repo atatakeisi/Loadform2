@@ -11,6 +11,7 @@ mod palette;
 mod planning;
 mod relay;
 mod settings;
+mod venue;
 mod view;
 use dom::*;
 use graphics::{Camera, Gpu};
@@ -64,6 +65,7 @@ struct App {
     local_files: Vec<V>,
     local_failures: Vec<V>,
     relay: relay::RelayState,
+    venue: venue::VenueState,
 }
 impl App {
     fn new(s: V) -> Self {
@@ -110,6 +112,7 @@ impl App {
             local_files: vec![],
             local_failures: vec![],
             relay: relay::RelayState::default(),
+            venue: venue::VenueState::default(),
         }
     }
     fn require_editor(&self) -> R {
@@ -135,7 +138,9 @@ impl App {
     fn replace(&mut self, s: V, page: usize, dirty: bool) {
         if self.viewer_only || self.relay.case_id != t(&s["case_id"]) {
             self.detach_session();
+            self.venue.sel = None;
         }
+        self.venue.drag = None;
         self.reset_fields();
         self.show_dispatch(s, page, dirty);
     }
@@ -192,7 +197,7 @@ impl App {
                 return Err("現場リンクを確認してください".into());
             }
             let allowed = match a {
-                "page" => matches!(i, 8 | 0 | 6 | 7),
+                "page" => matches!(i, 8 | 9 | 0 | 6 | 7),
                 "phase" => i < 2,
                 "view" => i < VIEWS.len(),
                 "pick" => i < units(&self.s).len(),
@@ -201,7 +206,9 @@ impl App {
                 | "reset" | "print" | "order" | "fieldCamera" | "fieldVerifyVisual"
                 | "fieldVerifyPhoto" | "fieldResetGate" | "fieldToggle" | "fieldFilter"
                 | "fieldComplete" | "fieldExport" | "fieldHelp" | "sessionOpen"
-                | "relayPollNow" | "dismissNotice" => true,
+                | "relayPollNow" | "dismissNotice" | "venueSelectItem" | "venueSelectZone"
+                | "venueClearSel" | "venueFilterDispatch" | "venueToggleBg" | "venueZoomIn"
+                | "venueZoomOut" | "venueZoomReset" | "venueJump3d" => true,
                 _ => false,
             };
             need(allowed, "子機モードでは変更できません")?;
@@ -519,12 +526,35 @@ impl App {
                 return Ok(());
             }
             "dismissNotice" => self.relay.update_notice.clear(),
+            "venueSelectItem" => return self.venue_select_item(i),
+            "venueSelectZone" => return self.venue_select_zone(i),
+            "venueClearSel" => self.venue.sel = None,
+            "venueFilterDispatch" => self.venue.filter_active_only = !self.venue.filter_active_only,
+            "venueToggleBg" => self.venue.show_bg = !self.venue.show_bg,
+            "venueZoomIn" => self.venue.zoom = (self.venue.zoom + 0.25).clamp(0.8, 2.5),
+            "venueZoomOut" => self.venue.zoom = (self.venue.zoom - 0.25).clamp(0.8, 2.5),
+            "venueZoomReset" => self.venue.zoom = 1.0,
+            "venueJump3d" => return self.venue_jump_3d(i),
+            "venueAutoPlan" => return self.venue_auto_plan(i),
+            "venueAddZone" => return self.venue_add_zone(i),
+            "venuePopulate" => return self.venue_populate(),
+            "venueAddItem" => return self.venue_add_item_at(i, None),
+            "venueItemInc" => return self.venue_item_delta(1),
+            "venueItemDec" => return self.venue_item_delta(-1),
+            "venueSaveItem" => return self.venue_save_item(),
+            "venueDeleteItem" => return self.venue_delete_item(),
+            "venueSaveZone" => return self.venue_save_zone(),
+            "venueApplyZoneToItems" => return self.venue_apply_zone_to_items(),
+            "venueDeleteZone" => return self.venue_delete_zone(),
+            "venueSaveDims" => return self.venue_save_dims(),
+            "venueUploadBg" => return self.venue_upload_bg_trigger(),
+            "venueClearBg" => return self.venue_clear_bg(),
             "fieldHelp" => {
                 modal(
                     "現場スタッフ用・かんたん操作ガイド",
                     "<div class='quick-guide'>\
                       <div class='qg-step qg-1'><b>1. 表紙で日付・会場・車番を確認</b><p>まず開催日・会場・運搬用トラック車番（地域名＋下4桁）に間違いがないか確認します。</p></div>\
-                      <div class='qg-step qg-2'><b>2. トラック欄をタップ → 3D 積載図を確認</b><p>背景ドラッグで視点を回せます。右側の「▶ 連続再生」で積み込み・荷降ろしの順番を確認できます。複数台ある場合は上部の号車ボタンで切り替えます。</p></div>\
+                      <div class='qg-step qg-2'><b>2. 会場見取り図 ＆ 3D 積載図を確認</b><p>「会場見取り図」で機材を運ぶ設置場所と担当号車を確認し、トラック欄またはマーカーから「3D 積載図」へ移動して積み込み・荷降ろしの順番を確認できます。</p></div>\
                       <div class='qg-step qg-3'><b>3.「現場チェック」で車番確認 ＆ 実行チェック</b><p>担当者名を入力して「車番一致を確認」を押し、積んだ機材を1点ずつタップします（送信状況が「同期済み」になったことを確認してください）。</p></div>\
                       <div class='qg-step qg-4'><b>4. 載せ忘れチェック ＆ 指揮者の更新確認</b><p>最後に「完了確認」を押して未チェックが残っていないか確認します。指揮者から計画変更の連絡があった時は、画面上部の「🔄 最新を確認」を押すと新しい版に切り替わります。</p></div>\
                       <p class='hint-box'>※ この画面は閲覧・チェック専用（変更不可）です。配置や車両の変更が必要な場合は作業指揮者へ電話・無線等で連絡してください。</p>\
@@ -575,6 +605,23 @@ impl App {
             if change {
                 return self.field_photo();
             }
+            return Ok(());
+        }
+        if target.id() == "venueBgInput" {
+            if change {
+                return self.venue_load_bg(target);
+            }
+            return Ok(());
+        }
+        if name == "venueBgOpacity" {
+            if let Ok(v) = prop(&target, "value").parse::<i64>() {
+                return self.venue_set_opacity(v);
+            }
+            return Ok(());
+        }
+        if name == "venuePaletteQuery" {
+            self.venue.query = prop(&target, "value");
+            html("#venuePaletteCards", &self.venue_palette_cards());
             return Ok(());
         }
         if name == "fieldStaff" {

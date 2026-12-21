@@ -2,7 +2,7 @@ use super::*;
 use planning::{box_for, full};
 use settings::AXES;
 pub const PHASE: [&str; 2] = ["積み込み", "荷降ろし"];
-pub const TABS: [&str; 9] = [
+pub const TABS: [&str; 10] = [
     "積載計画",
     "案件・条件",
     "機材マスター",
@@ -12,6 +12,7 @@ pub const TABS: [&str; 9] = [
     "作業手順書",
     "現場チェック",
     "表紙",
+    "会場見取り図",
 ];
 pub const VIEWS: [&str; 4] = ["3D", "上面", "側面", "後面"];
 fn status(c: &V) -> &'static str {
@@ -565,9 +566,9 @@ impl App {
         };
         let mut nav = format!("<strong>{brand}</strong><nav>");
         let pages: &[usize] = if self.viewer_only {
-            &[8, 0, 6, 7]
+            &[8, 9, 0, 6, 7]
         } else {
-            &[8, 0, 6, 7, 1, 2, 3, 4, 5]
+            &[8, 9, 0, 6, 7, 1, 2, 3, 4, 5]
         };
         for &i in pages {
             nav += &btn(
@@ -587,6 +588,7 @@ impl App {
         let body = {
             match self.page {
                 8 => self.cover(),
+                9 => self.venue_view(),
                 1 => self.settings(),
                 2 | 3 => self.master(),
                 5 => self.history(),
@@ -657,11 +659,16 @@ impl App {
         let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'>{team_tag}<h1>{}</h1>{dispatch_tag}<span class='truck-tag'>{} · {}</span><span class='pill'>v{}</span>{}</div><div class='muted'>{}{addr_tag}　{}　{}搬入出　{} × {} × {} mm</div>{dispatch_bar}</div><div class='case-actions'>{}</div></div>",e(&s["name"]),field::format_plate_html(active_plate(s)),e(&v["id"]),s["version"],if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),e(&s["entry"]),v["w"],v["d"],v["h"],self.controls());
         self.drag = None;
         self.card_drag = None;
+        self.venue.drag = None;
         let scroll = find("#paletteCards").map(|cards| cards.scroll_top());
+        let vscroll = find("#venuePaletteCards").map(|cards| cards.scroll_top());
         let banner = self.update_banner();
         html("main",&format!("{banner}{title}<div id='body'>{body}</div><footer>△　{NOTICE}　床置き・直進限定。軸重・固定・人体動作は未評価。 <a href='guide.html#terms'>利用条件・免責事項</a></footer>"));
         if let (Some(scroll), Some(cards)) = (scroll, find("#paletteCards")) {
             cards.set_scroll_top(scroll);
+        }
+        if let (Some(vscroll), Some(cards)) = (vscroll, find("#venuePaletteCards")) {
+            cards.set_scroll_top(vscroll);
         }
         if self.page == 1 {
             self.preview();
