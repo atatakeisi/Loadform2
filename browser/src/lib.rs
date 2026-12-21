@@ -498,9 +498,14 @@ impl App {
             "sessionOpen" => return self.open_session(),
             "retryLocal" => return self.retry_local(i),
             "relayStop" => self.detach_session(),
+            "relayReview" => return self.relay_review_modal(),
+            "relayConfirm" => return self.relay_confirm(),
+            "relayLoadKey" => return self.relay_load_key(),
+            "relayIssuedModal" => return self.relay_issued_modal(),
             "relayPublish" => return self.relay_publish(),
             "relayCopy" => return self.relay_copy_line(),
             "relayCopyUrl" => return self.relay_copy_url(),
+            "relayCopyCode" => return self.relay_copy_code(),
             "relayPollNow" => {
                 self.poll_session();
                 return Ok(());

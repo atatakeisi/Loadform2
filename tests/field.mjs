@@ -88,12 +88,15 @@ try {
   master.once("dialog", (d) => d.accept());
   await click(master, "sample");
   await click(master, "page:5");
+  await click(master, "relayReview");
+  await click(master, "relayConfirm");
   await field(master, "publishKey").fill(secret);
   await field(master, "relayValidUntil").fill(
     new Date(Date.now() + 86400000 + 32400000).toISOString().slice(0, 19) + "+09:00",
   );
   await click(master, "relayPublish");
   await master.waitForSelector(".relay-issued");
+  await click(master, "close");
   const link = await master.locator(".relay-issued a").getAttribute("href");
   const code = await field(master, "fieldCode").inputValue();
   assert(link.startsWith(origin));

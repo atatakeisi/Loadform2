@@ -166,6 +166,30 @@ fn save_plate_photo_local(filename: String, bytes: Vec<u8>) -> Result<String, St
     save("photos", &filename, ".jpg", &bytes)
 }
 #[tauri::command]
+fn load_publish_key_local() -> Result<String, String> {
+    let (_, root) = storage_root()?;
+    let file = File::from(
+        openat(
+            &root,
+            "PUBLISH_KEY.txt",
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|_| "PUBLISH_KEY.txt が見つかりません（~/Documents/Loadform2/）".to_string())?,
+    );
+    let meta = file.metadata().map_err(error)?;
+    if !meta.is_file() || meta.len() > 512 {
+        return Err("PUBLISH_KEY.txt の形式が不正です".into());
+    }
+    let mut text = String::new();
+    file.take(513).read_to_string(&mut text).map_err(error)?;
+    let key = text.trim().to_string();
+    if key.len() < 32 {
+        return Err("PUBLISH_KEY.txt のキーが短すぎます".into());
+    }
+    Ok(key)
+}
+#[tauri::command]
 fn open_storage_dir() -> Result<(), String> {
     let (root, _) = storage_root()?;
     #[cfg(target_os = "macos")]
@@ -183,6 +207,7 @@ fn main() {
             list_cases_local,
             load_case_local,
             save_plate_photo_local,
+            load_publish_key_local,
             open_storage_dir
         ])
         .run(tauri::generate_context!())

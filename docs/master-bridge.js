@@ -12,6 +12,7 @@
       invoke
         ? invoke("save_plate_photo_local", { filename, bytes: Array.from(bytes) })
         : Promise.resolve(""),
+    loadPublishKey: () => (invoke ? invoke("load_publish_key_local") : Promise.resolve("")),
     openDir: () => (invoke ? invoke("open_storage_dir") : Promise.resolve()),
   };
 

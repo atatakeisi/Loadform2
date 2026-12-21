@@ -1579,3 +1579,46 @@ nav button.viewer-help-btn:active {
 .qg-2 { --tone: #146346; --wash: #ebfbf3; }
 .qg-3 { --tone: #b45309; --wash: #fff8eb; }
 .qg-4 { --tone: #7043b1; --wash: #f6f2ff; }
+.wizard-steps {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.wizard-step {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1.5px solid #cbd7ea;
+  background: #ffffff;
+  display: grid;
+  gap: 8px;
+  transition: opacity 0.16s, border-color 0.16s, background 0.16s;
+}
+.wizard-step p {
+  font-size: 12.5px;
+  color: #465872;
+}
+.wizard-step.wizard-active {
+  border-color: #2459eb;
+  border-left: 6px solid #2459eb;
+  background: #f9fbff;
+  box-shadow: 0 3px 10px #1d4ed814;
+}
+.wizard-step.wizard-done {
+  border-color: #9ed7c3;
+  border-left: 6px solid #087569;
+  background: #f2fbf7;
+}
+.wizard-step.wizard-locked {
+  opacity: 0.42;
+  background: #f3f5f8;
+  border-style: dashed;
+  border-color: #c2ccd9;
+  pointer-events: none;
+  user-select: none;
+  filter: grayscale(0.45);
+}
+.review-truck {
+  margin-top: 4px;
+  font-size: 13px;
+  color: #152b44;
+}

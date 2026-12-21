@@ -20,6 +20,10 @@ pub struct RelayState {
     next_poll: f64,
     deadline: f64,
     refresh: bool,
+    confirmed_sig: String,
+    copied_line: bool,
+    copied_url: bool,
+    copied_code: bool,
 }
 pub fn valid_token(value: &str) -> bool {
     value.len() == 32
@@ -97,6 +101,164 @@ fn build_line_text(s: &V, share_url: &str, valid_until: &str) -> String {
 }
 
 impl App {
+    fn case_confirm_sig(&self) -> String {
+        let s = &self.s;
+        let mut parts = vec![
+            txt(&s["date"]),
+            txt(&s["time"]),
+            txt(&s["name"]),
+            txt(&s["venue"]),
+            txt(&s["address"]),
+            txt(&s["team"]),
+            txt(&s["leader"]),
+            txt(&s["case_id"]),
+        ];
+        for d in arr(&s["dispatches"]) {
+            let tr = truck_by_id(s, t(&d["vehicle"]));
+            parts.push(format!(
+                "{}:{}:{}:{}",
+                t(&d["id"]),
+                t(&d["vehicle"]),
+                plate(tr),
+                d["q"]
+            ));
+        }
+        parts.join("|")
+    }
+    fn dispatches_ready(&self) -> bool {
+        let s = &self.s;
+        !arr(&s["dispatches"]).is_empty()
+            && arr(&s["dispatches"]).iter().all(|d| {
+                let c = &d["choices"][id(&d["selected"])];
+                planning::full(c)
+                    && !arr(&c["plan"]["boxes"]).is_empty()
+                    && !t(&truck_by_id(s, t(&d["vehicle"]))["plate"])
+                        .trim()
+                        .is_empty()
+            })
+    }
+    pub fn relay_review_modal(&self) -> R {
+        self.require_editor()?;
+        need(
+            self.dispatches_ready(),
+            "先に全号車の車番登録・全数配置・検証を完了してください",
+        )?;
+        let s = &self.s;
+        let date_disp = format!("{} {}", t(&s["date"]), t(&s["time"])).trim().to_string();
+        let mut trucks_html = String::new();
+        for (idx, d) in arr(&s["dispatches"]).iter().enumerate() {
+            let tr = truck_by_id(s, t(&d["vehicle"]));
+            let lbl = if t(&d["label"]).is_empty() {
+                format!("{}号車", idx + 1)
+            } else {
+                txt(&d["label"])
+            };
+            let count: i64 = arr(&s["units"])
+                .iter()
+                .map(|u| d["q"].get(t(&u["id"])).map(n).unwrap_or(0))
+                .sum();
+            trucks_html += &format!(
+                "<div class='review-truck'><b>{}</b>：{}（{} · {count}点 · <span class='pass'>配置OK</span>）</div>",
+                esc(&lbl),
+                field::format_plate_html(plate(tr)),
+                e(&tr["name"])
+            );
+        }
+        let body = format!(
+            "<p class='hint-box'>表紙の誤認防止順に、間違いがないか1つずつ確認してください。</p>\
+            <div class='quick-guide'>\
+              <div class='qg-step qg-1'><b>① 日付と時刻（開催日）</b><p>{}</p></div>\
+              <div class='qg-step qg-4'><b>② フェス名称</b><p>{}</p></div>\
+              <div class='qg-step qg-2'><b>③ 会場名称・会場住所</b><p>{}　{}</p></div>\
+              <div class='qg-step qg-2'><b>④ 運搬用トラック車番（全 {} 台）</b>{trucks_html}</div>\
+              <div class='qg-step qg-3'><b>⑤ 運搬チーム名（作業指揮者）</b><p>{}（指揮者：{}）</p></div>\
+            </div>",
+            if date_disp.is_empty() { "未設定".into() } else { esc(&date_disp) },
+            e(&s["name"]),
+            e(&s["venue"]),
+            e(&s["address"]),
+            arr(&s["dispatches"]).len(),
+            e(&s["team"]),
+            e(&s["leader"])
+        );
+        modal(
+            "STEP 1：発行前の最終確認",
+            body,
+            btn("relayConfirm", "上記内容に間違いがないことを確認（次へ）", "primary"),
+        );
+        Ok(())
+    }
+    pub fn relay_confirm(&mut self) -> R {
+        self.require_editor()?;
+        need(
+            self.dispatches_ready(),
+            "全号車の車番登録・全数配置・検証が必要です",
+        )?;
+        self.relay.confirmed_sig = self.case_confirm_sig();
+        close();
+        self.render();
+        toast("STEP 1 の最終確認が完了しました。次は STEP 2 / 3 へ進んでください");
+        Ok(())
+    }
+    pub fn relay_load_key(&self) -> R {
+        self.require_editor()?;
+        #[cfg(target_arch = "wasm32")]
+        {
+            wasm_bindgen_futures::spawn_local(async move {
+                let res = master_call("loadPublishKey", &js_sys::Array::new()).await;
+                match res.and_then(|v| v.as_string().ok_or("キー読込失敗".into())) {
+                    Ok(key) if !key.is_empty() => {
+                        set_value("[name='publishKey']", &key);
+                        toast("ローカルの PUBLISH_KEY.txt から発行キーを読み込みました");
+                    }
+                    Ok(_) => toast("PUBLISH_KEY.txt が空です"),
+                    Err(e) => toast(&e),
+                }
+            });
+        }
+        Ok(())
+    }
+    pub fn relay_issued_modal(&self) -> R {
+        need(!self.relay.token.is_empty(), "発行済みのリンクがありません")?;
+        let body = format!(
+            "<p class='hint-box'>現場への配布は以下の順番で行ってください。<strong>確認コードは URL とは別のメッセージや口頭で渡してください。</strong></p>\
+            <div class='quick-guide'>\
+              <div class='qg-step qg-1'><b>① LINE 送付用テキストをコピーして送信</b><p>日付・会場・フェス名・全台車番・URL が整形されています。</p><div class='tools' style='margin-top:6px'>{} {}</div></div>\
+              <div class='qg-step qg-2'><b>② 確認コード（別経路で共有）</b><p>子機で最初に 1 回だけ入力する合言葉です。</p><input readonly value='{}' style='margin-top:6px;width:100%'><div class='tools' style='margin-top:6px'>{}</div></div>\
+            </div>",
+            btn("relayCopy", "LINE 用テキストをコピー", "primary"),
+            b("relayCopyUrl", "URL だけコピー"),
+            esc(&self.relay.field_code),
+            btn("relayCopyCode", "確認コードをコピー", "primary")
+        );
+        modal(
+            "発行完了：現場への配布ガイド",
+            body,
+            btn("close", "閉じる（進捗監視へ）", "primary"),
+        );
+        Ok(())
+    }
+    pub fn relay_copy_code(&mut self) -> R {
+        need(
+            !self.relay.field_code.is_empty(),
+            "先に現場用リンクを発行してください",
+        )?;
+        self.relay.copied_code = true;
+        #[cfg(target_arch = "wasm32")]
+        {
+            let code_copy = self.relay.field_code.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                let args = js_sys::Array::of1(&code_copy.into());
+                if clipboard(&args).await {
+                    toast("確認コードをコピーしました（URL とは別経路で伝えてください）");
+                }
+            });
+        }
+        if !dialog().open() {
+            self.render();
+        }
+        Ok(())
+    }
     fn set_clock(&mut self, data: &V, start: f64) -> R {
         need(n(&data["remaining_ms"]) > 0, "有効期限を確認できません")?;
         self.relay.deadline = start + n(&data["remaining_ms"]) as f64;
@@ -369,6 +531,14 @@ impl App {
     pub fn relay_publish(&mut self) -> R {
         self.require_editor()?;
         need(
+            self.relay.confirmed_sig == self.case_confirm_sig(),
+            "先に STEP 1 の最終確認を完了してください",
+        )?;
+        need(
+            !self.dirty,
+            "先に STEP 2 で保存して確定版を作成してください",
+        )?;
+        need(
             !base_url().is_empty() && !self.relay.busy && self.relay.token.is_empty(),
             "中継設定を確認してください",
         )?;
@@ -428,17 +598,22 @@ impl App {
                 a.relay.share_url = format!("{public_base}?session={}", a.relay.token);
                 a.relay.line_text =
                     build_line_text(&next, &a.relay.share_url, &a.relay.valid_until);
+                a.relay.copied_line = false;
+                a.relay.copied_url = false;
+                a.relay.copied_code = false;
                 a.render();
+                let _ = a.relay_issued_modal();
                 Ok(())
             });
         });
         Ok(())
     }
-    pub fn relay_copy_line(&self) -> R {
+    pub fn relay_copy_line(&mut self) -> R {
         need(
             !self.relay.line_text.is_empty(),
             "先に現場用リンクを発行してください",
         )?;
+        self.relay.copied_line = true;
         #[cfg(target_arch = "wasm32")]
         {
             let txt_copy = self.relay.line_text.clone();
@@ -449,14 +624,18 @@ impl App {
                 }
             });
         }
+        if !dialog().open() {
+            self.render();
+        }
         Ok(())
     }
 
-    pub fn relay_copy_url(&self) -> R {
+    pub fn relay_copy_url(&mut self) -> R {
         need(
             !self.relay.share_url.is_empty(),
             "先に現場用リンクを発行してください",
         )?;
+        self.relay.copied_url = true;
         #[cfg(target_arch = "wasm32")]
         {
             let url_copy = self.relay.share_url.clone();
@@ -467,6 +646,9 @@ impl App {
                 }
             });
         }
+        if !dialog().open() {
+            self.render();
+        }
         Ok(())
     }
 
@@ -475,17 +657,140 @@ impl App {
         if base.is_empty() {
             return "<section class='pad'><h2>現場リンク</h2><p>中継先は未設定です。ローカル試験は node relay/local-dev.mjs で起動してください。</p></section>".into();
         }
+        let ready = self.dispatches_ready();
+        let step1_done = ready && self.relay.confirmed_sig == self.case_confirm_sig();
+        let step2_done = step1_done && !self.dirty;
+        let step3_done = !self.relay.token.is_empty();
+        let until = default_valid_until(t(&self.s["date"]));
+
         let mut out = format!(
-            "<section class='pad relay-panel'><h2>現場リンクの発行と進捗確認</h2><p>{}</p>",
+            "<section class='pad relay-panel'>\
+              <div class='bar'><h2>現場リンクの発行と進捗確認（誤操作防止ステップ）</h2><span class='pill'>{}</span></div>\
+              <p class='hint-box'>上から 1 つずつ完了しないと次のステップは操作できない（薄くロックされる）仕組みです。</p>\
+              <div class='wizard-steps'>",
             esc(&base)
         );
-        if self.relay.token.is_empty() {
-            let until = default_valid_until(t(&self.s["date"]));
-            out+=&format!("<div class='form'><label>有効期限（JST・366日以内）<input name='relayValidUntil' value='{}' placeholder='2027-07-25T05:00:00+09:00'></label><label>発行キー<input name='publishKey' type='password' autocomplete='off'></label></div>{}",esc(&until),if self.relay.busy {"発行中…".into()}else{btn("relayPublish","現場リンクを発行","primary")});
+
+        // STEP 1: 最終確認
+        let step1_state = if step1_done || step3_done {
+            "<span class='pass'>✓ 最終確認済み</span>"
+        } else if !ready {
+            "<span class='bad'>未完了（全号車の車番・全数配置が必要）</span>"
         } else {
-            out+=&format!("<p class='hint-box'>確認コードはURLと別の手段で担当者に伝えてください。監視終了後も発行済みリンクは期限まで有効です。</p><label>確認コード<input name='fieldCode' readonly value='{}'></label><p role='alert'>{}</p>",esc(&self.relay.field_code),esc(&self.relay.status));
-        }
-        if !self.relay.token.is_empty() {
+            "<span class='notice'>要確認</span>"
+        };
+        out += &format!(
+            "<div class='wizard-step {}'>\
+              <div class='bar'><b>STEP 1：表紙順の最終確認（日付・フェス名・会場・全台車番・指揮者）</b>{step1_state}</div>\
+              <p>誤認防止のため、ポップアップで確定内容を順番に確認してから次へ進みます。</p>\
+              <div class='tools'>{}</div>\
+            </div>",
+            if step1_done || step3_done { "wizard-done" } else { "wizard-active" },
+            if ready {
+                btn(
+                    "relayReview",
+                    if step1_done || step3_done {
+                        "最終確認ポップアップを再表示"
+                    } else {
+                        "最終確認ポップアップを開く →"
+                    },
+                    if step1_done || step3_done { "" } else { "primary" },
+                )
+            } else {
+                btn("page:1", "案件・条件で全号車の配置を完了する →", "primary")
+            }
+        );
+
+        // STEP 2: 保存
+        let step2_locked = !step1_done && !step3_done;
+        let step2_state = if step2_locked {
+            "<span class='pill'>🔒 STEP 1 完了後に解除</span>".to_string()
+        } else if step2_done || step3_done {
+            format!("<span class='pass'>✓ 保存済み（v{}）</span>", self.s["version"])
+        } else {
+            "<span class='notice'>未保存の変更あり</span>".to_string()
+        };
+        let save_btn = if step2_locked {
+            "<button type='button' disabled>保存して確定版を作る</button>".to_string()
+        } else if self.dirty {
+            btn("save", "保存して確定版を作る →", "primary")
+        } else {
+            b("save", "別版として追加保存")
+        };
+        out += &format!(
+            "<div class='wizard-step {}'>\
+              <div class='bar'><b>STEP 2：マスターへ保存（確定版の記録）</b>{step2_state}</div>\
+              <p>発行前に現在の確定状態を保存し、履歴とローカルフォルダへ残します。</p>\
+              <div class='tools'>{save_btn}</div>\
+            </div>",
+            if step2_locked {
+                "wizard-locked"
+            } else if step2_done || step3_done {
+                "wizard-done"
+            } else {
+                "wizard-active"
+            }
+        );
+
+        // STEP 3: 発行キー＆発行
+        let step3_locked = !step2_done && !step3_done;
+        let step3_state = if step3_locked {
+            "<span class='pill'>🔒 STEP 2 完了後に解除</span>"
+        } else if step3_done {
+            "<span class='pass'>✓ 発行済み</span>"
+        } else {
+            "<span class='notice'>発行待ち</span>"
+        };
+        let load_key_btn = if is_master_app() && !step3_locked && !step3_done {
+            b("relayLoadKey", "保存済みキーを読込（PUBLISH_KEY.txt）")
+        } else {
+            String::new()
+        };
+        let step3_body = if step3_done {
+            format!(
+                "<p>有効期限：<b>{}</b></p>",
+                esc(&self.relay.valid_until)
+            )
+        } else {
+            let dis = if step3_locked { "disabled" } else { "" };
+            let pub_btn = if self.relay.busy {
+                "<button type='button' disabled>発行中…</button>".to_string()
+            } else if step3_locked {
+                "<button type='button' data-do='relayPublish' disabled>現場リンクを発行</button>".to_string()
+            } else {
+                btn("relayPublish", "現場リンクを発行", "primary")
+            };
+            format!(
+                "<div class='form'>\
+                  <label>有効期限（JST・366日以内）<input name='relayValidUntil' value='{}' placeholder='2027-07-25T05:00:00+09:00' {dis}></label>\
+                  <label>発行キー（PUBLISH_KEY）<input name='publishKey' type='password' autocomplete='off' placeholder='64桁の発行キー' {dis}></label>\
+                </div>\
+                <div class='tools'>{load_key_btn}{pub_btn}</div>",
+                esc(&until)
+            )
+        };
+        out += &format!(
+            "<div class='wizard-step {}'>\
+              <div class='bar'><b>STEP 3：発行キー確認 ＆ 現場リンク発行</b>{step3_state}</div>\
+              {step3_body}\
+            </div>",
+            if step3_locked {
+                "wizard-locked"
+            } else if step3_done {
+                "wizard-done"
+            } else {
+                "wizard-active"
+            }
+        );
+
+        // STEP 4: リンクコピー・配布＆監視
+        if !step3_done {
+            out += "<div class='wizard-step wizard-locked'>\
+              <div class='bar'><b>STEP 4：リンクコピー・配布 ＆ リアルタイム監視</b><span class='pill'>🔒 STEP 3 完了後に解除</span></div>\
+              <p>発行が完了すると配布ポップアップが開き、LINE 送付テキスト・URL・確認コードを順番にコピーできます。</p>\
+              <div class='tools'><button type='button' disabled>LINE 用テキストをコピー</button><button type='button' disabled>URL だけコピー</button><button type='button' disabled>確認コードをコピー</button></div>\
+            </div>";
+        } else {
             let verified_who = self
                 .relay
                 .events
@@ -540,26 +845,40 @@ impl App {
                 })
                 .collect();
 
+            let line_lbl = if self.relay.copied_line { "✓ LINE 用テキスト（コピー済）" } else { "① LINE 用テキストをコピー" };
+            let url_lbl = if self.relay.copied_url { "✓ URL だけ（コピー済）" } else { "② URL だけコピー" };
+            let code_lbl = if self.relay.copied_code { "✓ 確認コード（コピー済）" } else { "③ 確認コードをコピー（別経路）" };
+
             out += &format!(
-                "<div class='relay-issued'>\
-                  <div class='bar'><b>発行済み（自動監視中・5秒ごと更新）</b><div class='tools'>{}{}{}{}<a class='link' href='{}' target='_blank' rel='noopener noreferrer'>子機画面を開く ↗</a></div></div>\
-                  <label>子機 URL（ブラウザにそのまま貼れます）<input type='text' readonly value='{}'></label>\
-                  <label>LINE 貼り付け用テキスト<textarea readonly rows='6'>{}</textarea></label>\
-                  <div class='relay-status-grid'>\
-                    <div><small>選択号車の車番確認</small><b>{}</b></div>\
-                    <div><small>全号車のチェック済み</small><b>{} 件</b></div>\
-                    <div><small>受信イベント総数</small><b>{} 件</b></div>\
-                    <div><small>最終同期</small><b>{}</b></div>\
+                "<div class='wizard-step wizard-active'>\
+                  <div class='bar'><b>STEP 4：リンクコピー・配布 ＆ リアルタイム監視</b><span class='pass'>自動監視中（5秒ごと）</span></div>\
+                  <p class='hint-box'>確認コードは URL と別の手段で担当者に伝えてください。監視終了後も発行済みリンクは期限まで有効です。</p>\
+                  <div class='relay-issued'>\
+                    <div class='bar'><b>配布ボタン</b><div class='tools'>{}{}{}{}{}{}<a class='link' href='{}' target='_blank' rel='noopener noreferrer'>子機画面を開く ↗</a></div></div>\
+                    <label>確認コード（別経路で共有）<input name='fieldCode' readonly value='{}'></label>\
+                    <label>子機 URL（ブラウザにそのまま貼れます）<input type='text' readonly value='{}'></label>\
+                    <label>LINE 貼り付け用テキスト<textarea readonly rows='6'>{}</textarea></label>\
+                    <p role='alert'>{}</p>\
+                    <div class='relay-status-grid'>\
+                      <div><small>選択号車の車番確認</small><b>{}</b></div>\
+                      <div><small>全号車のチェック済み</small><b>{} 件</b></div>\
+                      <div><small>受信イベント総数</small><b>{} 件</b></div>\
+                      <div><small>最終同期</small><b>{}</b></div>\
+                    </div>\
+                    {}\
                   </div>\
-                  {}\
                 </div>",
-                btn("relayCopyUrl", "URL だけコピー", "primary"),
-                b("relayCopy", "LINE 用テキストをコピー"),
+                btn("relayCopy", line_lbl, "primary"),
+                b("relayCopyUrl", url_lbl),
+                btn("relayCopyCode", code_lbl, "primary"),
+                b("relayIssuedModal", "配布ポップアップを再表示"),
                 b("relayPollNow", "今すぐ更新"),
-                b("relayStop","監視を終了"),
+                b("relayStop", "監視を終了"),
                 esc(&self.relay.share_url),
+                esc(&self.relay.field_code),
                 esc(&self.relay.share_url),
                 esc(&self.relay.line_text),
+                esc(&self.relay.status),
                 esc(&verified_who),
                 checked_set.len(),
                 self.relay.revision,
@@ -575,7 +894,7 @@ impl App {
                 }
             );
         }
-        out + "</section>"
+        out + "</div></section>"
     }
 }
 
