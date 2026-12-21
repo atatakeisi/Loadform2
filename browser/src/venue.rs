@@ -44,6 +44,8 @@ pub struct VenueDrag {
 }
 
 pub struct VenueState {
+    pub map_open: bool,
+    pub setup_drag: Option<(i32, usize)>,
     pub sel: Option<VenueSel>,
     pub filter_active_only: bool,
     pub show_bg: bool,
@@ -56,6 +58,8 @@ impl Default for VenueState {
     fn default() -> Self {
         Self {
             sel: None,
+            map_open: false,
+            setup_drag: None,
             filter_active_only: false,
             show_bg: true,
             zoom: 1.0,
@@ -124,10 +128,7 @@ pub fn item_key_map(s: &V) -> HashMap<String, (String, usize, usize)> {
         } else {
             format!("{uid}-{start}〜{end}")
         };
-        let base = base_offset
-            .get(&(d_idx, uid))
-            .copied()
-            .unwrap_or(0);
+        let base = base_offset.get(&(d_idx, uid)).copied().unwrap_or(0);
         let unit_idx = base + (start - 1) as usize;
         out.insert(iid, (label, d_idx, unit_idx));
     }
@@ -161,17 +162,24 @@ fn short_text(s: &str, max_chars: usize) -> String {
     if count <= max_chars {
         s.to_string()
     } else {
-        format!("{}…", s.chars().take(max_chars.saturating_sub(1)).collect::<String>())
+        format!(
+            "{}…",
+            s.chars()
+                .take(max_chars.saturating_sub(1))
+                .collect::<String>()
+        )
     }
 }
 
 impl App {
     fn commit_venue(&mut self, mut s: V, sync_items: bool, zero_if_empty: bool) -> R {
+        s["venue_layout"]["order_only"] = json!(false);
         let mut changed = vec![];
         if sync_items {
             if zero_if_empty && arr(&s["venue_layout"]["items"]).is_empty() {
                 sync_active_dispatch(&mut s);
-                let unit_ids: Vec<String> = arr(&s["units"]).iter().map(|u| txt(&u["id"])).collect();
+                let unit_ids: Vec<String> =
+                    arr(&s["units"]).iter().map(|u| txt(&u["id"])).collect();
                 let active = id(&s["active_dispatch"]);
                 if let Some(dispatches) = s["dispatches"].as_array_mut() {
                     for (idx, d) in dispatches.iter_mut().enumerate() {
@@ -190,12 +198,14 @@ impl App {
                         }
                     }
                 }
-                switch_dispatch(&mut s, active)?;
+                load_dispatch(&mut s, active)?;
             } else {
                 changed = sync_venue_to_dispatches(&mut s)?;
             }
         }
+        s["venue_pending"] = json!(true);
         let next = valid(s)?;
+        self.venue_edit = None;
         self.invalidate_plan();
         self.s = next;
         self.dirty = true;
@@ -206,7 +216,7 @@ impl App {
                 .map(|&i| dispatch_label(&self.s, i))
                 .collect();
             toast(&format!(
-                "{} の数量を更新しました（3D 積載計画で再計算してください）",
+                "{} の積載条件を更新しました。再計算してください",
                 names.join("・")
             ));
         }
@@ -255,7 +265,7 @@ impl App {
                 "<span class='bad'>要調整</span>"
             };
             let action_btn = if !self.viewer_only && count > 0 && choice.is_null() {
-                btn(&format!("venueAutoPlan:{idx}"), "3D 自動配置 →", "primary compact")
+                btn(&format!("venueAutoPlan:{idx}"), "3D 自動配置 →", "compact")
             } else {
                 btn(&format!("openDispatch:{idx}"), "3D を見る →", "compact")
             };
@@ -295,7 +305,11 @@ impl App {
                     btn("venueClearBg", "背景を削除", "compact"),
                 )
             } else {
-                btn("venueUploadBg", "🖼 会場図面画像（JPG/PNG）を背景に敷く", "compact")
+                btn(
+                    "venueUploadBg",
+                    "🖼 会場図面画像（JPG/PNG）を背景に敷く",
+                    "compact",
+                )
             };
             toolbar += &format!(
                 "<div class='venue-toolbar'>\
@@ -314,7 +328,7 @@ impl App {
                     </div>\
                   </div>\
                 </div>",
-                btn("venueSaveDims", "サイズ反映", "compact"),
+                btn("venueSaveDims", "サイズ反映", "compact") + &b("venueCancelEdit", "入力を取り消す"),
                 btn("venuePopulate", "現在の配車から見取り図へ展開", "compact")
             );
         } else if has_bg {
@@ -322,7 +336,11 @@ impl App {
                 "<div class='venue-toolbar'><div class='tools'>{}</div></div>",
                 btn(
                     "venueToggleBg",
-                    if self.venue.show_bg { "背景図面を隠す" } else { "背景図面を表示" },
+                    if self.venue.show_bg {
+                        "背景図面を隠す"
+                    } else {
+                        "背景図面を表示"
+                    },
                     "compact"
                 )
             );
@@ -345,7 +363,11 @@ impl App {
         let view_controls = format!(
             "<div class='tools'>{filter_btn}{}{}{}</div>",
             btn("venueZoomOut", "−", "compact"),
-            btn("venueZoomReset", &format!("{}%", (self.venue.zoom * 100.0).round() as i64), "compact"),
+            btn(
+                "venueZoomReset",
+                &format!("{}%", (self.venue.zoom * 100.0).round() as i64),
+                "compact"
+            ),
             btn("venueZoomIn", "＋", "compact"),
         );
 
@@ -665,7 +687,7 @@ impl App {
                       <div class='venue-prop-form'>\
                         {}\
                         {}\
-                        <label>{prio_title}<input type='number' name='vItemPrio' min='0' max='99' value='{prio}'></label>\
+                        <label>{prio_title}<input type='number' name='vItemPrio' min='0' max='300' value='{prio}'></label>\
                         <label>配置メモ（例：ステージ下手）<input type='text' name='vItemNote' maxlength='120' value='{}'></label>\
                       </div>\
                       <div class='tools' style='margin-top:10px'>\
@@ -684,7 +706,7 @@ impl App {
                     label("担当号車", options("vItemDispatch", did, dispatch_opts)),
                     label("設置エリア", options("vItemZone", zid, zone_opts)),
                     esc(note),
-                    btn("venueSaveItem", "変更を反映", "primary compact"),
+                    btn("venueSaveItem", "変更を反映", "primary compact") + &b("venueCancelEdit", "入力を取り消す"),
                     btn(&format!("venueJump3d:{idx}"), "3D へ →", "compact"),
                     btn("venueDeleteItem", "倉庫へ戻す", "compact bad-btn"),
                 );
@@ -741,13 +763,15 @@ impl App {
                     );
                 }
 
-                let dispatch_opts = std::iter::once((String::new(), "指定なし（選択中の号車）".into()))
-                    .chain(arr(&s["dispatches"]).iter().enumerate().map(|(i, d)| {
-                        (
-                            txt(&d["id"]),
-                            format!("{}（{}）", dispatch_label(s, i), dispatch_plate(s, d)),
-                        )
-                    }));
+                let dispatch_opts =
+                    std::iter::once((String::new(), "指定なし（選択中の号車）".into())).chain(
+                        arr(&s["dispatches"]).iter().enumerate().map(|(i, d)| {
+                            (
+                                txt(&d["id"]),
+                                format!("{}（{}）", dispatch_label(s, i), dispatch_plate(s, d)),
+                            )
+                        }),
+                    );
                 let kind_opts = ZONE_PRESETS
                     .iter()
                     .map(|(k, l, _, _, _)| (k.to_string(), l.to_string()));
@@ -773,7 +797,7 @@ impl App {
                     esc(name),
                     label("種別", options("vZoneKind", kind, kind_opts)),
                     label("既定の担当号車", options("vZoneDispatch", did, dispatch_opts)),
-                    btn("venueSaveZone", "ゾーンを更新", "primary compact"),
+                    btn("venueSaveZone", "ゾーンを更新", "primary compact") + &b("venueCancelEdit", "入力を取り消す"),
                     btn("venueApplyZoneToItems", "エリア内機材へ一括適用", "compact"),
                     btn("venueDeleteZone", "ゾーン削除", "compact bad-btn"),
                 );
@@ -1099,7 +1123,10 @@ impl App {
         let zid = input("vItemZone");
         let note = input("vItemNote");
         need((1..=300).contains(&qty), "数量は 1〜300 で指定してください")?;
-        need((0..=99).contains(&prio), "優先順は 0〜99 で指定してください")?;
+        need(
+            (0..=300).contains(&prio),
+            "優先順は 0〜300 で指定してください",
+        )?;
         s["venue_layout"]["items"][pos]["qty"] = json!(qty);
         s["venue_layout"]["items"][pos]["priority"] = json!(prio);
         s["venue_layout"]["items"][pos]["dispatch_id"] = json!(did);
@@ -1141,7 +1168,10 @@ impl App {
         let did = input("vZoneDispatch");
         let prio = int("vZonePrio")?;
         need(!name.trim().is_empty(), "ゾーン名を入力してください")?;
-        need((0..=99).contains(&prio), "優先順は 0〜99 で指定してください")?;
+        need(
+            (0..=99).contains(&prio),
+            "優先順は 0〜99 で指定してください",
+        )?;
         s["venue_layout"]["zones"][pos]["name"] = json!(name.trim());
         s["venue_layout"]["zones"][pos]["kind"] = json!(&kind);
         s["venue_layout"]["zones"][pos]["color"] = json!(zone_default_color(&kind));
@@ -1183,7 +1213,9 @@ impl App {
         }
         need(count > 0, "このエリア内に配置された機材はありません")?;
         self.commit_venue(s, true, false)?;
-        toast(&format!("エリア内 {count} 件の機材へ号車・優先順を反映しました"));
+        toast(&format!(
+            "エリア内 {count} 件の機材へ号車・優先順を反映しました"
+        ));
         Ok(())
     }
 
@@ -1214,7 +1246,10 @@ impl App {
         self.require_editor()?;
         let wm = int("venueWidthM")?;
         let dm = int("venueDepthM")?;
-        need((1..=500).contains(&wm) && (1..=500).contains(&dm), "会場サイズは 1〜500 m で指定してください")?;
+        need(
+            (1..=500).contains(&wm) && (1..=500).contains(&dm),
+            "会場サイズは 1〜500 m で指定してください",
+        )?;
         let mut s = self.s.clone();
         s["venue_layout"]["width_m"] = json!(wm);
         s["venue_layout"]["depth_m"] = json!(dm);
@@ -1285,7 +1320,9 @@ impl App {
                 s["venue_layout"]["bg_image"] = json!(data_url);
                 a.venue.show_bg = true;
                 a.commit_venue(s, false, false)?;
-                toast(&format!("背景図面を読み込みました（約 {kb} KB に圧縮済み）"));
+                toast(&format!(
+                    "背景図面を読み込みました（約 {kb} KB に圧縮済み）"
+                ));
                 Ok(())
             });
         });
@@ -1332,7 +1369,7 @@ impl App {
     }
 
     pub fn venue_pointer(&mut self, ev: PointerEvent) -> R<bool> {
-        if self.page != 9 || self.viewer_only {
+        if self.page != 9 || self.viewer_only || self.venue_edit.is_some() {
             return Ok(false);
         }
         let cx = ev.client_x() as f64;
@@ -1376,8 +1413,10 @@ impl App {
                             t(&u["name"]),
                             t(&u["id"])
                         )));
-                        let _ = ghost
-                            .set_attribute("style", &format!("left:{}px;top:{}px", cx + 12., cy + 12.));
+                        let _ = ghost.set_attribute(
+                            "style",
+                            &format!("left:{}px;top:{}px", cx + 12., cy + 12.),
+                        );
                         let _ = ghost.remove_attribute("hidden");
                     }
                     return Ok(true);
@@ -1455,7 +1494,11 @@ impl App {
 
         let dx = cx - drag.origin[0];
         let dy = cy - drag.origin[1];
-        let thresh = if ev.pointer_type() == "touch" { 8.0 } else { 4.0 };
+        let thresh = if ev.pointer_type() == "touch" {
+            8.0
+        } else {
+            4.0
+        };
         if !drag.moved && dx.hypot(dy) >= thresh {
             drag.moved = true;
         }
@@ -1464,10 +1507,8 @@ impl App {
             let pt = self.venue_drop_point(cx, cy);
             if ty == "pointermove" {
                 if let Some(ghost) = find("#venueGhost") {
-                    let _ = ghost.set_attribute(
-                        "style",
-                        &format!("left:{}px;top:{}px", cx + 12., cy + 12.),
-                    );
+                    let _ = ghost
+                        .set_attribute("style", &format!("left:{}px;top:{}px", cx + 12., cy + 12.));
                 }
                 if let Some(svg) = find("#venueSvg") {
                     if pt.is_some() {
@@ -1519,14 +1560,18 @@ impl App {
                         if let Some(node) = find(&format!("[data-vzone='{z_idx}']")) {
                             let tx = (nx - sx) as f64;
                             let tty = (ny - sy0) as f64 * vb_h / 1000.0;
-                            let _ = node.set_attribute("transform", &format!("translate({tx:.1},{tty:.1})"));
+                            let _ = node.set_attribute(
+                                "transform",
+                                &format!("translate({tx:.1},{tty:.1})"),
+                            );
                         }
                     }
                     VenueDragKind::ZoneResize(z_idx) => {
                         let [sx, sy0, sw, sh] = drag.start;
                         let nw = (sw + ndx).clamp(60, 1000 - sx);
                         let nh = (sh + ndy).clamp(60, 1000 - sy0);
-                        if let Some(rect_el) = find(&format!("[data-vzone='{z_idx}'] .vzone-rect")) {
+                        if let Some(rect_el) = find(&format!("[data-vzone='{z_idx}'] .vzone-rect"))
+                        {
                             let _ = rect_el.set_attribute("width", &format!("{nw:.1}"));
                             let _ = rect_el.set_attribute(
                                 "height",
@@ -1534,7 +1579,8 @@ impl App {
                             );
                         }
                         if let Some(grip) = find(&format!("[data-vresize='{z_idx}']")) {
-                            let _ = grip.set_attribute("x", &format!("{:.1}", (sx + nw) as f64 - 16.0));
+                            let _ =
+                                grip.set_attribute("x", &format!("{:.1}", (sx + nw) as f64 - 16.0));
                             let _ = grip.set_attribute(
                                 "y",
                                 &format!("{:.1}", (sy0 + nh) as f64 * vb_h / 1000.0 - 16.0),

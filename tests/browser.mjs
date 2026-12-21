@@ -115,6 +115,7 @@ try {
   await click("grip");
   await click("commit");
   check("edit", !(await p.locator("dialog").isVisible()));
+  await click("page:8");
   await click("save");
   await click("page:5");
   await p.waitForSelector('[data-do="open:0"]');
@@ -175,6 +176,10 @@ try {
   await click("edit:0");
   await p.fill("dialog [name=stock]", "300");
   await click("commit");
+  await click("catalogSave");
+  await p.waitForSelector("output:has-text('保有マスターを保存')");
+  await click("catalogImport");
+  await p.waitForSelector("output:has-text('取り込みました')");
   await click("page:1");
   await p.fill("[name=q0]", "260");
   await p.fill("[name=budget]", "60");
@@ -207,9 +212,12 @@ try {
   await click("page:5");
   await click("open:0");
   await click("page:2");
+  await click("catalogRevise");
   await click("edit:0");
-  check("snapshot", (await p.inputValue("dialog [name=stock]")) === "12");
+  check("independent catalog", (await p.inputValue("dialog [name=stock]")) === "300");
   await click("close");
+  await click("page:10");
+  check("snapshot", (await p.getAttribute("[name=qty0]", "max")) === "12");
   await click("page:1");
   await click("new");
   await click("apply");

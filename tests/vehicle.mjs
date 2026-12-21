@@ -39,6 +39,7 @@ try {
   assert.match(await p.innerText(".metrics .notice"), /未積載/);
   assert.match(await p.innerText(".metrics .bad"), /全数で重量超過 \+128 kg/);
   console.log("PASS actual and projected overload, missing items");
+  const catalogType = sample.trucks[0].type;
   for (const [type, side] of [["ウイングバン", [[0, 5000, 2200]]], ["平ボディ", []]]) {
     const data = structuredClone(sample);
     const t = data.trucks.find(t => t.id === data.vehicle);
@@ -53,7 +54,7 @@ try {
     assert(shot.equals(baseline), "Vehicle rendering changed: review rear-only assumptions");
     await click("page:3");
     await click("edit:0");
-    assert.equal(await input("type").inputValue(),type);
+    assert.equal(await input("type").inputValue(),catalogType);
     assert.equal(await input("max").inputValue(),"3000");
     assert.equal(await input("useL").inputValue(),"無");
     await click("close");
@@ -70,6 +71,10 @@ try {
   await click("edit:5");
   assert.equal(await input("g").inputValue(),"32.125");
   await click("close");
+  await click("catalogSave");
+  await p.waitForSelector("output:has-text('保有マスターを保存')");
+  await click("catalogImport");
+  await p.waitForSelector("output:has-text('取り込みました')");
   await click("page:1");
   assert.equal(await input("extra").inputValue(),"50");
   await click("apply");
@@ -110,6 +115,7 @@ try {
   await click("apply");
   await canvas.waitFor();
   await click("page:3");
+  await click("catalogRevise");
   await click("edit:0");
   await input("useL").selectOption("有");
   await input("L1").fill("6000");

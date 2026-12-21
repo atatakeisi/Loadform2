@@ -416,7 +416,7 @@ pub fn switch_dispatch(s: &mut V, target: usize) -> R {
     sync_active_dispatch(s);
     load_dispatch(s, target)
 }
-fn load_dispatch(s: &mut V, target: usize) -> R {
+pub fn load_dispatch(s: &mut V, target: usize) -> R {
     let d = s["dispatches"]
         .get(target)
         .cloned()
@@ -486,6 +486,7 @@ pub fn remove_dispatch(s: &mut V, target: usize) -> R {
     let len = arr(&s["dispatches"]).len();
     need(len > 1, "最後の1台は削除できません")?;
     need(target < len, "指定の号車が見つかりません")?;
+    s["venue_pending"] = json!(true);
     let removed_id = txt(&s["dispatches"][target]["id"]);
     if let Some(list) = s["dispatches"].as_array_mut() {
         list.remove(target);
@@ -586,9 +587,7 @@ pub fn zone_default_color(kind: &str) -> &'static str {
     }
 }
 fn valid_hex_color(s: &str) -> bool {
-    s.len() == 7
-        && s.starts_with('#')
-        && s.as_bytes()[1..].iter().all(|b| b.is_ascii_hexdigit())
+    s.len() == 7 && s.starts_with('#') && s.as_bytes()[1..].iter().all(|b| b.is_ascii_hexdigit())
 }
 pub fn find_zone_at(s: &V, x: i64, y: i64) -> Option<V> {
     arr(&s["venue_layout"]["zones"])
@@ -604,7 +603,7 @@ pub fn find_zone_at(s: &V, x: i64, y: i64) -> Option<V> {
         .cloned()
 }
 /// Syncs venue layout placements into every dispatch's quantities, unit zones, and unloading priority.
-/// Preserves existing 3D choices on dispatches whose quantities did not change.
+/// Only plans with unchanged quantities and priority inputs may be reused.
 pub fn sync_venue_to_dispatches(s: &mut V) -> R<Vec<usize>> {
     sync_active_dispatch(s);
     let items = arr(&s["venue_layout"]["items"]).to_vec();
@@ -617,8 +616,12 @@ pub fn sync_venue_to_dispatches(s: &mut V) -> R<Vec<usize>> {
         .collect();
     let is_return = t(&s["venue_layout"]["mode"]) == "return";
     let priority_phase = if is_return { 0 } else { 1 };
-    let mut per_dispatch: std::collections::HashMap<String, std::collections::HashMap<String, i64>> =
-        Default::default();
+    let order_only = s["venue_layout"]["order_only"] == true;
+    let mut reranked = HashSet::new();
+    let mut per_dispatch: std::collections::HashMap<
+        String,
+        std::collections::HashMap<String, i64>,
+    > = Default::default();
     let mut unit_zones: std::collections::HashMap<String, Vec<String>> = Default::default();
     let mut unit_min_prio: std::collections::HashMap<String, i64> = Default::default();
 
@@ -653,10 +656,13 @@ pub fn sync_venue_to_dispatches(s: &mut V) -> R<Vec<usize>> {
     if let Some(list) = s["units"].as_array_mut() {
         for u in list {
             let uid = txt(&u["id"]);
-            if let Some(zs) = unit_zones.get(&uid) {
+            if let Some(zs) = unit_zones.get(&uid).filter(|_| !order_only) {
                 u["zone"] = json!(zs.join("・"));
             }
             if let Some(&prio) = unit_min_prio.get(&uid) {
+                if n(&u["rank"][priority_phase]) != prio || u["mode"][priority_phase] == "自由" {
+                    reranked.insert(uid.clone());
+                }
                 u["rank"][priority_phase] = json!(prio.clamp(0, 9999));
                 if t(&u["mode"][priority_phase]) == "自由" {
                     u["mode"][priority_phase] = json!("優先");
@@ -675,11 +681,8 @@ pub fn sync_venue_to_dispatches(s: &mut V) -> R<Vec<usize>> {
             let mut q_changed = false;
             for uid in &unit_ids {
                 let old_val = d["q"].get(uid).map(n).unwrap_or(0);
-                let new_val = target_map
-                    .and_then(|m| m.get(uid))
-                    .copied()
-                    .unwrap_or(0);
-                if old_val != new_val {
+                let new_val = target_map.and_then(|m| m.get(uid)).copied().unwrap_or(0);
+                if old_val != new_val || (new_val > 0 && reranked.contains(uid)) {
                     q_changed = true;
                 }
                 next_q.insert(uid.clone(), json!(new_val));
@@ -704,7 +707,13 @@ pub fn reconcile_venue_from_dispatches(s: &mut V) {
     let zones: Vec<V> = arr(&s["venue_layout"]["zones"]).to_vec();
     let unit_meta: Vec<(String, String, i64)> = arr(&s["units"])
         .iter()
-        .map(|u| (txt(&u["id"]), txt(&u["zone"]), n(&u["rank"][1]).clamp(0, 99)))
+        .map(|u| {
+            (
+                txt(&u["id"]),
+                txt(&u["zone"]),
+                n(&u["rank"][1]).clamp(0, 99),
+            )
+        })
         .collect();
     let dispatches: Vec<(String, V)> = arr(&s["dispatches"])
         .iter()
@@ -776,7 +785,27 @@ pub fn reconcile_venue_from_dispatches(s: &mut V) {
             }
         }
     }
-    s["venue_layout"]["items"] = json!(items);
+    if items != arr(&s["venue_layout"]["items"]) {
+        s["venue_pending"] = json!(true);
+        if s["venue_layout"]["order_only"] == true {
+            let mut ranks = std::collections::HashMap::new();
+            for item in arr(&s["venue_layout"]["items"]) {
+                ranks.insert(txt(&item["unit_id"]), n(&item["priority"]));
+            }
+            let mut next = ranks.values().copied().max().unwrap_or(0);
+            for item in &mut items {
+                item["priority"] =
+                    json!(*ranks.entry(txt(&item["unit_id"])).or_insert_with(|| {
+                        next += 1;
+                        next
+                    }));
+            }
+        }
+        s["venue_layout"]["items"] = json!(items);
+        if s["venue_layout"]["order_only"] == true {
+            super::setup_order::initialize(s);
+        }
+    }
 }
 /// Generates starter zones (if empty) and populates markers from the current dispatches.
 pub fn populate_venue_from_dispatches(s: &mut V) -> R {
@@ -844,6 +873,8 @@ pub fn populate_venue_from_dispatches(s: &mut V) -> R {
     let zones = arr(&s["venue_layout"]["zones"]).to_vec();
     let mut zone_slot: std::collections::HashMap<String, usize> = Default::default();
     let mut new_items = vec![];
+    let phase = if s["venue_layout"]["mode"]=="return" {0} else {1};
+    let planned = arr(&s["dispatches"]).iter().any(|d|!arr(&d["choices"]).is_empty());
     for d in arr(&s["dispatches"]) {
         let did = txt(&d["id"]);
         for u in arr(&s["units"]) {
@@ -855,7 +886,10 @@ pub fn populate_venue_from_dispatches(s: &mut V) -> R {
             let uzone = t(&u["zone"]).trim();
             let z = zones
                 .iter()
-                .find(|z| !uzone.is_empty() && (uzone.contains(t(&z["name"])) || t(&z["name"]).contains(uzone)))
+                .find(|z| {
+                    !uzone.is_empty()
+                        && (uzone.contains(t(&z["name"])) || t(&z["name"]).contains(uzone))
+                })
                 .or_else(|| zones.iter().find(|z| t(&z["dispatch_id"]) == did))
                 .or_else(|| zones.first());
             let (x, y, zid, prio) = if let Some(z) = z {
@@ -880,6 +914,10 @@ pub fn populate_venue_from_dispatches(s: &mut V) -> R {
             } else {
                 (500, 500, String::new(), n(&u["rank"][1]).clamp(0, 99))
             };
+            // Expanding an existing plan on the map is not a request to change its priorities.
+            let prio = if planned {
+                if u["mode"][phase]=="自由" {0} else {n(&u["rank"][phase])}
+            } else {prio};
             new_items.push(json!({
                 "id": new_id(),
                 "unit_id": uid,
@@ -888,7 +926,7 @@ pub fn populate_venue_from_dispatches(s: &mut V) -> R {
                 "y": y.clamp(20, 980),
                 "zone_id": zid,
                 "dispatch_id": did,
-                "priority": prio.clamp(0, 99),
+                "priority": prio.clamp(0, 300),
                 "note": ""
             }));
         }
@@ -1001,7 +1039,9 @@ pub fn make_return_trip(orig: &V) -> R<V> {
                     }
                     let p = n(&entry["priority"]);
                     if p > 0 && min_p <= max_p {
-                        entry["priority"] = json!((max_p - p + min_p).clamp(1, 99));
+                        entry["priority"] = json!(
+                            (max_p - p + min_p).clamp(1, if key == "items" { 300 } else { 99 })
+                        );
                     }
                 }
             }
@@ -1096,13 +1136,34 @@ pub fn valid(mut s: V) -> R<V> {
     }
     let mut s = validate_dispatches(s)?;
     validate_venue_layout(&mut s)?;
+    if let Some(needs) = s.get("festival_needs") {
+        let needs = needs.as_object().ok_or("選出した機材数の形式が不正です")?;
+        need(
+            needs.len() <= 300
+                && needs.iter().all(|(key, q)| {
+                    arr(&s["units"])
+                        .iter()
+                        .any(|u| u["id"] == *key && range(q, 1, n(&u["stock"])))
+                }),
+            "選出した機材と在庫数を確認してください",
+        )?;
+    }
+    for key in ["venue_pending", "select_trucks"] {
+        need(
+            s.get(key).is_none_or(V::is_boolean),
+            "案件の確認状態が不正です",
+        )?;
+    }
     Ok(s)
 }
 fn validate_venue_layout(s: &mut V) -> R {
     if s.get("venue_layout").is_none() || s["venue_layout"].is_null() {
         s["venue_layout"] = default_venue_layout();
     }
-    need(s["venue_layout"].is_object(), "会場見取り図の形式が不正です")?;
+    need(
+        s["venue_layout"].is_object(),
+        "会場見取り図の形式が不正です",
+    )?;
     let vl = s["venue_layout"].as_object_mut().unwrap();
     if vl.get("mode").is_none() {
         vl.insert("mode".into(), json!("outbound"));
@@ -1202,7 +1263,7 @@ fn validate_venue_layout(s: &mut V) -> R {
                 && it["zone_id"].is_string()
                 && (zid.is_empty() || zone_ids.contains(zid))
                 && dispatch_ids.contains(did)
-                && range(&it["priority"], 0, 99)
+                && range(&it["priority"], 0, 300)
                 && it["note"].is_string()
                 && t(&it["note"]).encode_utf16().count() <= 120,
             "見取り図の機材配置データが不正です",
@@ -1278,6 +1339,16 @@ pub fn load_catalog(mut c: V) -> R<V> {
 pub fn incorporate(mut s: V, c: V) -> R<V> {
     sync_active_dispatch(&mut s);
     let mut next = c["units"].clone();
+    for u in arr(&s["units"]) {
+        let uid = t(&u["id"]);
+        let required = used_total(&s, u).max(n(&s["festival_needs"][uid]));
+        let available = arr(&next)
+            .iter()
+            .find(|v| v["id"] == uid)
+            .map(|v| n(&v["stock"]))
+            .unwrap_or(0);
+        need(required<=available,&format!("{} の使用・選出数 {required} 点に対し、元表の在庫は {available} 点です。案件を変更せず取り込みを中止しました",t(&u["name"])))?;
+    }
     for u in next.as_array_mut().unwrap() {
         if let Some(old) = arr(&s["units"]).iter().find(|v| v["id"] == u["id"]) {
             for k in ["q", "rank", "mode"] {

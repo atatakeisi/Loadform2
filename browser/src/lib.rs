@@ -11,8 +11,10 @@ mod palette;
 mod planning;
 mod relay;
 mod settings;
+mod setup_order;
 mod venue;
 mod view;
+mod workflow;
 use dom::*;
 use graphics::{Camera, Gpu};
 use model::*;
@@ -32,7 +34,16 @@ struct App {
     dirty: bool,
     modified: bool,
     saving: bool,
+    saved_version: Option<(String, i64)>,
     catalog_busy: bool,
+    revising_catalog: bool,
+    catalog_revision: u32,
+    demo_id: String,
+    inventory: V,
+    inventory_edited: bool,
+    confirmed_catalog: Option<V>,
+    catalog_ready: bool,
+    venue_edit: Option<&'static str>,
     editor: bool,
     grouped: bool,
     palette_open: bool,
@@ -70,6 +81,12 @@ struct App {
 impl App {
     fn new(s: V) -> Self {
         Self {
+            demo_id: txt(&s["case_id"]),
+            inventory: catalog(&s),
+            inventory_edited: false,
+            confirmed_catalog: None,
+            catalog_ready: false,
+            venue_edit: None,
             s,
             page: 8,
             view: 0,
@@ -79,7 +96,10 @@ impl App {
             dirty: false,
             modified: false,
             saving: false,
+            saved_version: None,
             catalog_busy: false,
+            revising_catalog: false,
+            catalog_revision: 0,
             editor: false,
             grouped: false,
             palette_open: false,
@@ -141,6 +161,8 @@ impl App {
             self.venue.sel = None;
         }
         self.venue.drag = None;
+        self.venue.map_open = false;
+        self.venue_edit = None;
         self.reset_fields();
         self.show_dispatch(s, page, dirty);
     }
@@ -159,6 +181,9 @@ impl App {
         self.undo.clear();
         self.reset_step();
         self.sel = None;
+        if self.page != page && !self.viewer_only {
+            win().scroll_to_with_x_and_y(0., 0.);
+        }
         self.page = page;
         self.field.missing_alert.clear();
         self.camera = Camera::new(s["entry"] == "右側");
@@ -173,17 +198,27 @@ impl App {
         self.require_editor()?;
         let next = import_snapshot(v)?;
         if !self.dirty || confirm("未保存の作業を置き換えますか？") {
+            self.saved_version = None;
             self.replace(next, 8, false);
             self.render()
         }
         Ok(())
     }
-    fn changed(&mut self, s: V) -> R {
+    fn catalog_locked(&self) -> bool {
+        self.confirmed_catalog.is_some() && !self.revising_catalog
+    }
+    fn change_inventory(&mut self, data: V) -> R {
         self.require_editor()?;
-        // Master edits preserve item order and quantities. Re-audit the existing placements.
-        self.replace(valid(s)?, self.page, true);
+        need(!self.catalog_locked(), "格納済みの元表は変更できません")?;
+        need(
+            self.catalog_ready && !self.catalog_busy,
+            "元表の読み込み・保存中です",
+        )?;
+        self.inventory = load_catalog(data)?;
+        self.inventory_edited = true;
+        close();
         self.render();
-        toast("変更を反映しました。寸法・仕様が変わった号車は再計算してください");
+        toast("元表を編集中です。「データを確定保存」で次のフェスに使えます");
         Ok(())
     }
     fn action(&mut self, key: &str, target: &Element) -> R {
@@ -201,17 +236,86 @@ impl App {
                 "phase" => i < 2,
                 "view" => i < VIEWS.len(),
                 "pick" => i < units(&self.s).len(),
-                "close" | "openDispatch" | "selectDispatch" | "axes" | "labels" | "listMode"
-                | "next" | "prev" | "jump" | "all" | "flow" | "play" | "plus" | "minus"
-                | "reset" | "print" | "order" | "fieldCamera" | "fieldVerifyVisual"
-                | "fieldVerifyPhoto" | "fieldResetGate" | "fieldToggle" | "fieldFilter"
-                | "fieldComplete" | "fieldExport" | "fieldHelp" | "sessionOpen"
-                | "relayPollNow" | "dismissNotice" | "venueSelectItem" | "venueSelectZone"
-                | "venueClearSel" | "venueFilterDispatch" | "venueToggleBg" | "venueZoomIn"
-                | "venueZoomOut" | "venueZoomReset" | "venueJump3d" => true,
+                "close"
+                | "openDispatch"
+                | "selectDispatch"
+                | "axes"
+                | "labels"
+                | "listMode"
+                | "next"
+                | "prev"
+                | "jump"
+                | "all"
+                | "flow"
+                | "play"
+                | "plus"
+                | "minus"
+                | "reset"
+                | "print"
+                | "order"
+                | "fieldCamera"
+                | "fieldVerifyVisual"
+                | "fieldVerifyPhoto"
+                | "fieldResetGate"
+                | "fieldToggle"
+                | "fieldFilter"
+                | "fieldComplete"
+                | "fieldExport"
+                | "fieldHelp"
+                | "sessionOpen"
+                | "relayPollNow"
+                | "dismissNotice"
+                | "venueSelectItem"
+                | "venueSelectZone"
+                | "venueClearSel"
+                | "venueFilterDispatch"
+                | "venueToggleBg"
+                | "venueZoomIn"
+                | "venueZoomOut"
+                | "venueZoomReset"
+                | "venueJump3d" => true,
                 _ => false,
             };
             need(allowed, "子機モードでは変更できません")?;
+        }
+        if !self.viewer_only {
+            if matches!(
+                a,
+                "edit" | "copy" | "add" | "commit" | "importcsv" | "catalogSave"
+            ) {
+                need(
+                    matches!(self.page, 2 | 3) && !self.catalog_locked() && !self.catalog_busy,
+                    "格納済みの元表は変更できません。新版を作成してください",
+                )?;
+            }
+            if self.relay.busy && !matches!(a, "close") {
+                return Err("中継の処理が完了するまでお待ちください".into());
+            }
+            if let Some(commit) = self.venue_edit {
+                if a == "venueCancelEdit" {
+                    self.venue_edit = None;
+                    self.render();
+                    return Ok(());
+                }
+                if matches!(a, "checkMap" | "backToGuide") {
+                    el(&format!("[data-do='{commit}']")).scroll_into_view();
+                    return Ok(());
+                }
+                if a != commit {
+                    if a == "page" && confirm("見取り図の未反映の入力を破棄して移動しますか？")
+                    {
+                        self.venue_edit = None;
+                    } else {
+                        return Err("先に見取り図の編集欄で変更を反映してください".into());
+                    }
+                }
+            }
+            if self.page == 10
+                && self.modified
+                && matches!(a, "page" | "catalogImport" | "duplicate")
+            {
+                self.apply_selection(false)?;
+            }
         }
         if self.modified
             && matches!(
@@ -233,10 +337,49 @@ impl App {
             }
         }
         match a {
+            "festival" => return self.catalog_action("festival"),
+            "truckSetup" => {
+                let mut s = self.s.clone();
+                switch_dispatch(&mut s, i)?;
+                self.show_dispatch(valid(s)?, 1, self.dirty);
+            }
+            "stageSelection" if self.page == 10 => return self.guide_selection(),
+            "setupMode" if self.page == 9 => {
+                self.venue.map_open = !self.venue.map_open;
+                self.venue.sel = None;
+                win().scroll_to_with_x_and_y(0., 0.);
+            }
+            "setupUp" => return self.move_setup(i, i.saturating_sub(1)),
+            "setupDown" => return self.move_setup(i, i.saturating_add(1)),
+            "checkMap" => return self.confirm_map(),
+            "backToGuide" => {
+                win().scroll_to_with_x_and_y(0., 0.);
+                return Ok(());
+            }
+            "showHistory" if matches!(self.page, 5 | 8) => {
+                if self.page == 8 {
+                    self.action("page:5", target)?;
+                }
+                if let Some(section) = find("#macHistory, #hist") {
+                    section.scroll_into_view();
+                }
+                return Ok(());
+            }
             "page" => {
+                if i == 10 && !self.viewer_only && self.initial_demo() {
+                    if self.confirmed_catalog.is_some() && !self.inventory_dirty() {
+                        return self.catalog_action("festival");
+                    }
+                    self.page = 2;
+                    self.render();
+                    toast("初めに機材・車両のデータを確定保存してください");
+                    return Ok(());
+                }
                 self.modified = false;
                 self.reset_step();
                 self.page = i;
+                self.venue.map_open = false;
+                win().scroll_to_with_x_and_y(0., 0.);
                 if i == 5 {
                     history::refresh(false)
                 }
@@ -246,7 +389,14 @@ impl App {
                 return Ok(());
             }
             "save" => return self.save(),
-            "open" => return self.open(self.hist.get(i).ok_or("履歴なし")?["s"].clone()),
+            "open" => {
+                let saved = self.hist.get(i).ok_or("履歴なし")?["s"].clone();
+                self.open(saved.clone())?;
+                if self.s == saved && !self.dirty {
+                    self.saved_version = Some((txt(&saved["case_id"]), n(&saved["version"])));
+                }
+                return Ok(());
+            }
             "removeVersion" => return self.remove(i),
             "sample" => return self.open(parse(SAMPLE)?),
             "restore" | "importcsv" => {
@@ -290,6 +440,7 @@ impl App {
             "applyOnly" => self.apply(true)?,
             "apply" => {
                 self.apply(false)?;
+                win().scroll_to_with_x_and_y(0., 0.);
                 return self.calculate(vec![]);
             }
             "run" => return self.calculate(vec![]),
@@ -459,6 +610,21 @@ impl App {
                 self.draw();
                 return Ok(());
             }
+            "catalogRevise"
+                if matches!(self.page, 2 | 3) && self.catalog_locked() && !self.catalog_busy =>
+            {
+                self.revising_catalog = true;
+                self.inventory = self.confirmed_catalog.clone().unwrap();
+            }
+            "catalogCancel" if self.revising_catalog && !self.catalog_busy => {
+                if self.inventory_dirty()
+                    && !confirm("未確定の変更を取り消して格納済みの版に戻りますか？")
+                {
+                    return Ok(());
+                }
+                self.revising_catalog = false;
+                self.inventory = self.confirmed_catalog.clone().unwrap();
+            }
             "edit" | "copy" | "add" => return self.edit(a, i),
             "commit" => return self.commit(),
             "addBlock" => {
@@ -554,7 +720,7 @@ impl App {
                     "現場スタッフ用・かんたん操作ガイド",
                     "<div class='quick-guide'>\
                       <div class='qg-step qg-1'><b>1. 表紙で日付・会場・車番を確認</b><p>まず開催日・会場・運搬用トラック車番（地域名＋下4桁）に間違いがないか確認します。</p></div>\
-                      <div class='qg-step qg-2'><b>2. 会場見取り図 ＆ 3D 積載図を確認</b><p>「会場見取り図」で機材を運ぶ設置場所と担当号車を確認し、トラック欄またはマーカーから「3D 積載図」へ移動して積み込み・荷降ろしの順番を確認できます。</p></div>\
+                      <div class='qg-step qg-2'><b>2. 設置順と3D積載図を確認</b><p>「設置順」または「会場見取り図」で機材の担当号車と設置の希望順を確認します。積み込み・荷降ろしの実際の順番は「3D積載図」や「作業手順書」で確認してください。</p></div>\
                       <div class='qg-step qg-3'><b>3.「現場チェック」で車番確認 ＆ 実行チェック</b><p>担当者名を入力して「車番一致を確認」を押し、積んだ機材を1点ずつタップします（送信状況が「同期済み」になったことを確認してください）。</p></div>\
                       <div class='qg-step qg-4'><b>4. 載せ忘れチェック ＆ 指揮者の更新確認</b><p>最後に「完了確認」を押して未チェックが残っていないか確認します。指揮者から計画変更の連絡があった時は、画面上部の「🔄 最新を確認」を押すと新しい版に切り替わります。</p></div>\
                       <p class='hint-box'>※ この画面は閲覧・チェック専用（変更不可）です。配置や車両の変更が必要な場合は作業指揮者へ電話・無線等で連絡してください。</p>\
@@ -584,6 +750,45 @@ impl App {
                 || (target.id() != "platePhoto" && name != "fieldStaff"))
         {
             return Ok(());
+        }
+        if self.page == 10 && !self.viewer_only && !dialog().open() && !name.is_empty() {
+            return self.selection_input(&target, &name);
+        }
+        if self.page == 9 && !self.viewer_only && !dialog().open() {
+            let commit = if name.starts_with("vItem") {
+                Some("venueSaveItem")
+            } else if name.starts_with("vZone") {
+                Some("venueSaveZone")
+            } else if matches!(name.as_str(), "venueWidthM" | "venueDepthM") {
+                Some("venueSaveDims")
+            } else {
+                None
+            };
+            if let Some(action) = commit {
+                self.venue_edit = Some(action);
+                let selector = if action == "venueSaveDims" {
+                    ".venue-inspector input, .venue-inspector select"
+                } else {
+                    "[name=venueWidthM], [name=venueDepthM]"
+                };
+                let fields = doc().query_selector_all(selector).unwrap();
+                for i in 0..fields.length() {
+                    let f: Element = fields.get(i).unwrap().unchecked_into();
+                    let _ = f.set_attribute("disabled", "");
+                }
+                let label = match action {
+                    "venueSaveDims" => "サイズ反映",
+                    "venueSaveZone" => "ゾーンを更新",
+                    _ => "変更を反映",
+                };
+                text(
+                    "#venueEditStatus",
+                    &format!("編集中です。「{label}」を押してから次へ進んでください。"),
+                );
+                text("[data-do=checkMap]", "編集欄に戻る ↓");
+                let _ = el(&format!("[data-do='{action}']")).set_attribute("data-pending", "true");
+                return Ok(());
+            }
         }
         if target.id() == "publishKeyFile" {
             if change {
@@ -734,7 +939,14 @@ pub fn start() -> Result<(), JsValue> {
     }
     on(&win(), "beforeunload", |ev| {
         event(|a| {
-            if a.dirty || a.modified || a.saving || a.catalog_busy || !a.local_failures.is_empty() {
+            if a.inventory_dirty()
+                || a.venue_edit.is_some()
+                || a.dirty
+                || a.modified
+                || a.saving
+                || a.catalog_busy
+                || !a.local_failures.is_empty()
+            {
                 ev.prevent_default();
                 ev.unchecked_ref::<web_sys::BeforeUnloadEvent>()
                     .set_return_value(" ")
@@ -806,6 +1018,7 @@ pub fn start() -> Result<(), JsValue> {
         }
         if !a.viewer_only {
             history::refresh(true);
+            history::load_inventory();
         }
         if matches!(q.as_str(), "?wing=left" | "?wing=right") {
             a.s["vehicle"] = json!("V03");

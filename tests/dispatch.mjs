@@ -57,8 +57,11 @@ try {
   await click("edit:0");
   await p.fill("[name=plate]","車番 1234");
   await click("commit");
-  // Editing the representative number must preserve the day's assignment.
+  // The independent vehicle catalog has no active dispatch. The case retains its own plate.
+  assert.equal(await p.locator(".truck-tag").count(),0);
+  await click("page:0");
   assert.match(await plate(),/10-01/);
+  await click("page:3");
   await click("edit:0");
   assert.equal(await p.inputValue("[name=plate]"),"車番 1234");
   assert.equal(await p.inputValue("[name=fleet_count]"),"2");

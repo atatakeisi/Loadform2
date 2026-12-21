@@ -42,25 +42,49 @@ async fn browser_catalog(save: Option<&str>) -> Result<Option<String>, JsValue> 
         Mode::Readonly
     };
     let tx = db.transaction_with_str_and_mode("catalog", mode)?;
-    db.close();
     let store = tx.object_store("catalog")?;
     let key = JsValue::from("base");
     if let Some(content) = save {
-        store.put_with_key(&JSON::parse(content)?, &key)?;
+        db.close();
+        let data = JSON::parse(content)?;
+        let edition = js_sys::Reflect::get(&data, &"edition".into())?;
+        // add is exclusive: two tabs editing the same edition cannot overwrite each other.
+        store.add_with_key(
+            &data,
+            if edition.as_f64() == Some(1.) {
+                &key
+            } else {
+                &edition
+            },
+        )?;
         let done = Promise::new(&mut |ok, err| {
             tx.set_oncomplete(Some(&ok));
             tx.set_onabort(Some(&err));
         });
-        JsFuture::from(done).await?;
+        JsFuture::from(done).await.map_err(|_| {
+            JsValue::from("元表を格納できません。別タブの更新や保存容量を確認してください")
+        })?;
         return Ok(None);
     }
-    let value = wait_req(&store.get(&key)?).await?;
+    let keys = wait_req(&store.get_all_keys()?).await?;
+    let newest = Array::from(&keys)
+        .iter()
+        .filter_map(|k| k.as_f64())
+        .fold(1., f64::max);
+    let read = db.transaction_with_str_and_mode("catalog", Mode::Readonly)?;
+    db.close();
+    let key = if newest > 1. {
+        JsValue::from(newest)
+    } else {
+        key
+    };
+    let value = wait_req(&read.object_store("catalog")?.get(&key)?).await?;
     if value.is_undefined() {
         return Ok(None);
     }
     Ok(Some(JSON::stringify(&value)?.into()))
 }
-async fn catalog_io(save: Option<String>) -> R<Option<V>> {
+async fn catalog_io(save: Option<String>) -> R<Option<(V, u32)>> {
     let data = if is_master_app() {
         #[cfg(target_arch = "wasm32")]
         if let Some(content) = save {
@@ -76,9 +100,35 @@ async fn catalog_io(save: Option<String>) -> R<Option<V>> {
     };
     data.map(|raw| {
         need(raw.len() <= 8_000_000, "保有マスターは8 MBまでです")?;
-        load_catalog(parse(&raw)?)
+        let data = parse(&raw)?;
+        let edition = data.get("edition").map(n).unwrap_or(1);
+        need(
+            (1..=u32::MAX as i64).contains(&edition),
+            "元表の版番号が不正です",
+        )?;
+        Ok((load_catalog(data)?, edition as u32))
     })
     .transpose()
+}
+pub fn load_inventory() {
+    spawn_local(async {
+        let result = catalog_io(None).await;
+        event(move |app| {
+            let data = result.map_err(|e| {
+                format!("元表を読み込めません。上書きを防ぐため保存を停止しました。{e}")
+            })?;
+            if let Some((base, edition)) = data {
+                app.catalog_revision = edition;
+                app.inventory = base.clone();
+                app.confirmed_catalog = Some(base);
+            }
+            app.catalog_ready = true;
+            if matches!(app.page, 2 | 3 | 8) && !dialog().open() {
+                app.render();
+            }
+            Ok(())
+        });
+    });
 }
 enum Action {
     Read,
@@ -201,7 +251,7 @@ fn start(action: Action, initial: bool) {
                         a.refresh_history_view()
                     } else if initial && !a.hist.is_empty() && matches!(a.page, 0 | 8) && !a.dirty {
                         toast(&format!(
-                            "初期デモを表示中です。保存・履歴に {} 件あります",
+                            "初期デモを表示中です。「履歴から開く」に {} 件あります",
                             a.hist.len()
                         ))
                     }
@@ -214,8 +264,11 @@ fn start(action: Action, initial: bool) {
                             a.relay.confirmed_sig = confirmed;
                         }
                         a.s["version"] = json!(ver);
+                        a.saved_version = Some((txt(&copy["case_id"]), ver));
+                        a.saving = is_master_app();
                         a.dirty = false;
                         a.render();
+                        a.reveal_active_step();
                         a.auto_load_key()
                     }
                     if is_master_app() {
@@ -308,6 +361,11 @@ fn master_save_case(s: V) {
             match result {
                 Ok(_) => {
                     toast(&format!("v{version} をブラウザと Mac に保存しました"));
+                    if a.page == 5 {
+                        a.refresh_history_view();
+                        a.reveal_active_step();
+                        a.auto_load_key();
+                    }
                     master_refresh();
                 }
                 Err(e) => {
@@ -352,10 +410,30 @@ impl App {
         self.require_editor()?;
         need(!self.catalog_busy, "保有マスターの処理中です")?;
         let save = if action == "catalogSave" {
-            let content = catalog(&self.s).to_string();
+            need(
+                self.catalog_ready,
+                "元表を読み込めていません。再起動して確認してください",
+            )?;
+            let mut seen = std::collections::HashSet::new();
+            for tr in arr(&self.inventory["trucks"]) {
+                for plate in registered(tr) {
+                    need(
+                        seen.insert(plate_key(plate)),
+                        &format!("車番 {plate} が重複しています。車種と寸法を確認してください"),
+                    )?;
+                }
+            }
+            need(!self.catalog_locked(), "格納済みの元表は変更できません")?;
+            let mut record = self.inventory.clone();
+            let edition = self
+                .catalog_revision
+                .checked_add(1)
+                .ok_or("元表の版番号上限です")?;
+            record["edition"] = json!(edition);
+            let content = record.to_string();
             need(content.len() <= 8_000_000, "保有マスターは8 MBまでです")?;
             if !confirm(
-                "この案件の車両と機材で保有マスターを更新しますか？ 全号車の使用数は含みません。",
+                &format!("機材・在庫・車番・寸法を第{edition}版として格納しますか？ 格納後は編集できません。以前の版と既存案件は保持されます。"),
             ) {
                 return Ok(());
             }
@@ -364,7 +442,28 @@ impl App {
             None
         };
         let action_is_save = save.is_some();
-        let new_case = action == "new";
+        let new_case = matches!(action, "new" | "festival");
+        let guided = action == "festival";
+        if new_case || action == "catalogImport" {
+            need(
+                !self.inventory_dirty(),
+                "データタブで編集中の元表を先に確定保存してください",
+            )?;
+        }
+        if new_case {
+            need(
+                self.confirmed_catalog.is_some(),
+                "先にデータタブで元表を確定保存してください",
+            )?;
+            if (self.dirty || self.modified || !self.relay.token.is_empty())
+                && !confirm(
+                    "新しいフェスを開くと未保存の変更と現在の配布画面は閉じます。続けますか？",
+                )
+            {
+                return Ok(());
+            }
+        }
+        let saved_catalog = self.inventory.clone();
         let snapshot = self.s.clone();
         let page = self.page;
         let edited = self.modified;
@@ -376,7 +475,18 @@ impl App {
                 app.require_editor()?;
                 let c = result.map_err(|e| format!("保有マスターの処理に失敗しました。{e}"))?;
                 if action_is_save {
-                    toast("保有マスターを保存しました");
+                    app.catalog_revision += 1;
+                    app.revising_catalog = false;
+                    app.confirmed_catalog = Some(saved_catalog);
+                    app.inventory_edited = false;
+                    if matches!(app.page, 2 | 3 | 8) && !dialog().open() {
+                        app.render();
+                        win().scroll_to_with_x_and_y(0., 0.);
+                    }
+                    toast(&format!(
+                        "保有マスターを保存しました。第{}版を格納しました",
+                        app.catalog_revision
+                    ));
                     return Ok(());
                 }
                 need(
@@ -388,8 +498,14 @@ impl App {
                     "案件が変更されました。もう一度実行してください",
                 )?;
                 if new_case {
-                    let base = c.unwrap_or_else(|| catalog(&snapshot));
+                    let (base, edition) =
+                        c.ok_or("先にデータタブで機材・車両を確定保存してください")?;
+                    app.catalog_revision = edition;
+                    app.revising_catalog = false;
+                    app.confirmed_catalog = Some(base.clone());
+                    app.inventory = base.clone();
                     let mut s = snapshot;
+                    s["catalog_edition"] = json!(edition);
                     s["trucks"] = base["trucks"].clone();
                     s["units"] = base["units"].clone();
                     s["vehicle"] = s["trucks"][0]["id"].clone();
@@ -407,11 +523,20 @@ impl App {
                     s["dispatches"] = json!([]);
                     s["active_dispatch"] = json!(0);
                     s["venue_layout"] = default_venue_layout();
-                    app.replace(valid(s)?, 1, true);
+                    s["festival_needs"] = json!({});
+                    s["venue_pending"] = json!(true);
+                    s["select_trucks"] = json!(true);
+                    app.replace(valid(s)?, if guided { 10 } else { 1 }, true);
                     app.render();
+                    win().scroll_to_with_x_and_y(0., 0.);
                 } else {
-                    let base = c.ok_or("保有マスターが未保存です")?;
-                    let next = incorporate(snapshot, base)?;
+                    let (base, edition) = c.ok_or("保有マスターが未保存です")?;
+                    let mut next = incorporate(snapshot, base.clone())?;
+                    next["catalog_edition"] = json!(edition);
+                    app.catalog_revision = edition;
+                    app.revising_catalog = false;
+                    app.confirmed_catalog = Some(base.clone());
+                    app.inventory = base;
                     if next == app.s {
                         toast("保有マスターは最新です");
                     } else if confirm("全号車に最新の在庫・仕様と標準設置場所を取り込み、配置を再検証しますか？ 寸法変更時は再計算してください。") {
@@ -427,6 +552,7 @@ impl App {
     }
     fn refresh_history_view(&mut self) {
         // Asynchronous IndexedDB and Finder results can arrive during key entry.
+        let focused = doc().active_element().and_then(|e| e.get_attribute("name"));
         let form =
             find("[name=publishKey]").map(|_| (input("publishKey"), input("relayValidUntil")));
         self.render();
@@ -434,6 +560,11 @@ impl App {
             set_value("[name=publishKey]", &key);
             set_value("[name=relayValidUntil]", &until);
             relay::key_status();
+            if let Some(name @ ("publishKey" | "relayValidUntil")) = focused.as_deref() {
+                if let Some(input) = find(&format!("[name={name}]")) {
+                    let _ = input.unchecked_ref::<web_sys::HtmlElement>().focus();
+                }
+            }
         }
     }
     pub fn retry_local(&mut self, i: usize) -> R {
@@ -453,7 +584,11 @@ impl App {
             return Ok(());
         }
         if self.modified {
-            self.apply(false)?
+            if self.page == 10 {
+                self.apply_selection(false)?;
+            } else {
+                self.apply(false)?;
+            }
         }
         self.saving = true;
         start(Action::Save(self.s.clone()), false);
@@ -471,10 +606,10 @@ impl App {
         Ok(())
     }
     pub fn history(&self) -> String {
-        let mut s = String::new();
+        let mut s = self.relay_panel();
         if is_master_app() {
             s += &format!(
-                "<section class='pad'>\
+                "<section class='pad' id='macHistory'>\
                   <div class='bar'><h2>Mac ローカルフォルダ保存（マスター）</h2>{}</div>\
                   <p class='hint-box'>保存先：<code>{}</code>（右上の「保存」を押すと自動的にこのフォルダにも JSON が記録されます）</p>",
                 b("masterOpenDir", "Finder で保存フォルダを開く"),
@@ -494,7 +629,6 @@ impl App {
             }
             s += "</section>";
         }
-        s += &self.relay_panel();
         s += &format!("<section class='pad'><h2>バックアップ・子機モード確認</h2><p>「保存」は案件・マスター・積載計画をまとめてこのブラウザ内へ記録します。自動同期はされないため、別端末への移行や保管には完全 JSON を使ってください。</p><div class='tools'>{}{}{}<a class='link' href='?mode=viewer' target='_blank' rel='noopener'>子機モード（変更不可）で開く ↗</a></div></section><section class='pad' id='hist'><h2>保存履歴</h2>",b("export","完全 JSON 出力"),b("restore","JSON 復元"),b("sample","架空例を開く"));
         for (i, row) in self.hist.iter().enumerate().rev() {
             let v = &row["s"];

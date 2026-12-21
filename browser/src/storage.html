@@ -1,6 +1,6 @@
 <section class="pad storage-guide">
   <h2>保存の仕組みとケース別の使い分け</h2>
-  <p class="storage-lead">サーバーやログイン機能を持たず、ブラウザ内（IndexedDB）だけで完結する仕組みです。入力データが外部へ送信されない代わりに、<strong>端末やブラウザをまたぐ自動同期はできません</strong>。</p>
+  <p class="storage-lead">案件の保存先はブラウザ内（IndexedDB）です。Mac アプリはローカルフォルダにも記録します。現場への発行・改訂反映では中継に案件が送信されますが、通常の保存だけでは<strong>端末やブラウザをまたぐ自動同期はできません</strong>。</p>
   <figure class="storage-diagram">
     <svg viewBox="0 0 680 190" role="img" aria-label="保存の仕組みの図解。今の端末のブラウザ内 IndexedDB に案件・マスター・配置が一斉保存され、サーバーへ外部送信も他端末への自動同期もされません。別端末へ移すときは完全 JSON 出力と JSON 復元を使います。">
       <rect x="12" y="16" width="212" height="158" rx="10" fill="#eef5ff" stroke="#8fb3e8" stroke-width="1.5"/>

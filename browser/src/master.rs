@@ -98,13 +98,14 @@ impl App {
         }
     }
     pub fn master(&self) -> String {
+        if self.catalog_locked() {
+            return format!("<details class='catalog-read'><summary>機材・在庫を確認（閲覧専用）</summary>{}</details><details class='catalog-read'><summary>トラック・車番を確認（閲覧専用）</summary>{}</details><div class='tools pick-source'>{}{}</div>",self.make_sheet("",false), self.make_sheet("",true), b("csv",if self.page==3 {"車両 CSV 出力"}else{"機材 CSV 出力"}),b(if self.page==3 {"page:2"}else{"page:3"},if self.page==3 {"機材元表へ"}else{"トラック元表へ"}));
+        }
         let mut s = format!(
             "<section><div class='head bar'><h2>{}</h2><div class='tools'>",
             TABS[self.page]
         );
         for (k, title) in [
-            ("catalogSave", "保有マスターへ反映（永続保存）"),
-            ("catalogImport", "最新の在庫・仕様をこの案件へ取り込む"),
             ("add", "新規登録"),
             ("csv", "CSV 出力"),
             ("importcsv", "CSV 取込"),
@@ -128,8 +129,10 @@ impl App {
         s + "</div></section>"
     }
     pub fn sheet(&self, search: &str) -> String {
-        let tr = self.page == 3;
-        let mut list = arr(&self.s[self.list_key()])
+        self.make_sheet(search, self.page == 3)
+    }
+    fn make_sheet(&self, search: &str, tr: bool) -> String {
+        let mut list = arr(&self.inventory[if tr { "trucks" } else { "units" }])
             .iter()
             .enumerate()
             .collect::<Vec<_>>();
@@ -149,26 +152,25 @@ impl App {
             {
                 continue;
             }
-            let summary =
-                if tr {
-                    format!(
-                        "保管 {} 台　{}<small>開口 {} × {} mm　{}</small>",
-                        u["fleet_count"],
-                        esc(&registered(u).collect::<Vec<_>>().join(" / ")),
-                        u["door"],
-                        u["high"],
-                        e(&u["side"])
-                    )
-                } else {
-                    let used = used_total(&self.s, u);
-                    format!(
-                    "保有総数（在庫）{}　使用 {used}　残 {}<small>{}　取っ手 {} / 車輪 {}</small>",
-                    u["stock"], n(&u["stock"]) - used, e(&u["zone"]),
+            let summary = if tr {
+                format!(
+                    "保管 {} 台　{}<small>開口 {} × {} mm　{}</small>",
+                    u["fleet_count"],
+                    esc(&registered(u).collect::<Vec<_>>().join(" / ")),
+                    u["door"],
+                    u["high"],
+                    e(&u["side"])
+                )
+            } else {
+                format!(
+                    "保有総数（在庫）{}<small>{}　取っ手 {} / 車輪 {}</small>",
+                    u["stock"],
+                    e(&u["zone"]),
                     arr(&u["handles"]).len(),
                     arr(&u["casters"]).len()
                 )
-                };
-            rows+=&format!("<tr><td>{}</td><td>{}<small>{} {}</small></td><td>{} × {} × {}</td><td>{}</td><td>{summary}</td><td>{}{}</td></tr>",e(&u["id"]),e(&u["name"]),e(&u["type"]),e(&u[if tr{"plate"}else{"variant"}]),u["w"],u["d"],u["h"],kg(n(&u[if tr{"max"}else{"g"}])),b(&format!("edit:{i}"),"詳細"),b(&format!("copy:{i}"),"複製"));
+            };
+            rows+=&format!("<tr><td>{}</td><td>{}<small>{} {}</small></td><td>{} × {} × {}</td><td>{}</td><td>{summary}</td><td>{}{}</td></tr>",e(&u["id"]),e(&u["name"]),e(&u["type"]),e(&u[if tr{"plate"}else{"variant"}]),u["w"],u["d"],u["h"],kg(n(&u[if tr{"max"}else{"g"}])),if self.catalog_locked(){String::new()}else{b(&format!("edit:{i}"),"詳細")},if self.catalog_locked(){String::new()}else{b(&format!("copy:{i}"),"複製")});
         }
         table("ID|名称・型|幅 × 奥行 × 高さ mm|重量 kg|仕様|操作", rows)
     }
@@ -178,7 +180,7 @@ impl App {
         let mut u = if mode == "add" {
             blank(tr)
         } else {
-            self.s[self.list_key()][i].clone()
+            self.inventory[self.list_key()][i].clone()
         };
         if mode != "edit" {
             for k in ["id", "name", "evidence", "verified"] {
@@ -266,7 +268,7 @@ impl App {
                 "運搬単位詳細"
             },
             s,
-            btn("commit", "登録して反映", "primary"),
+            btn("commit", "元表の下書きに反映", "primary"),
         );
         self.parts();
         self.diagram();
@@ -519,14 +521,14 @@ impl App {
             }
         }
         v["revision"] = json!(n(&v["revision"]) + 1);
-        let mut s = self.s.clone();
+        let mut s = self.inventory.clone();
         let list = s[self.list_key()].as_array_mut().unwrap();
         if let Some(i) = self.original {
             list[i] = v
         } else {
             list.push(v)
         }
-        self.changed(s)
+        self.change_inventory(s)
     }
 }
 fn read_blocks() -> R<Vec<V>> {

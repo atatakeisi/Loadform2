@@ -58,9 +58,6 @@ fn safe_filename(raw: &str, ext: &str) -> Result<(), String> {
     Ok(())
 }
 fn commit_file(dir: &OwnedFd, name: &str, bytes: &[u8]) -> Result<(), String> {
-    write_atomic(dir, name, bytes, RenameFlags::NOREPLACE)
-}
-fn write_atomic(dir: &OwnedFd, name: &str, bytes: &[u8], flags: RenameFlags) -> Result<(), String> {
     // A failed write can only leave an unlisted .partial file.
     let temp = format!(".{}.partial", Uuid::new_v4());
     let fd = openat(
@@ -73,7 +70,7 @@ fn write_atomic(dir: &OwnedFd, name: &str, bytes: &[u8], flags: RenameFlags) -> 
     let mut file = File::from(fd);
     file.write_all(bytes).map_err(error)?;
     file.sync_all().map_err(error)?;
-    renameat_with(dir, &temp, dir, name, flags).map_err(error)
+    renameat_with(dir, &temp, dir, name, RenameFlags::NOREPLACE).map_err(error)
 }
 fn save(folder: &str, filename: &str, ext: &str, bytes: &[u8]) -> Result<String, String> {
     safe_filename(filename, ext)?;
@@ -174,24 +171,62 @@ fn catalog_exists(root: &OwnedFd) -> Result<bool, String> {
         Err(e) => Err(error(e)),
     }
 }
-#[tauri::command]
-fn load_catalog_local() -> Result<Option<String>, String> {
-    let (_, root) = storage_root()?;
-    if !catalog_exists(&root)? {
+// The original catalog.json remains edition 1. New editions are separate, exclusive files.
+fn latest_catalog(root: &OwnedFd) -> Result<u32, String> {
+    let mut latest = u32::from(catalog_exists(root)?);
+    for entry in Dir::read_from(root).map_err(error)? {
+        let entry = entry.map_err(error)?;
+        if let Some(version) = entry
+            .file_name()
+            .to_str()
+            .ok()
+            .and_then(|s| s.strip_prefix("catalog-v"))
+            .and_then(|s| s.strip_suffix(".json"))
+            .and_then(|s| s.parse::<u32>().ok())
+        {
+            latest = latest.max(version);
+        }
+    }
+    Ok(latest)
+}
+fn catalog_name(version: u32) -> String {
+    if version == 1 {
+        CATALOG.to_string()
+    } else {
+        format!("catalog-v{version}.json")
+    }
+}
+fn read_catalog(root: &OwnedFd) -> Result<Option<String>, String> {
+    let version = latest_catalog(root)?;
+    if version == 0 {
         return Ok(None);
     }
-    read_json(case_file(&root, CATALOG)?).map(Some)
+    let raw = read_json(case_file(root, &catalog_name(version))?)?;
+    let v: serde_json::Value = serde_json::from_str(&raw).map_err(error)?;
+    if v["edition"].as_u64().unwrap_or(1) != u64::from(version) {
+        return Err("元表の版番号が一致しません".into());
+    }
+    Ok(Some(raw))
+}
+#[tauri::command]
+fn load_catalog_local() -> Result<Option<String>, String> {
+    read_catalog(&storage_root()?.1)
 }
 fn store_catalog(root: &OwnedFd, content: &str) -> Result<(), String> {
-    if content.len() as u64 > MAX_JSON
-        || !serde_json::from_str::<serde_json::Value>(content).is_ok_and(|v| {
-            v["schema"] == "loadform-catalog-v1" && v["trucks"].is_array() && v["units"].is_array()
-        })
-    {
-        return Err("8 MB 以下の保有マスター JSON が必要です".into());
+    if content.len() as u64 > MAX_JSON {
+        return Err("保有マスターは8 MBまでです".into());
     }
-    catalog_exists(root)?;
-    write_atomic(root, CATALOG, content.as_bytes(), RenameFlags::empty())
+    let v: serde_json::Value = serde_json::from_str(content).map_err(error)?;
+    if v["schema"] != "loadform-catalog-v1" || !v["trucks"].is_array() || !v["units"].is_array() {
+        return Err("保有マスター JSON が必要です".into());
+    }
+    let version = latest_catalog(root)?
+        .checked_add(1)
+        .ok_or("元表の版番号上限です")?;
+    if v["edition"].as_u64() != Some(u64::from(version)) {
+        return Err("別の版が確定済みです。元表を読み直してください".into());
+    }
+    commit_file(root, &catalog_name(version), content.as_bytes())
 }
 #[tauri::command]
 fn save_catalog_local(content: String) -> Result<(), String> {
@@ -265,15 +300,19 @@ mod tests {
         let dir = open(&path, dir_flags(), Mode::empty()).unwrap();
         let catalog = r#"{"schema":"loadform-catalog-v1","trucks":[],"units":[]}"#;
         assert!(!catalog_exists(&dir).unwrap());
-        store_catalog(&dir, catalog).unwrap();
-        let updated = format!("{catalog} ");
+        commit_file(&dir, CATALOG, catalog.as_bytes()).unwrap();
+        assert_eq!(read_catalog(&dir).unwrap().as_deref(), Some(catalog));
+        let updated = catalog.replace(r#""units":[]"#, r#""units":[],"edition":2"#);
         store_catalog(&dir, &updated).unwrap();
         assert!(store_catalog(&dir, "{}").is_err());
         assert!(store_catalog(&dir, &" ".repeat(MAX_JSON as usize + 1)).is_err());
         assert_eq!(
             read_json(case_file(&dir, CATALOG).unwrap()).unwrap(),
-            updated
+            catalog
         );
+        assert_eq!(read_catalog(&dir).unwrap(), Some(updated.clone()));
+        assert!(store_catalog(&dir, &updated).is_err());
+        assert_eq!(read_catalog(&dir).unwrap(), Some(updated));
         let nested = subdir(&dir, "nested").unwrap();
         std::os::unix::fs::symlink("../catalog.json", path.join("nested/catalog.json")).unwrap();
         assert!(store_catalog(&nested, catalog).is_err());

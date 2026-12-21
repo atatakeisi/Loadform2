@@ -82,7 +82,7 @@ impl App {
     pub fn csv_preview(&mut self) {
         let tr = self.page == 3;
         let head = &self.source[0];
-        let mut seen = arr(&self.s[self.list_key()])
+        let mut seen = arr(&self.inventory[self.list_key()])
             .iter()
             .map(|x| txt(&x["id"]))
             .collect::<HashSet<_>>();
@@ -133,12 +133,12 @@ impl App {
     pub fn accept(&mut self) -> R {
         self.csv_preview();
         need(!self.imports.is_empty(), "追加可能行なし")?;
-        let mut s = self.s.clone();
+        let mut s = self.inventory.clone();
         s[self.list_key()]
             .as_array_mut()
             .unwrap()
             .extend(self.imports.clone());
-        self.changed(s)
+        self.change_inventory(s)
     }
     pub fn export(&self, kind: &str) -> R {
         let s = &self.s;
@@ -220,7 +220,7 @@ impl App {
                     .map(|x| x.0.to_string())
                     .chain(["注記".into()])
                     .collect()];
-                for x in arr(&s[self.list_key()]) {
+                for x in arr(&self.inventory[self.list_key()]) {
                     rows.push(
                         fields(tr)
                             .iter()

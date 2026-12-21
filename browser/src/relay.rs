@@ -15,7 +15,7 @@ pub struct RelayState {
     pub edition: i64,
     pub updated_at: String,
     pub update_notice: String,
-    published_snapshot: V,
+    published_sig: String,
     events: Vec<V>,
     pending: Vec<V>,
     last_sync: String,
@@ -132,7 +132,7 @@ impl App {
     pub fn relay_needs_update(&self) -> bool {
         !self.relay.token.is_empty()
             && !self.viewer_only
-            && (self.dirty || self.relay.published_snapshot != self.s)
+            && self.relay.published_sig != self.case_confirm_sig()
     }
     pub fn viewer_sync_controls(&self) -> String {
         if !self.viewer_only || self.relay.key.is_empty() {
@@ -178,57 +178,40 @@ impl App {
         )
     }
     fn case_confirm_sig(&self) -> String {
-        let s = &self.s;
-        let mut parts = vec![
-            txt(&s["date"]),
-            txt(&s["time"]),
-            txt(&s["name"]),
-            txt(&s["venue"]),
-            txt(&s["address"]),
-            txt(&s["team"]),
-            txt(&s["leader"]),
-            txt(&s["case_id"]),
-        ];
-        for d in arr(&s["dispatches"]) {
-            let sel = id(&d["selected"]);
-            let plan = &d["choices"][sel]["plan"];
-            parts.push(format!(
-                "{}:{}:{}:{}:{}",
-                t(&d["id"]),
-                t(&d["vehicle"]),
-                dispatch_plate(s, d),
-                d["q"],
-                plan
-            ));
+        // All dispatches are already synchronized. Ignore only the active edit
+        // buffer and the local save counter when checking the reviewed content.
+        let mut snapshot = self.s.clone();
+        for k in [
+            "version",
+            "active_dispatch",
+            "choices",
+            "selected",
+            "vehicle",
+            "entry",
+            "extra",
+            "edges",
+        ] {
+            snapshot.as_object_mut().unwrap().remove(k);
         }
-        let vl = &s["venue_layout"];
-        let bg = t(&vl["bg_image"]);
-        let bg_sig = if bg.len() <= 64 {
-            bg.to_string()
-        } else {
-            format!("{}:{}:{}", bg.len(), &bg[..32], &bg[bg.len() - 32..])
-        };
-        parts.push(format!(
-            "vl:{}:{}:{}:{}:{}:{}:{}",
-            t(&vl["mode"]),
-            n(&vl["width_m"]),
-            n(&vl["depth_m"]),
-            n(&vl["bg_opacity"]),
-            bg_sig,
-            vl["zones"],
-            vl["items"]
-        ));
-        parts.join("|")
+        for u in snapshot["units"].as_array_mut().unwrap() {
+            u.as_object_mut().unwrap().remove("q");
+        }
+        snapshot.to_string()
     }
     fn dispatches_ready(&self) -> bool {
-        let s = &self.s;
-        !arr(&s["dispatches"]).is_empty()
-            && arr(&s["dispatches"]).iter().all(|d| {
-                let c = &d["choices"][id(&d["selected"])];
-                planning::full(c)
-                    && !arr(&c["plan"]["boxes"]).is_empty()
-                    && !dispatch_plate(s, d).is_empty()
+        self.preparation_issue().is_none()
+    }
+    fn saved_for_field(&self) -> bool {
+        !self.dirty
+            && !self.modified
+            && !self.saving
+            && self.saved_version.as_ref().is_some_and(|(case, version)| {
+                self.s["case_id"] == *case && self.s["version"] == *version
             })
+            && !self
+                .local_failures
+                .iter()
+                .any(|v| v["case_id"] == self.s["case_id"] && v["version"] == self.s["version"])
     }
     pub fn relay_review_modal(&self) -> R {
         self.require_editor()?;
@@ -290,6 +273,19 @@ impl App {
         );
         Ok(())
     }
+    pub fn reveal_active_step(&self) {
+        if self.page == 5 {
+            if let Some(step) = find(".wizard-active") {
+                let bounds = step.get_bounding_client_rect();
+                if bounds.top() < 0.
+                    || bounds.bottom() + 80.
+                        > win().inner_height().unwrap().as_f64().unwrap_or_default()
+                {
+                    step.scroll_into_view();
+                }
+            }
+        }
+    }
     pub fn relay_confirm(&mut self) -> R {
         self.require_editor()?;
         need(
@@ -299,7 +295,8 @@ impl App {
         self.relay.confirmed_sig = self.case_confirm_sig();
         close();
         self.render();
-        if self.dirty {
+        self.reveal_active_step();
+        if !self.saved_for_field() {
             toast("STEP 2 で保存してください");
         } else {
             self.auto_load_key();
@@ -315,7 +312,7 @@ impl App {
     fn key_unlocked(&self) -> bool {
         !self.viewer_only
             && self.page == 5
-            && !self.dirty
+            && self.saved_for_field()
             && !self.relay.busy
             && (self.relay.token.is_empty() || self.relay_needs_update())
             && self.relay.confirmed_sig == self.case_confirm_sig()
@@ -407,11 +404,7 @@ impl App {
             esc(&self.relay.field_code),
             btn("relayCopyCode", "確認コードをコピー", "primary")
         );
-        modal(
-            &title,
-            body,
-            btn("close", "閉じる", "primary"),
-        );
+        modal(&title, body, btn("close", "閉じる", "primary"));
         Ok(())
     }
     fn set_clock(&mut self, data: &V, start: f64) -> R {
@@ -752,7 +745,7 @@ impl App {
             "先に STEP 1 の最終確認を完了してください",
         )?;
         need(
-            !self.dirty,
+            self.saved_for_field() && self.dispatches_ready(),
             "先に STEP 2 で保存して確定版を作成してください",
         )?;
         need(
@@ -822,7 +815,7 @@ impl App {
                 a.relay.edition = n(&data["edition"]).max(1);
                 a.relay.updated_at = txt(&data["updated_at"]);
                 a.relay.last_sync = txt(&data["updated_at"]);
-                a.relay.published_snapshot = next.clone();
+                a.relay.published_sig = a.case_confirm_sig();
                 a.relay.events.clear();
                 a.relay.revision = 0;
                 a.relay.share_url = format!("{public_base}?session={}", a.relay.token);
@@ -853,7 +846,7 @@ impl App {
             "先に STEP 1 の最終確認を完了してください",
         )?;
         need(
-            !self.dirty,
+            self.saved_for_field() && self.dispatches_ready(),
             "先に STEP 2 で保存して確定版を作成してください",
         )?;
         need(
@@ -913,7 +906,7 @@ impl App {
                 a.relay.updated_at = txt(&data["updated_at"]);
                 a.relay.valid_until = txt(&data["valid_until"]);
                 a.relay.last_sync = txt(&data["updated_at"]);
-                a.relay.published_snapshot = next.clone();
+                a.relay.published_sig = a.case_confirm_sig();
                 a.relay.events.clear();
                 a.relay.revision = 0;
                 a.relay.status.clear();
@@ -1010,7 +1003,7 @@ impl App {
         let cur_ed = self.relay.edition.max(1);
         let next_ed = if issued { cur_ed + 1 } else { 1 };
         let step1_done = ready && self.relay.confirmed_sig == self.case_confirm_sig();
-        let step2_done = step1_done && !self.dirty;
+        let step2_done = step1_done && self.saved_for_field();
         let step3_done = issued && !needs_update;
         let until = if issued && !self.relay.valid_until.is_empty() {
             self.relay.valid_until.clone()
@@ -1028,10 +1021,31 @@ impl App {
             String::new()
         };
 
+        let guidance = if step3_done {
+            "発行済みです。配布用のURLと確認コードは下の「STEP 4」でコピーできます。"
+        } else if !ready {
+            "上の確認事項を修正すると、最終確認に進めます。"
+        } else if !step1_done {
+            "次は最終確認です。日付・会場・車番を確認してから、保存と子機への反映に進みます。"
+        } else if self
+            .local_failures
+            .iter()
+            .any(|v| v["case_id"] == self.s["case_id"] && v["version"] == self.s["version"])
+        {
+            "Macへの保存が完了していません。上の「再試行」で保存してください。"
+        } else if self.saving {
+            "保存中です。完了までお待ちください。"
+        } else if !step2_done {
+            "次は確定版を保存します。保存が完了すると発行キーの欄が使えます。"
+        } else if needs_update {
+            "次は発行キーを確認し、同じURLに変更を反映します。"
+        } else {
+            "次は有効期限と発行キーを確認して、現場リンクを発行します。"
+        };
         let mut out = format!(
             "<section class='pad relay-panel'>\
-              <div class='bar'><h2>現場リンクの発行・改訂反映と進捗確認（誤操作防止ステップ）</h2><span class='pill'>{}</span></div>\
-              <p class='hint-box'>上から 1 つずつ完了しないと次のステップは操作できない（薄くロックされる）仕組みです。通信量を抑えるため、同期は「最新を確認」のオンデマンド方式です。</p>\
+              <div class='bar'><h2>子機への配布と進捗確認</h2><span class='pill'>{}</span></div>\
+              <p class='hint-box'>{guidance}</p>\
               {draft_notice}\
               <div class='wizard-steps'>",
             esc(&base)
@@ -1041,7 +1055,7 @@ impl App {
         let step1_state = if step1_done || step3_done {
             "<span class='pass'>✓ 最終確認済み</span>"
         } else if !ready {
-            "<span class='bad'>未完了（全号車の車番・全数配置が必要）</span>"
+            "<span class='bad'>未完了（上の確認事項を修正）</span>"
         } else {
             "<span class='notice'>要確認</span>"
         };
@@ -1051,7 +1065,7 @@ impl App {
               <p>誤認防止のため、ポップアップで確定内容を順番に確認してから次へ進みます。</p>\
               <div class='tools'>{}</div>\
             </div>",
-            if step1_done || step3_done { "wizard-done" } else { "wizard-active" },
+            if step1_done || step3_done { "wizard-done" } else if ready { "wizard-active" } else { "wizard-locked" },
             if ready {
                 btn(
                     "relayReview",
@@ -1063,7 +1077,7 @@ impl App {
                     if step1_done || step3_done { "" } else { "primary" },
                 )
             } else {
-                btn("page:1", "案件・条件で全号車の配置を完了する →", "primary")
+                String::new()
             }
         );
 
@@ -1081,7 +1095,7 @@ impl App {
         };
         let save_btn = if step2_locked {
             "<button type='button' disabled>保存して確定版を作る</button>".to_string()
-        } else if self.dirty {
+        } else if !self.saved_for_field() {
             btn("save", "保存して確定版を作る →", "primary")
         } else {
             b("save", "別版として追加保存")
@@ -1152,7 +1166,9 @@ impl App {
             let pub_btn = if self.relay.busy {
                 format!("<button type='button' disabled>{label_busy}</button>")
             } else if step3_locked {
-                format!("<button type='button' data-do='{action_id}' disabled>{label_ready}</button>")
+                format!(
+                    "<button type='button' data-do='{action_id}' disabled>{label_ready}</button>"
+                )
             } else {
                 btn(action_id, &label_ready, "primary")
             };

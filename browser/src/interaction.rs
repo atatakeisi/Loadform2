@@ -13,7 +13,7 @@ pub struct Drag {
 }
 impl App {
     pub fn pointer(&mut self, ev: PointerEvent) -> R {
-        if self.venue_pointer(ev.clone())? {
+        if self.setup_pointer(&ev)? || self.venue_pointer(ev.clone())? {
             return Ok(());
         }
         let x = ev.client_x() as f64;

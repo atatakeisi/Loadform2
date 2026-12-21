@@ -39,7 +39,7 @@ try {
       card.dataset.card = "0";
       card.setAttribute("aria-disabled", "false");
       document.body.append(card);
-      for (const action of ["palette", "place:0", "unload:0", "catalogSave", "catalogImport", "page:1", "applyOnly", "returnTrip", "relayUpdate", "venueAddZone:0", "venueAddItem:0", "venueDeleteItem", "venueUploadBg"]) {
+      for (const action of ["palette", "place:0", "unload:0", "catalogSave", "catalogImport", "page:1", "applyOnly", "returnTrip", "relayUpdate", "venueAddZone:0", "venueAddItem:0", "venueDeleteItem", "venueUploadBg", "festival", "page:10", "stageSelection", "checkMap", "truckSetup:0"]) {
         card.dataset.do = action;
         card.click();
       }
@@ -324,6 +324,7 @@ try {
   await click(mac, "returnTrip");
   await mac.waitForSelector("h1:has-text('撤収便')");
   await click(mac, "page:1");
+  mac.once("dialog", d => d.accept());
   await click(mac, "new");
   await mac.waitForSelector("#stockSum0:has-text('0 / 37')");
   assert.deepEqual(errors, []);
