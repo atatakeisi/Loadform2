@@ -182,6 +182,36 @@ a:hover { text-decoration: underline; }
   font-size: 12.5px;
   font-weight: 600;
 }
+.dl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffffff;
+  background: linear-gradient(180deg, #275ee8 0%, #1947bd 100%);
+  border: 1px solid #163fa8;
+  border-bottom: 3px solid #102e7d;
+  box-shadow: 0 3px 8px #1947bd2b;
+  text-decoration: none;
+}
+.dl-btn:hover {
+  background: linear-gradient(180deg, #1f53d6 0%, #133ba3 100%);
+  color: #ffffff;
+  text-decoration: none;
+}
+.dl-btn-web {
+  background: linear-gradient(180deg, #17805c 0%, #0f5f43 100%);
+  border-color: #0d523a;
+  border-bottom-color: #083b29;
+  box-shadow: 0 3px 8px #0f5f432b;
+}
+.dl-btn-web:hover {
+  background: linear-gradient(180deg, #136f4f 0%, #0b4d36 100%);
+}
 
 /* Section container */
 .sec {
@@ -489,23 +519,25 @@ footer {
   <section class="url-grid" aria-label="ダウンロードとアクセス URL">
     <div class="url-card url-card-mac">
       <h2>Mac 版マスターアプリ（ダウンロード）<span class="role-tag">指揮者用・編集可</span></h2>
+      <a class="dl-btn" href="https://github.com/atatakeisi/Loadform2/releases/download/v0.4.2/Loadform-2-Master-0.4.2-macOS-arm64.zip">⬇ Mac 版マスターアプリ v0.4.2 をダウンロード（.zip）</a>
       <div class="url-box">
-        <span>配布ページ：</span>
-        <a href="https://github.com/atatakeisi/Loadform2/releases" target="_blank" rel="noopener">https://github.com/atatakeisi/Loadform2/releases</a>
+        <span>直リンク：</span>
+        <a href="https://github.com/atatakeisi/Loadform2/releases/download/v0.4.2/Loadform-2-Master-0.4.2-macOS-arm64.zip">https://github.com/atatakeisi/Loadform2/releases/download/v0.4.2/Loadform-2-Master-0.4.2-macOS-arm64.zip</a>
       </div>
       <p class="url-note">
-        <strong>対象：</strong>macOS（Apple Silicon 等）向けローカルアプリ <code>Loadform 2 Master 0.4.2.app</code>。<br>
-        初期マスタ格納・案件作成・3D 検証・現場リンク発行・当日の改訂配信を一手に担います。<br>
-        ※ GitHub Releases へ配布パッケージ公開前は、リポジトリからローカルビルド（<code>master/target/release/bundle/macos/</code>）または <code>~/Applications/</code> のアプリを使用します。
+        <strong>対象：</strong>macOS（Apple Silicon / arm64）向け <code>Loadform 2 Master.app</code>（v0.4.2）。解凍後、<code>アプリケーション</code> フォルダへ移して起動します。<br>
+        <strong>初回起動メモ：</strong>未公証の試作アプリのため警告が出た場合は、アプリを右クリック→「開く」（または「システム設定 → プライバシーとセキュリティ → このまま開く」）で起動してください。
       </p>
       <div class="url-sublinks">
+        <a href="https://github.com/atatakeisi/Loadform2/releases/tag/v0.4.2" target="_blank" rel="noopener">リリース詳細（v0.4.2） ↗</a>
         <a href="https://github.com/atatakeisi/Loadform2" target="_blank" rel="noopener">GitHub リポジトリ ↗</a>
-        <span>ローカル保存先：<code>~/Documents/Loadform2/</code></span>
+        <span>保存先：<code>~/Documents/Loadform2/</code></span>
       </div>
     </div>
 
     <div class="url-card url-card-web">
       <h2>Web 版 子機（現場スタッフ用 URL）<span class="role-tag">閲覧・チェック専用</span></h2>
+      <a class="dl-btn dl-btn-web" href="https://atatakeisi.github.io/Loadform2/?mode=viewer" target="_blank" rel="noopener">📱 Web 版 子機画面を開く（デモ・閲覧専用） ↗</a>
       <div class="url-box">
         <span>公開 URL：</span>
         <a href="https://atatakeisi.github.io/Loadform2/" target="_blank" rel="noopener">https://atatakeisi.github.io/Loadform2/</a>

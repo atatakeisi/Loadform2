@@ -1,6 +1,6 @@
 # Loadform 2
 
-[ブラウザで開く](https://atatakeisi.github.io/Loadform2/) ｜ [全体運用マニュアル（1枚説明書）](https://atatakeisi.github.io/Loadform2/manual.html) ｜ [詳細操作ガイド](https://atatakeisi.github.io/Loadform2/guide.html) ｜ [形式検証の対象と限界](formal/README.md)
+[ブラウザで開く](https://atatakeisi.github.io/Loadform2/) ｜ [全体運用マニュアル（1枚説明書）](https://atatakeisi.github.io/Loadform2/manual.html) ｜ [Mac マスター版ダウンロード (v0.4.2)](https://github.com/atatakeisi/Loadform2/releases/download/v0.4.2/Loadform-2-Master-0.4.2-macOS-arm64.zip) ｜ [詳細操作ガイド](https://atatakeisi.github.io/Loadform2/guide.html) ｜ [形式検証の対象と限界](formal/README.md)
 
 音響機材の積み込みと荷降ろしを、架空の車両と機材で試すブラウザアプリです。**試作・実運搬不可。** 床置きで、後方または左右いずれかの開口から直進する条件を扱います。固定方法、荷崩れ、軸重、人体動作、法令適合は判定しません。探索は有限回で、最適解や全数積載の可否を一般に保証しません。
 
