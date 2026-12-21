@@ -39,7 +39,7 @@ try {
       card.dataset.card = "0";
       card.setAttribute("aria-disabled", "false");
       document.body.append(card);
-      for (const action of ["palette", "place:0", "unload:0", "catalogSave", "catalogImport", "page:1", "applyOnly"]) {
+      for (const action of ["palette", "place:0", "unload:0", "catalogSave", "catalogImport", "page:1", "applyOnly", "returnTrip", "relayUpdate"]) {
         card.dataset.do = action;
         card.click();
       }
@@ -216,12 +216,34 @@ try {
   assert.equal(await p.locator(".field-gate .pass").count(), 0);
   await click(master, "relayPollNow");
   await master.waitForSelector(".relay-status-grid:has-text('2 件')");
+  // In-place edition 2 push on the same URL / confirmation code.
+  await click(master, "page:1");
+  await field(master, "dispatchPlate").fill("代車 90-02");
+  await click(master, "applyOnly");
+  await click(master, "page:5");
+  await master.waitForSelector(".edition-draft-note");
+  await click(master, "relayReview");
+  await click(master, "relayConfirm");
+  await master.locator(".wizard-step [data-do=save]").click();
+  await master.waitForSelector(".title .pill:text-is('v3')");
+  await chooseKey(secret + "\n");
+  await click(master, "relayUpdate");
+  await master.waitForSelector("dialog:has-text('第2版')");
+  await click(master, "close");
+  await master.waitForSelector(".relay-status-grid:has-text('第2版')");
+  // Viewer pulls edition 2 on demand without changing URL or confirmation code.
+  await click(p, "relayPollNow");
+  await p.waitForSelector(".edition-banner:has-text('第2版')");
+  assert.match(await p.innerText(".field-plate-box"), /90-02/);
+  assert.equal(await p.locator(".field-check-row.checked").count(), 0);
+  await click(p, "dismissNotice");
+  assert.equal(await p.locator(".edition-banner").count(), 0);
   await click(master, "page:1");
   await click(master, "duplicate");
   await click(master, "page:5");
   assert.equal(await master.locator(".relay-issued").count(), 0);
   await verify("担当C");
-  for (let i = 1; i < 16; i++) await click(p, "fieldToggle:" + i);
+  for (let i = 0; i < 16; i++) await click(p, "fieldToggle:" + i);
   await click(p, "fieldComplete");
   await p.waitForSelector(".field-done");
   await click(p, "fieldToggle:1");
@@ -291,6 +313,9 @@ try {
   assert(base.units.every(u => u.q === 0));
   assert(!("dispatches" in base));
   await mac.evaluate(() => { window.testCatalog.units[0].stock = 37; });
+  await click(mac, "page:1");
+  await click(mac, "returnTrip");
+  await mac.waitForSelector("h1:has-text('撤収便')");
   await click(mac, "page:1");
   await click(mac, "new");
   await mac.waitForSelector("#stockSum0:has-text('0 / 37')");

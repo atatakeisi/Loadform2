@@ -520,6 +520,83 @@ pub fn move_overflow_to_next_dispatch(s: &mut V) -> R<usize> {
     load_dispatch(s, target)?;
     Ok(total_moved)
 }
+pub fn make_return_trip(orig: &V) -> R<V> {
+    let mut s = orig.clone();
+    sync_active_dispatch(&mut s);
+    let base_name = t(&s["name"]).trim();
+    let new_name = if let Some(stripped) = base_name.strip_suffix("（撤収便）") {
+        format!("{stripped}（往路）")
+    } else if let Some(stripped) = base_name.strip_suffix("（往路）") {
+        format!("{stripped}（撤収便）")
+    } else {
+        format!("{base_name}（撤収便）")
+    };
+    s["name"] = json!(new_name);
+    s["version"] = json!(1);
+    s["case_id"] = json!(new_id());
+
+    let mut min_r = [i64::MAX; 2];
+    let mut max_r = [i64::MIN; 2];
+    for u in arr(&s["units"]) {
+        for k in 0..2 {
+            let r = n(&u["rank"][k]);
+            min_r[k] = min_r[k].min(r);
+            max_r[k] = max_r[k].max(r);
+        }
+    }
+    if let Some(list) = s["units"].as_array_mut() {
+        for u in list {
+            let r0 = n(&u["rank"][0]);
+            let r1 = n(&u["rank"][1]);
+            let m0 = u["mode"][0].clone();
+            let m1 = u["mode"][1].clone();
+            let new_r0 = if min_r[1] <= max_r[1] {
+                (max_r[1] - r1 + min_r[1]).clamp(0, 9999)
+            } else {
+                r1
+            };
+            let new_r1 = if min_r[0] <= max_r[0] {
+                (max_r[0] - r0 + min_r[0]).clamp(0, 9999)
+            } else {
+                r0
+            };
+            u["rank"] = json!([new_r0, new_r1]);
+            u["mode"] = json!([m1, m0]);
+        }
+    }
+
+    let reverse_edges = |edges: &V| -> V {
+        let rev = |list: &[V]| -> Vec<V> {
+            list.iter()
+                .map(|p| json!([p[1].clone(), p[0].clone()]))
+                .collect()
+        };
+        json!([rev(arr(&edges[1])), rev(arr(&edges[0]))])
+    };
+    let reverse_choices = |choices: &mut V| {
+        if let Some(list) = choices.as_array_mut() {
+            for c in list {
+                let o0: Vec<V> = arr(&c["plan"]["order"][1]).iter().rev().cloned().collect();
+                let o1: Vec<V> = arr(&c["plan"]["order"][0]).iter().rev().cloned().collect();
+                c["plan"]["order"] = json!([o0, o1]);
+                if c.get("pins").is_some() {
+                    c["pins"] = json!([]);
+                }
+            }
+        }
+    };
+
+    let active = id(&s["active_dispatch"]);
+    if let Some(dispatches) = s["dispatches"].as_array_mut() {
+        for d in dispatches {
+            d["id"] = json!(new_id());
+            d["edges"] = reverse_edges(&d["edges"]);
+            reverse_choices(&mut d["choices"]);
+        }
+    }
+    load_dispatch(&mut s, active)?;
+    valid(s)
+}
 pub fn plate_parts(plate: &str) -> (&str, &str) {
     let trimmed = plate.trim();
     if let Some((head, tail)) = trimmed.rsplit_once(|c: char| c.is_whitespace() || c == '　') {
@@ -1075,5 +1152,48 @@ mod tests {
             false,
         );
         assert_eq!(results[0]["report"]["extent"], 1560);
+    }
+    #[test]
+    fn return_trip_reverses_orders_and_passes_audit() {
+        let mut s = valid(parse(SAMPLE).unwrap()).unwrap();
+        // Add an explicit unloading dependency edge matching the existing valid plan.
+        let out_o1 = arr(&s["choices"][0]["plan"]["order"][1]).to_vec();
+        let out_o0 = arr(&s["choices"][0]["plan"]["order"][0]).to_vec();
+        let a = units(&s);
+        let first_id = txt(&a[id(&out_o1[0])]["id"]);
+        let last_id = txt(&a[id(out_o1.last().unwrap())]["id"]);
+        if first_id != last_id {
+            s["edges"][1] = json!([[first_id, last_id]]);
+            s = valid(s).unwrap();
+        }
+        let ret = make_return_trip(&s).unwrap();
+        assert_eq!(ret["version"], 1);
+        assert_ne!(ret["case_id"], s["case_id"]);
+        assert!(t(&ret["name"]).ends_with("（撤収便）"));
+        assert_ne!(ret["dispatches"][0]["id"], s["dispatches"][0]["id"]);
+        assert_ne!(ret["dispatches"][1]["id"], s["dispatches"][1]["id"]);
+        // Both dispatches preserve boxes and pass independent audit under reversed loading/unloading.
+        for i in 0..arr(&ret["dispatches"]).len() {
+            let d = &ret["dispatches"][i];
+            let c = &d["choices"][id(&d["selected"])];
+            assert_eq!(c["report"]["hard"], true);
+            assert_eq!(arr(&c["report"]["missing"]).len(), 0);
+            assert_eq!(
+                c["plan"]["boxes"],
+                s["dispatches"][i]["choices"][id(&s["dispatches"][i]["selected"])]["plan"]["boxes"]
+            );
+        }
+        let ret_o0: Vec<V> = arr(&ret["choices"][0]["plan"]["order"][0]).to_vec();
+        let ret_o1: Vec<V> = arr(&ret["choices"][0]["plan"]["order"][1]).to_vec();
+        assert_eq!(ret_o0, out_o1.iter().rev().cloned().collect::<Vec<_>>());
+        assert_eq!(ret_o1, out_o0.iter().rev().cloned().collect::<Vec<_>>());
+        if first_id != last_id {
+            assert_eq!(ret["edges"][0], json!([[last_id, first_id]]));
+        }
+        // Round-trip toggle switches label back to outbound and keeps validity.
+        let back = make_return_trip(&ret).unwrap();
+        assert!(t(&back["name"]).ends_with("（往路）"));
+        assert_eq!(back["choices"][0]["plan"]["order"][0], json!(out_o0));
+        assert_eq!(back["choices"][0]["plan"]["order"][1], json!(out_o1));
     }
 }

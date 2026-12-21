@@ -208,9 +208,11 @@ fn start(action: Action, initial: bool) {
                 }
                 Action::Save(copy) => {
                     if a.s == copy && !a.modified {
-                        let confirmed = std::mem::take(&mut a.relay.confirmed_sig);
-                        a.detach_session();
-                        a.relay.confirmed_sig = confirmed;
+                        if !a.relay.token.is_empty() && a.relay.case_id != t(&a.s["case_id"]) {
+                            let confirmed = std::mem::take(&mut a.relay.confirmed_sig);
+                            a.detach_session();
+                            a.relay.confirmed_sig = confirmed;
+                        }
                         a.s["version"] = json!(ver);
                         a.dirty = false;
                         a.render();

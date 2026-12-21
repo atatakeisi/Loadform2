@@ -24,11 +24,12 @@
     (location.hostname === "127.0.0.1" &&
       location.protocol === "http:" &&
       location.origin === base);
-  async function call(path, key, body, revision) {
+  async function call(path, key, body, revision, edition) {
     if (!validOrigin) throw Error("中継先が未設定です");
     const headers = { Authorization: "Bearer " + key };
     if (body) headers["Content-Type"] = "application/json";
     if (revision != null) headers["X-Revision"] = String(revision);
+    if (edition != null) headers["X-Edition"] = String(edition);
     const response = await fetch(base + "/api/sessions" + path, {
       method: body ? "POST" : "GET",
       headers,
@@ -53,7 +54,7 @@
       .filter(([, v]) => v)
       .map(([k, v]) => [k, JSON.parse(v)]);
   let lastTime = 0;
-  const drain = async (id, key, revision) => {
+  const drain = async (id, key, revision, edition) => {
     const path = "/" + id + "/events";
     let rejected = "";
     for (const [k, ev] of pending(id)) {
@@ -65,7 +66,7 @@
       }
       localStorage.removeItem(k);
     }
-    const res = await call(path, key, null, rejected ? null : revision);
+    const res = await call(path, key, null, rejected ? null : revision, edition);
     res.data.rejected = rejected;
     return JSON.stringify(res);
   };
@@ -78,9 +79,16 @@
           valid_until: expiry,
         }),
       ),
+    update: async (id, key, snapshot, expiry) =>
+      JSON.stringify(
+        await call("/" + id + "/update", key, {
+          case_snapshot: JSON.parse(snapshot),
+          valid_until: expiry,
+        }),
+      ),
     open: async (id, key) => JSON.stringify(await call("/" + id, key)),
-    monitor: async (id, key, revision) =>
-      JSON.stringify(await call("/" + id + "/monitor", key, null, revision)),
+    monitor: async (id, key, revision, edition) =>
+      JSON.stringify(await call("/" + id + "/monitor", key, null, revision, edition)),
     pending: (id) => JSON.stringify(pending(id).map(([, { gate_id, ...ev }]) => ev)),
     enqueue: (id, event) => {
       const ev = JSON.parse(event);
@@ -88,10 +96,10 @@
       lastTime = Math.max(Date.now(), lastTime + 1, Number(last || 0) + 1);
       localStorage.setItem(prefix(id) + lastTime + ":" + ev.event_id, event);
     },
-    sync: (id, key, revision) =>
+    sync: (id, key, revision, edition) =>
       navigator.locks
-        ? navigator.locks.request(prefix(id), () => drain(id, key, revision))
-        : drain(id, key, revision),
+        ? navigator.locks.request(prefix(id), () => drain(id, key, revision, edition))
+        : drain(id, key, revision, edition),
     copyText: async (text) => navigator.clipboard.writeText(text),
   });
 })();

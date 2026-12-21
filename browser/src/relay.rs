@@ -3,6 +3,7 @@ use super::*;
 #[derive(Default)]
 pub struct RelayState {
     pub token: String,
+    pub case_id: String,
     key: String,
     pub blocked: String,
     pub busy: bool,
@@ -11,12 +12,15 @@ pub struct RelayState {
     valid_until: String,
     line_text: String,
     pub server_date: String,
+    pub edition: i64,
+    pub updated_at: String,
+    pub update_notice: String,
+    published_snapshot: V,
     events: Vec<V>,
     pending: Vec<V>,
     last_sync: String,
     status: String,
     revision: i64,
-    next_poll: f64,
     deadline: f64,
     refresh: bool,
     pub(super) confirmed_sig: String,
@@ -82,7 +86,7 @@ fn default_valid_until(date: &str) -> String {
     }
 }
 
-fn build_line_text(s: &V, share_url: &str, valid_until: &str) -> String {
+fn build_line_text(s: &V, share_url: &str, valid_until: &str, edition: i64) -> String {
     let mut plates = vec![];
     for (idx, d) in arr(&s["dispatches"]).iter().enumerate() {
         let lbl = if t(&d["label"]).is_empty() {
@@ -92,8 +96,18 @@ fn build_line_text(s: &V, share_url: &str, valid_until: &str) -> String {
         };
         plates.push(format!("・{lbl}：{}", dispatch_plate(s, d)));
     }
+    let ed = edition.max(1);
+    let head = if ed > 1 {
+        format!(
+            "【Loadform 2 計画更新のお知らせ（第{ed}版）】\n\
+            指揮者が計画を更新しました。同じリンクを開き「最新を確認」を押してください。"
+        )
+    } else {
+        "【Loadform 2 現場確認リンク（閲覧・チェック専用）】".to_string()
+    };
     format!(
-        "【Loadform 2 現場確認リンク（閲覧・チェック専用）】\n\
+        "{head}\n\
+        版数：第{ed}版\n\
         日付：{} {}\n\
         フェス：{}\n\
         会場：{}\n\
@@ -115,6 +129,54 @@ fn build_line_text(s: &V, share_url: &str, valid_until: &str) -> String {
 }
 
 impl App {
+    pub fn relay_needs_update(&self) -> bool {
+        !self.relay.token.is_empty()
+            && !self.viewer_only
+            && (self.dirty || self.relay.published_snapshot != self.s)
+    }
+    pub fn viewer_sync_controls(&self) -> String {
+        if !self.viewer_only || self.relay.key.is_empty() {
+            return String::new();
+        }
+        let ed = self.relay.edition.max(1);
+        let pending = if self.relay.pending.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "<span class='notice'>未送信 {} 件</span>",
+                self.relay.pending.len()
+            )
+        };
+        format!(
+            "<div class='viewer-sync-bar'>\
+              <span class='pill'>配信 第{ed}版</span>\
+              {pending}\
+              {}\
+            </div>",
+            btn(
+                "relayPollNow",
+                if self.relay.busy {
+                    "確認中…"
+                } else {
+                    "🔄 最新を確認"
+                },
+                "tactile-sync-btn"
+            )
+        )
+    }
+    pub fn update_banner(&self) -> String {
+        if self.relay.update_notice.is_empty() {
+            return String::new();
+        }
+        format!(
+            "<div class='edition-banner' role='status'>\
+              <div><b>🔄 計画が更新されました</b>　{}</div>\
+              {}\
+            </div>",
+            esc(&self.relay.update_notice),
+            b("dismissNotice", "確認しました")
+        )
+    }
     fn case_confirm_sig(&self) -> String {
         let s = &self.s;
         let mut parts = vec![
@@ -128,12 +190,15 @@ impl App {
             txt(&s["case_id"]),
         ];
         for d in arr(&s["dispatches"]) {
+            let sel = id(&d["selected"]);
+            let plan = &d["choices"][sel]["plan"];
             parts.push(format!(
-                "{}:{}:{}:{}",
+                "{}:{}:{}:{}:{}",
                 t(&d["id"]),
                 t(&d["vehicle"]),
                 dispatch_plate(s, d),
-                d["q"]
+                d["q"],
+                plan
             ));
         }
         parts.join("|")
@@ -235,7 +300,7 @@ impl App {
             && self.page == 5
             && !self.dirty
             && !self.relay.busy
-            && self.relay.token.is_empty()
+            && (self.relay.token.is_empty() || self.relay_needs_update())
             && self.relay.confirmed_sig == self.case_confirm_sig()
             && find("[name=publishKey]:enabled").is_some()
     }
@@ -300,12 +365,24 @@ impl App {
     }
     pub fn relay_issued_modal(&self) -> R {
         need(!self.relay.token.is_empty(), "発行済みのリンクがありません")?;
+        let ed = self.relay.edition.max(1);
+        let (title, lead) = if ed > 1 {
+            (
+                format!("第{ed}版 反映完了：現場へのお知らせ"),
+                format!("同じ URL・確認コードのまま<strong>第{ed}版</strong>へ更新しました。LINE 等で更新を伝え、子機側で「最新を確認」を押してもらってください。"),
+            )
+        } else {
+            (
+                "発行完了：現場への配布ガイド".into(),
+                "現場への配布は以下の順番で行ってください。<strong>確認コードは URL とは別のメッセージや口頭で渡してください。</strong>".into(),
+            )
+        };
         let body = format!(
-            "<p class='hint-box'>現場への配布は以下の順番で行ってください。<strong>確認コードは URL とは別のメッセージや口頭で渡してください。</strong></p>\
+            "<p class='hint-box'>{lead}</p>\
             <div class='quick-guide'>\
               <div class='qg-step qg-1'><b>① LINE 送付用テキストをコピーして送信</b><label>子機 URL<input readonly data-copy='url' value='{}'></label>\
-              <label>LINE 送付用テキスト<textarea readonly data-copy='line' rows='3'>{}</textarea></label><div class='tools' style='margin-top:6px'>{} {}</div></div>\
-              <div class='qg-step qg-2'><b>② 確認コード（別経路で共有）</b><p>子機で最初に 1 回だけ入力する合言葉です。</p><input readonly data-copy='code' value='{}' style='margin-top:6px;width:100%'><div class='tools' style='margin-top:6px'>{}</div></div>\
+              <label>LINE 送付用テキスト<textarea readonly data-copy='line' rows='4'>{}</textarea></label><div class='tools' style='margin-top:6px'>{} {}</div></div>\
+              <div class='qg-step qg-2'><b>② 確認コード（別経路で共有・更新時も同じ）</b><p>子機で最初に 1 回だけ入力する合言葉です。</p><input readonly data-copy='code' value='{}' style='margin-top:6px;width:100%'><div class='tools' style='margin-top:6px'>{}</div></div>\
             </div><p role='status' class='copy-status'></p>",
             esc(&self.relay.share_url),esc(&self.relay.line_text),
             btn("relayCopy", "LINE 用テキストをコピー", "primary"),
@@ -314,9 +391,9 @@ impl App {
             btn("relayCopyCode", "確認コードをコピー", "primary")
         );
         modal(
-            "発行完了：現場への配布ガイド",
+            &title,
             body,
-            btn("close", "閉じる（進捗監視へ）", "primary"),
+            btn("close", "閉じる", "primary"),
         );
         Ok(())
     }
@@ -364,10 +441,18 @@ impl App {
                         "現場データが不正です",
                     )?;
                     let pending = outbox(&token)?;
+                    let has_pending = !pending.is_empty();
+                    let case_id = txt(&next["case_id"]);
                     a.replace(next, 8, false);
                     a.relay.token = token;
+                    a.relay.case_id = case_id;
                     a.relay.key = key;
                     a.relay.pending = pending;
+                    a.relay.edition = n(&data["edition"]).max(1);
+                    a.relay.updated_at = txt(&data["updated_at"]);
+                    a.relay.valid_until = txt(&data["valid_until"]);
+                    a.relay.update_notice.clear();
+                    a.relay.refresh = has_pending;
                     a.set_clock(data, start)?;
                     a.relay.events = arr(&data["events"]).to_vec();
                     a.relay.revision = n(&data["revision"]);
@@ -445,6 +530,7 @@ impl App {
         ev["event_id"] = json!(new_id());
         if self.viewer_only && !self.relay.token.is_empty() {
             ev["session_id"] = json!(self.relay.token);
+            ev["edition"] = json!(self.relay.edition.max(1));
             let mut payload = ev.clone();
             // Keep photo filenames on the device as well as the image itself.
             payload.as_object_mut().unwrap().remove("photo_meta");
@@ -475,21 +561,22 @@ impl App {
             return "<p class='hint-box'>端末内の確認用です。中継サーバーへの送信は現場リンクから行ってください。</p>".into();
         }
         let r = &self.relay;
+        let ed = r.edition.max(1);
         let message = if !r.status.is_empty() {
-            format!("{}（未送信 {} 件）", r.status, r.pending.len())
+            format!("第{ed}版 · {}（未送信 {} 件）", r.status, r.pending.len())
         } else if !r.pending.is_empty() {
             format!(
-                "{} {} 件",
+                "第{ed}版 · {} {} 件",
                 if r.busy { "送信中" } else { "未送信" },
                 r.pending.len()
             )
         } else {
-            "同期済み".into()
+            format!("第{ed}版 · 同期済み")
         };
         format!(
             "<div class='bar' id='syncStatus' role='status'><b>{}</b>{}</div>",
             esc(&message),
-            b("relayPollNow", "再同期")
+            b("relayPollNow", "🔄 最新を確認・再同期")
         )
     }
     pub fn relay_tick(&mut self) {
@@ -499,13 +586,14 @@ impl App {
         let now = js_sys::Date::now();
         if self.relay.deadline > 0. && now >= self.relay.deadline {
             self.expire_session();
-        } else if !self.relay.busy && (self.relay.refresh || self.relay.next_poll <= now) {
-            self.poll_session();
+        } else if !self.relay.busy && self.relay.refresh {
+            self.poll_session(false);
         }
     }
     fn expire_session(&mut self) {
         if self.viewer_only {
-            self.invalidate_plan();
+            self.detach_session();
+            self.reset_fields();
             close();
             self.reset_step();
             self.relay.blocked =
@@ -516,7 +604,7 @@ impl App {
         self.render();
         toast("現場リンクは無効です。同期を停止しました");
     }
-    pub fn poll_session(&mut self) {
+    pub fn poll_session(&mut self, manual: bool) {
         if self.relay.key.is_empty() || self.relay.busy {
             return;
         }
@@ -526,20 +614,28 @@ impl App {
         let token = self.relay.token.clone();
         let key = self.relay.key.clone();
         let revision = self.relay.revision.to_string();
+        let edition = self.relay.edition.max(1).to_string();
         let viewer = self.viewer_only;
         if viewer && !self.relay.pending.is_empty() {
             text("#syncStatus b", "送信中");
+        } else if manual {
+            self.render();
         }
         wasm_bindgen_futures::spawn_local(async move {
             let start = js_sys::Date::now();
-            let args = js_sys::Array::of3(&token.clone().into(), &key.into(), &revision.into());
+            let args = js_sys::Array::of4(
+                &token.clone().into(),
+                &key.into(),
+                &revision.into(),
+                &edition.into(),
+            );
             let res = request(if viewer { "sync" } else { "monitor" }, &args).await;
             event(move |a| {
                 if gen != a.generation {
                     return Ok(());
                 }
                 a.relay.busy = false;
-                a.relay.next_poll = js_sys::Date::now() + 5000.;
+                let mut edition_updated = false;
                 let result = (|| -> R {
                     let response = res?;
                     if response["status"] == 410 || response["status"] == 401 {
@@ -549,11 +645,42 @@ impl App {
                     let data = &response["data"];
                     need(
                         response["status"] == 200 && data["revision"].is_i64(),
-                        "同期失敗。自動再試行します",
+                        "通信に失敗しました。「最新を確認」で再試行してください",
                     )?;
                     a.set_clock(data, start)?;
+                    let new_ed = n(&data["edition"]).max(1);
+                    let updated_at = txt(&data["updated_at"]);
                     if viewer {
                         a.relay.pending = outbox(&token)?;
+                    }
+                    if viewer && new_ed != a.relay.edition && data["case_snapshot"].is_object() {
+                        let prev_dispatch = dispatch_id(&a.s).to_string();
+                        let mut next = import_snapshot(data["case_snapshot"].clone())?;
+                        if let Some(pos) = arr(&next["dispatches"])
+                            .iter()
+                            .position(|d| t(&d["id"]) == prev_dispatch)
+                        {
+                            let _ = switch_dispatch(&mut next, pos);
+                        }
+                        a.reset_fields();
+                        a.show_dispatch(next, a.page, false);
+                        a.relay.edition = new_ed;
+                        a.relay.updated_at = updated_at.clone();
+                        a.relay.valid_until = txt(&data["valid_until"]);
+                        a.relay.events = arr(&data["events"]).to_vec();
+                        a.relay.revision = n(&data["revision"]);
+                        a.relay.status.clear();
+                        a.relay.update_notice = format!(
+                            "第{new_ed}版に更新されました（{updated_at}）。最新の車番・3D積載図・手順を確認してください。"
+                        );
+                        a.restore_progress();
+                        edition_updated = true;
+                        toast(&format!("計画が第{new_ed}版に更新されました"));
+                        return Ok(());
+                    }
+                    a.relay.edition = new_ed;
+                    if !updated_at.is_empty() {
+                        a.relay.updated_at = updated_at;
                     }
                     if data["events"].is_array() {
                         a.relay.events = arr(&data["events"]).to_vec();
@@ -567,13 +694,25 @@ impl App {
                         a.relay.status.clear();
                     }
                     a.restore_progress();
+                    if manual && a.relay.status.is_empty() {
+                        if viewer {
+                            toast(&format!("最新です（第{}版）", a.relay.edition.max(1)));
+                        } else {
+                            toast("最新の進捗を確認しました");
+                        }
+                    }
                     Ok(())
                 })();
                 if let Err(msg) = result {
-                    a.relay.status = msg
+                    a.relay.status = msg;
+                    if manual {
+                        toast(&a.relay.status);
+                    }
                 }
-                if a.page == 5 || (viewer && a.page == 7 && !a.relay.key.is_empty()) {
-                    if viewer
+                if edition_updated || a.page == 5 || (viewer && !a.relay.key.is_empty()) {
+                    if !edition_updated
+                        && viewer
+                        && a.page == 7
                         && !a.field.plate_verified
                         && find("[name=fieldStaff]:focus").is_some()
                     {
@@ -659,16 +798,120 @@ impl App {
                     )
                 };
                 a.relay.token = txt(&data["token"]);
+                a.relay.case_id = txt(&next["case_id"]);
                 a.relay.key = txt(&data["monitor_key"]);
                 a.relay.field_code = txt(&data["field_code"]);
                 a.relay.valid_until = txt(&data["valid_until"]);
+                a.relay.edition = n(&data["edition"]).max(1);
+                a.relay.updated_at = txt(&data["updated_at"]);
+                a.relay.last_sync = txt(&data["updated_at"]);
+                a.relay.published_snapshot = next.clone();
+                a.relay.events.clear();
+                a.relay.revision = 0;
                 a.relay.share_url = format!("{public_base}?session={}", a.relay.token);
-                a.relay.line_text =
-                    build_line_text(&next, &a.relay.share_url, &a.relay.valid_until);
+                a.relay.line_text = build_line_text(
+                    &next,
+                    &a.relay.share_url,
+                    &a.relay.valid_until,
+                    a.relay.edition,
+                );
                 a.relay.copied_line = false;
                 a.relay.copied_url = false;
                 a.relay.copied_code = false;
                 a.render();
+                let _ = a.relay_issued_modal();
+                Ok(())
+            });
+        });
+        Ok(())
+    }
+    pub fn relay_update(&mut self) -> R {
+        self.require_editor()?;
+        need(
+            !self.relay.token.is_empty() && self.relay_needs_update(),
+            "更新対象の発行済みリンクがありません",
+        )?;
+        need(
+            self.relay.confirmed_sig == self.case_confirm_sig(),
+            "先に STEP 1 の最終確認を完了してください",
+        )?;
+        need(
+            !self.dirty,
+            "先に STEP 2 で保存して確定版を作成してください",
+        )?;
+        need(
+            !base_url().is_empty() && !self.relay.busy,
+            "中継設定を確認してください",
+        )?;
+        let next = valid(self.s.clone())?;
+        need(
+            t(&next["case_id"]) == self.relay.case_id,
+            "別の案件では同じ現場リンクを更新できません",
+        )?;
+        need(
+            arr(&next["dispatches"]).iter().all(|d| {
+                let c = &d["choices"][id(&d["selected"])];
+                planning::full(c)
+                    && !arr(&c["plan"]["boxes"]).is_empty()
+                    && !dispatch_plate(&next, d).is_empty()
+            }),
+            "全号車の車番登録・全数配置・検証が必要です",
+        )?;
+        let key = input("publishKey");
+        need(
+            valid_key(&key),
+            "発行キーを読み込むか、32〜256文字で入力してください",
+        )?;
+        let until = input("relayValidUntil");
+        let token = self.relay.token.clone();
+        self.relay.busy = true;
+        self.render();
+        let gen = self.generation;
+        wasm_bindgen_futures::spawn_local(async move {
+            let args = js_sys::Array::of4(
+                &token.into(),
+                &key.into(),
+                &next.to_string().into(),
+                &JsValue::from_str(&until),
+            );
+            let response = request("update", &args).await;
+            event(move |a| {
+                if a.generation != gen {
+                    return Ok(());
+                }
+                a.relay.busy = false;
+                a.render();
+                set_value("[name=relayValidUntil]", &until);
+                let res = response?;
+                if res["status"] == 410 {
+                    a.expire_session();
+                    return Ok(());
+                }
+                let data = &res["data"];
+                need(
+                    res["status"] == 200,
+                    &format!("更新反映に失敗：{}", txt(&data["error"])),
+                )?;
+                a.relay.edition = n(&data["edition"]).max(a.relay.edition + 1);
+                a.relay.updated_at = txt(&data["updated_at"]);
+                a.relay.valid_until = txt(&data["valid_until"]);
+                a.relay.last_sync = txt(&data["updated_at"]);
+                a.relay.published_snapshot = next.clone();
+                a.relay.events.clear();
+                a.relay.revision = 0;
+                a.relay.status.clear();
+                a.relay.line_text = build_line_text(
+                    &next,
+                    &a.relay.share_url,
+                    &a.relay.valid_until,
+                    a.relay.edition,
+                );
+                a.relay.copied_line = false;
+                a.render();
+                toast(&format!(
+                    "第{}版を同じ現場リンクへ反映しました",
+                    a.relay.edition
+                ));
                 let _ = a.relay_issued_modal();
                 Ok(())
             });
@@ -745,15 +988,34 @@ impl App {
             return "<section class='pad'><h2>現場リンク</h2><p>中継先は未設定です。ローカル試験は node relay/local-dev.mjs で起動してください。</p></section>".into();
         }
         let ready = self.dispatches_ready();
+        let issued = !self.relay.token.is_empty();
+        let needs_update = self.relay_needs_update();
+        let cur_ed = self.relay.edition.max(1);
+        let next_ed = if issued { cur_ed + 1 } else { 1 };
         let step1_done = ready && self.relay.confirmed_sig == self.case_confirm_sig();
         let step2_done = step1_done && !self.dirty;
-        let step3_done = !self.relay.token.is_empty();
-        let until = default_valid_until(t(&self.s["date"]));
+        let step3_done = issued && !needs_update;
+        let until = if issued && !self.relay.valid_until.is_empty() {
+            self.relay.valid_until.clone()
+        } else {
+            default_valid_until(t(&self.s["date"]))
+        };
+        let draft_notice = if needs_update {
+            format!(
+                "<div class='edition-draft-note' role='status'>\
+                  <b>📝 配信中の第{cur_ed}版から変更があります（マスター側の下書き／未反映）</b><br>\
+                  STEP 1〜3 を完了すると、<strong>同じ現場 URL・確認コードのまま「第{next_ed}版」</strong>として子機へ反映できます。\
+                </div>"
+            )
+        } else {
+            String::new()
+        };
 
         let mut out = format!(
             "<section class='pad relay-panel'>\
-              <div class='bar'><h2>現場リンクの発行と進捗確認（誤操作防止ステップ）</h2><span class='pill'>{}</span></div>\
-              <p class='hint-box'>上から 1 つずつ完了しないと次のステップは操作できない（薄くロックされる）仕組みです。</p>\
+              <div class='bar'><h2>現場リンクの発行・改訂反映と進捗確認（誤操作防止ステップ）</h2><span class='pill'>{}</span></div>\
+              <p class='hint-box'>上から 1 つずつ完了しないと次のステップは操作できない（薄くロックされる）仕組みです。通信量を抑えるため、同期は「最新を確認」のオンデマンド方式です。</p>\
+              {draft_notice}\
               <div class='wizard-steps'>",
             esc(&base)
         );
@@ -822,14 +1084,21 @@ impl App {
             }
         );
 
-        // STEP 3: 発行キー＆発行
+        // STEP 3: 発行キー＆発行（または同URLへの改訂反映）
         let step3_locked = !step2_done && !step3_done;
-        let step3_state = if step3_locked {
-            "<span class='pill'>🔒 STEP 2 完了後に解除</span>"
-        } else if step3_done {
-            "<span class='pass'>✓ 発行済み</span>"
+        let step3_title = if needs_update {
+            format!("STEP 3：発行キー確認 ＆ 同じ現場リンクへ第{next_ed}版を反映")
         } else {
-            "<span class='notice'>発行待ち</span>"
+            "STEP 3：発行キー確認 ＆ 現場リンク発行".into()
+        };
+        let step3_state = if step3_locked {
+            "<span class='pill'>🔒 STEP 2 完了後に解除</span>".to_string()
+        } else if step3_done {
+            format!("<span class='pass'>✓ 配信中（第{cur_ed}版）</span>")
+        } else if needs_update {
+            format!("<span class='notice'>第{next_ed}版の反映待ち</span>")
+        } else {
+            "<span class='notice'>発行待ち</span>".to_string()
         };
         let key_action = if is_master_app() {
             "PUBLISH_KEY.txt を再読込"
@@ -842,20 +1111,38 @@ impl App {
             "「PUBLISH_KEY.txt を選択」を押し、書類 → Loadform2 のファイルを選ぶか、発行キーを貼り付けてください。"
         };
         let step3_body = if step3_done {
-            format!("<p>有効期限：<b>{}</b></p>", esc(&self.relay.valid_until))
+            format!(
+                "<p>配信版：<b>第{cur_ed}版</b>　有効期限：<b>{}</b></p>\
+                 <p class='hint-box'>計画を変更して保存すると、同じ URL・確認コードのまま「第{}版」として子機へ反映できます（下書き中は子機に影響しません）。</p>",
+                esc(&self.relay.valid_until),
+                cur_ed + 1
+            )
         } else {
             let dis = if step3_locked || self.relay.busy {
                 "disabled"
             } else {
                 ""
             };
-            let pub_btn = if self.relay.busy {
-                "<button type='button' disabled>発行中…</button>".to_string()
-            } else if step3_locked {
-                "<button type='button' data-do='relayPublish' disabled>現場リンクを発行</button>"
-                    .to_string()
+            let (action_id, label_ready, label_busy) = if needs_update {
+                (
+                    "relayUpdate",
+                    format!("第{next_ed}版を同じ現場リンクへ反映する"),
+                    "反映中…",
+                )
             } else {
-                btn("relayPublish", "現場リンクを発行", "primary")
+                ("relayPublish", "現場リンクを発行".into(), "発行中…")
+            };
+            let pub_btn = if self.relay.busy {
+                format!("<button type='button' disabled>{label_busy}</button>")
+            } else if step3_locked {
+                format!("<button type='button' data-do='{action_id}' disabled>{label_ready}</button>")
+            } else {
+                btn(action_id, &label_ready, "primary")
+            };
+            let update_warn = if needs_update {
+                "<p class='hint-box'>※ 反映すると旧版の現場チェック履歴はリセットされ、子機が「最新を確認」を押すと新しい版に切り替わります（URL と確認コードは変わりません）。</p>"
+            } else {
+                ""
             };
             format!(
                 "<div class='form'>\
@@ -864,13 +1151,14 @@ impl App {
                 </div>\
                 <input type='file' id='publishKeyFile' accept='.txt' hidden {dis}>\
                 <div class='key-help'>{key_help}</div>\
+                {update_warn}\
                 <div class='tools'><button data-do='relayLoadKey' {dis}>{key_action}</button><span id='keyStatus' role='status'></span>{pub_btn}</div>",
                 esc(&until)
             )
         };
         out += &format!(
             "<div class='wizard-step {}'>\
-              <div class='bar'><b>STEP 3：発行キー確認 ＆ 現場リンク発行</b>{step3_state}</div>\
+              <div class='bar'><b>{step3_title}</b>{step3_state}</div>\
               {step3_body}\
             </div>",
             if step3_locked {
@@ -882,10 +1170,10 @@ impl App {
             }
         );
 
-        // STEP 4: リンクコピー・配布＆監視
-        if !step3_done {
+        // STEP 4: リンクコピー・配布＆進捗確認（オンデマンド同期）
+        if !issued {
             out += "<div class='wizard-step wizard-locked'>\
-              <div class='bar'><b>STEP 4：リンクコピー・配布 ＆ リアルタイム監視</b><span class='pill'>🔒 STEP 3 完了後に解除</span></div>\
+              <div class='bar'><b>STEP 4：リンクコピー・配布 ＆ 進捗確認</b><span class='pill'>🔒 STEP 3 完了後に解除</span></div>\
               <p>発行が完了すると配布ポップアップが開き、LINE 送付テキスト・URL・確認コードを順番にコピーできます。</p>\
               <div class='tools'><button type='button' disabled>LINE 用テキストをコピー</button><button type='button' disabled>URL だけコピー</button><button type='button' disabled>確認コードをコピー</button></div>\
             </div>";
@@ -960,10 +1248,15 @@ impl App {
                 "③ 確認コードをコピー（別経路）"
             };
 
+            let step4_badge = if needs_update {
+                format!("<span class='notice'>配信中：第{cur_ed}版（改訂版の反映待ち）</span>")
+            } else {
+                format!("<span class='pass'>配信中：第{cur_ed}版（オンデマンド同期）</span>")
+            };
             out += &format!(
-                "<div class='wizard-step wizard-active'>\
-                  <div class='bar'><b>STEP 4：リンクコピー・配布 ＆ リアルタイム監視</b><span class='pass'>自動監視中（5秒ごと）</span></div>\
-                  <p class='hint-box'>確認コードは URL と別の手段で担当者に伝えてください。監視終了後も発行済みリンクは期限まで有効です。</p>\
+                "<div class='wizard-step {}'>\
+                  <div class='bar'><b>STEP 4：リンクコピー・配布 ＆ 進捗確認</b>{step4_badge}</div>\
+                  <p class='hint-box'>確認コードは URL と別の手段で担当者に伝えてください。常時通信は行わないため、現場の最新状況を見る時は「最新の進捗を確認」を押してください。</p>\
                   <div class='relay-issued'>\
                     <div class='bar'><b>配布ボタン</b><div class='tools'>{}{}{}{}{}{}<a class='link' href='{}' target='_blank' rel='noopener noreferrer'>子機画面を開く ↗</a></div></div>\
                     <label>確認コード（別経路で共有）<input name='fieldCode' data-copy='code' readonly value='{}'></label>\
@@ -971,6 +1264,7 @@ impl App {
                     <label>LINE 貼り付け用テキスト<textarea readonly data-copy='line' rows='6'>{}</textarea></label>\
                     <p role='alert'>{}</p>\
                     <div class='relay-status-grid'>\
+                      <div><small>配信中の版数</small><b>第{cur_ed}版</b></div>\
                       <div><small>選択号車の車番確認</small><b>{}</b></div>\
                       <div><small>全号車のチェック済み</small><b>{} 件</b></div>\
                       <div><small>受信イベント総数</small><b>{} 件</b></div>\
@@ -979,11 +1273,20 @@ impl App {
                     {}\
                   </div>\
                 </div>",
+                if needs_update { "wizard-done" } else { "wizard-active" },
                 btn("relayCopy", line_lbl, "primary"),
                 b("relayCopyUrl", url_lbl),
                 btn("relayCopyCode", code_lbl, "primary"),
                 b("relayIssuedModal", "配布ポップアップを再表示"),
-                b("relayPollNow", "今すぐ更新"),
+                btn(
+                    "relayPollNow",
+                    if self.relay.busy {
+                        "確認中…"
+                    } else {
+                        "🔄 最新の進捗を確認"
+                    },
+                    "tactile-sync-btn"
+                ),
                 b("relayStop", "監視を終了"),
                 esc(&self.relay.share_url),
                 esc(&self.relay.field_code),
@@ -999,7 +1302,7 @@ impl App {
                     esc(&self.relay.last_sync)
                 },
                 if recent.is_empty() {
-                    "<p class='hint-box'>現場からのチェック信号を待機中です…</p>".into()
+                    "<p class='hint-box'>まだ現場からのチェック記録はありません（必要な時に「最新の進捗を確認」を押してください）。</p>".into()
                 } else {
                     format!("<ul class='relay-log'>{recent}</ul>")
                 }

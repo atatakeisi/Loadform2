@@ -21,9 +21,10 @@ export function localService(publishKey, origin) {
     run(id, op) {
       if (op.kind === "create") {
         const db = new DatabaseSync(":memory:");
-        sessions.set(id, db);
+        const entry = { db, until: op.session.until };
+        sessions.set(id, entry);
         const expire = () => {
-          const delay = op.session.until - Date.now();
+          const delay = entry.until - Date.now();
           if (delay > 0) setTimeout(expire, Math.min(delay, 86400000)).unref();
           else {
             db.close();
@@ -32,12 +33,14 @@ export function localService(publishKey, origin) {
         };
         expire();
       }
-      const db = sessions.get(id);
-      if (!db) return Response.json({ error: "リンクは無効です" }, { status: 410 });
+      const entry = sessions.get(id);
+      if (!entry) return Response.json({ error: "リンクは無効です" }, { status: 410 });
+      const { db } = entry;
       db.exec("BEGIN");
       try {
         const res = transact((sql, ...args) => db.prepare(sql).all(...args), op);
         db.exec("COMMIT");
+        if (op.kind === "update" && res.status === 200) entry.until = op.until;
         return res;
       } catch (e) {
         db.exec("ROLLBACK");

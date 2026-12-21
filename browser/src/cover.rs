@@ -163,7 +163,8 @@ impl App {
                 )
             } else {
                 format!(
-                    "<div class='cover-master-links'><span>試作・入力画面から反映：</span>{}{}{}</div>",
+                    "<div class='cover-master-links'><span>マスター操作：</span>{}{}{}{}</div>",
+                    b("returnTrip", "↩ 撤収便（帰り）を作成"),
                     btn("page:1", "案件・条件（入力・号車管理）", "link"),
                     btn("page:3", "車両マスター", "link"),
                     btn("page:5", "保存・履歴", "link")

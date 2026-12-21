@@ -146,16 +146,18 @@ export async function gateway(request, { origins, publishKey, limit, run }) {
     return json({ error: "許可されていない送信元です" }, 403);
   const { pathname } = new URL(request.url);
   const issue = pathname === "/api/sessions" && request.method === "POST";
-  const match = pathname.match(/^\/api\/sessions\/([a-f0-9]{32})(\/events|\/monitor)?$/);
+  const match = pathname.match(/^\/api\/sessions\/([a-f0-9]{32})(\/events|\/monitor|\/update)?$/);
+  const isUpdate = match?.[2] === "/update";
+  const privileged = issue || isUpdate;
   const preflight = request.method === "OPTIONS";
   let res;
   try {
     if (preflight) res = new Response(null, { status: 204 });
     else {
       if (!issue && !match) fail(404, "リンクを確認してください");
-      if (!(await limit(issue))) fail(429, "時間を置いて再試行してください");
+      if (!(await limit(privileged))) fail(429, "時間を置いて再試行してください");
       const key = request.headers.get("Authorization")?.match(/^Bearer ([!-~]{32,256})$/)?.[1];
-      if (!key || (issue && !equal(publishKey, key))) fail(401, "認証に失敗しました");
+      if (!key || (privileged && !equal(publishKey, key))) fail(401, "認証に失敗しました");
       const id = issue ? randomId() : match[1];
       if (issue) {
         const body = await readBody(request, MAX_BYTES);
@@ -172,12 +174,25 @@ export async function gateway(request, { origins, publishKey, limit, run }) {
           monitor: randomId(),
         };
         res = await run(id, { kind: "create", session, snapshot });
+      } else if (isUpdate) {
+        if (request.method !== "POST") fail(405, "操作が不正です");
+        const body = await readBody(request, MAX_BYTES);
+        const until = expiry(body?.valid_until, Date.now());
+        const snapshot = body?.case_snapshot;
+        const trucks = targets(snapshot);
+        res = await run(id, { kind: "update", until, trucks, snapshot });
       } else {
         const kind = match[2] === "/monitor" ? "monitor" : match[2] ? "events" : "open";
         if (request.method !== "GET" && !(kind === "events" && request.method === "POST"))
           fail(405, "操作が不正です");
         const event = request.method === "POST" ? await readBody(request, 4096) : undefined;
-        res = await run(id, { kind, key, event, revision: request.headers.get("X-Revision") });
+        res = await run(id, {
+          kind,
+          key,
+          event,
+          revision: request.headers.get("X-Revision"),
+          edition: request.headers.get("X-Edition"),
+        });
       }
     }
   } catch (err) {
@@ -187,7 +202,8 @@ export async function gateway(request, { origins, publishKey, limit, run }) {
   headers.set("Vary", "Origin");
   if (origin) headers.set("Access-Control-Allow-Origin", origin);
   headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Revision");
+  headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Revision, X-Edition");
+  headers.set("Access-Control-Max-Age", "86400");
   return new Response(res.body, { status: res.status, headers });
 }
 
@@ -195,7 +211,7 @@ export async function gateway(request, { origins, publishKey, limit, run }) {
 export function transact(sql, op, now = Date.now()) {
   const one = (...args) => Array.from(sql(...args))[0];
   if (op.kind === "create") {
-    const s = op.session;
+    const s = { ...op.session, edition: 1, updated_at: jst(now) };
     sql("CREATE TABLE session (meta TEXT NOT NULL, snapshot TEXT NOT NULL)");
     sql(
       "CREATE TABLE events (seq INTEGER PRIMARY KEY, id TEXT UNIQUE, slot TEXT, gate TEXT, data TEXT NOT NULL)",
@@ -208,16 +224,44 @@ export function transact(sql, op, now = Date.now()) {
       field_code: s.field,
       monitor_key: s.monitor,
       valid_until: jst(s.until),
+      edition: s.edition,
+      updated_at: s.updated_at,
     });
   }
   if (!one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='session'"))
     fail(410, "リンクは無効です");
   const s = JSON.parse(one("SELECT meta FROM session").meta);
+  const edition = s.edition ?? 1;
+  const updated_at = s.updated_at ?? "";
+  if (op.kind === "update") {
+    if (now >= s.until) fail(410, "現場リンクの期限が切れました");
+    check(op.snapshot?.case_id === s.case_id, "別の案件では同じ現場リンクを更新できません");
+    const next = {
+      ...s,
+      edition: edition + 1,
+      version: op.snapshot.version,
+      until: op.until,
+      trucks: op.trucks,
+      updated_at: jst(now),
+    };
+    sql("UPDATE session SET meta=?, snapshot=?", JSON.stringify(next), JSON.stringify(op.snapshot));
+    sql("DELETE FROM events");
+    return json({
+      token: next.id,
+      edition: next.edition,
+      updated_at: next.updated_at,
+      valid_until: jst(next.until),
+    });
+  }
   if (!equal(op.kind === "monitor" ? s.monitor : s.field, op.key))
     fail(401, "確認コードが一致しません");
   if (now >= s.until) fail(410, "現場リンクの期限が切れました");
   if (op.event !== undefined) {
     const ev = op.event;
+    check(
+      ev.edition === undefined || ev.edition === edition,
+      "計画が新しい版に更新されました。「最新を確認」を押してください",
+    );
     check(
       validId(ev?.event_id) &&
         validId(ev.gate_id) &&
@@ -317,16 +361,20 @@ export function transact(sql, op, now = Date.now()) {
     return json({ ok: true, seq });
   }
   const revision = one("SELECT COALESCE(MAX(seq),0) AS revision FROM events").revision;
+  const editionChanged =
+    op.edition != null && op.edition !== "" && op.edition !== String(edition);
   const result = {
     revision,
+    edition,
+    updated_at,
     server_now_jst: jst(now),
     server_date_jst: jst(now).slice(0, 10),
     valid_until: jst(s.until),
     remaining_ms: s.until - now,
   };
-  if (op.kind === "open")
+  if (op.kind === "open" || editionChanged)
     result.case_snapshot = JSON.parse(one("SELECT snapshot FROM session").snapshot);
-  if (op.kind === "open" || op.revision !== String(revision)) {
+  if (op.kind === "open" || editionChanged || op.revision !== String(revision)) {
     const latest = sql(
       "SELECT seq,data FROM events WHERE seq IN (SELECT MAX(seq) FROM events GROUP BY slot) ORDER BY seq",
     );

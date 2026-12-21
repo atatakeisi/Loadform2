@@ -162,13 +162,14 @@ impl App {
             String::new()
         };
         let mut out = format!(
-            "<section class='pad'><div class='bar'><h2>配車（トラック号車の管理 · 全 {} 台）</h2><div class='tools'>{}{remove_btn}</div></div><div class='dispatch-buttons' style='margin-top:10px'>{dispatch_tabs}</div><div class='form' style='margin-top:10px'>{}</div></section><section class='pad'><div class='bar'><h2>案件・条件（{} を編集中）</h2><div class='tools'>{}{}{}</div></div><div class='form'>",
+            "<section class='pad'><div class='bar'><h2>配車（トラック号車の管理 · 全 {} 台）</h2><div class='tools'>{}{remove_btn}</div></div><div class='dispatch-buttons' style='margin-top:10px'>{dispatch_tabs}</div><div class='form' style='margin-top:10px'>{}</div></section><section class='pad'><div class='bar'><h2>案件・条件（{} を編集中）</h2><div class='tools'>{}{}{}{}</div></div><div class='form'>",
             dispatches.len(),
             b("addDispatch", "＋ 号車を追加"),
             label("この号車の表示名（例：1号車 PA）", field("dispatchLabel", &cur_label, "text")),
             esc(&cur_label),
             b("new", "新規"),
             b("duplicate", "案件複製"),
+            b("returnTrip", "↩ 撤収便（帰り）を作成"),
             btn("apply", "反映して再計算", "primary")
         );
         for (k, title) in [
@@ -504,9 +505,6 @@ impl App {
         }
         if s == metadata {
             let next = valid(s)?;
-            if next != self.s {
-                self.detach_session();
-            }
             self.dirty |= next != self.s;
             self.s = next;
             for (prev, _) in &mut self.undo {

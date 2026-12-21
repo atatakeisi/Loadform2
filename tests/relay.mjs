@@ -25,13 +25,14 @@ for (const invalid of [
 }
 assert.equal(expiry(until, now), Date.parse(until));
 export async function checkRelay(serve, publishKey, allowedOrigin) {
-  async function call(path, token, status, body, from = allowedOrigin) {
+  async function call(path, token, status, body, from = allowedOrigin, extraHeaders = {}) {
     const req = new Request("https://relay.invalid/api/sessions" + path, {
       method: body ? "POST" : "GET",
       headers: {
         Origin: from,
         "Content-Type": "application/json",
         Authorization: "Bearer " + token,
+        ...extraHeaders,
       },
       body: body ? JSON.stringify(body) : undefined,
     });
@@ -55,6 +56,8 @@ export async function checkRelay(serve, publishKey, allowedOrigin) {
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers.get("access-control-allow-origin"), allowedOrigin);
   assert.match(preflight.headers.get("access-control-allow-headers"), /Authorization/);
+  assert.match(preflight.headers.get("access-control-allow-headers"), /X-Edition/);
+  assert.equal(preflight.headers.get("access-control-max-age"), "86400");
   await call("", publishKey, 403, payload, "https://untrusted.invalid");
   await call("", randomId(), 401, payload);
   await call("", publishKey, 400, { ...payload, valid_until: "wrong" });
@@ -136,6 +139,37 @@ export async function checkRelay(serve, publishKey, allowedOrigin) {
     { ...a, event_id: randomId(), type: "phase_completed", phase: 0, total_items: 16 },
     409,
   );
+  // In-place edition update on the same URL / field_code.
+  assert.equal(first.edition, 1);
+  const wrongCase = structuredClone(payload);
+  wrongCase.case_snapshot.case_id = randomId();
+  await call(path + "/update", code, 401, payload);
+  await call(path + "/update", publishKey, 400, wrongCase);
+  const revised = structuredClone(payload);
+  revised.case_snapshot.version = snapshot.version + 1;
+  revised.case_snapshot.dispatches[0].plate = "代車 77-77";
+  const updated = await call(path + "/update", publishKey, 200, revised);
+  assert.equal(updated.token, token);
+  assert.equal(updated.edition, 2);
+  // Stale edition-1 event is rejected after edition-2 push.
+  await post({ ...gate(d1), edition: 1 }, 400);
+  // Viewer polling with X-Edition: 1 receives fresh snapshot and cleared events.
+  const pulled = await call(path + "/events", code, 200, undefined, allowedOrigin, {
+    "X-Revision": "21",
+    "X-Edition": "1",
+  });
+  assert.equal(pulled.edition, 2);
+  assert.equal(pulled.revision, 0);
+  assert.equal(pulled.case_snapshot.dispatches[0].plate, "代車 77-77");
+  assert.deepEqual(pulled.events, []);
+  // Polling again with matching X-Edition and X-Revision omits snapshot and events.
+  const quiet = await call(path + "/events", code, 200, undefined, allowedOrigin, {
+    "X-Revision": "0",
+    "X-Edition": "2",
+  });
+  assert.equal(quiet.edition, 2);
+  assert.equal(quiet.case_snapshot, undefined);
+  assert.equal(quiet.events, undefined);
   return { token, code, monitor };
 }
 if (import.meta.main) {

@@ -5,8 +5,11 @@ export class Session extends DurableObject {
   async process(op) {
     const store = this.ctx.storage;
     try {
-      if (op.kind === "create") await store.setAlarm(op.session.until);
-      return store.transactionSync(() => transact((...args) => store.sql.exec(...args), op));
+      const res = store.transactionSync(() => transact((...args) => store.sql.exec(...args), op));
+      if ((op.kind === "create" || op.kind === "update") && res.status === 200) {
+        await store.setAlarm(op.kind === "create" ? op.session.until : op.until);
+      }
+      return res;
     } catch (err) {
       return errorResponse(err);
     }

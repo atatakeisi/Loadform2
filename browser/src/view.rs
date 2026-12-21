@@ -248,7 +248,7 @@ impl App {
     }
     fn controls(&self) -> String {
         if self.viewer_only {
-            return String::new();
+            return self.viewer_sync_controls();
         }
         if self.worker.is_some() {
             return btn(
@@ -658,7 +658,8 @@ impl App {
         self.drag = None;
         self.card_drag = None;
         let scroll = find("#paletteCards").map(|cards| cards.scroll_top());
-        html("main",&format!("{title}<div id='body'>{body}</div><footer>△　{NOTICE}　床置き・直進限定。軸重・固定・人体動作は未評価。 <a href='guide.html#terms'>利用条件・免責事項</a></footer>"));
+        let banner = self.update_banner();
+        html("main",&format!("{banner}{title}<div id='body'>{body}</div><footer>△　{NOTICE}　床置き・直進限定。軸重・固定・人体動作は未評価。 <a href='guide.html#terms'>利用条件・免責事項</a></footer>"));
         if let (Some(scroll), Some(cards)) = (scroll, find("#paletteCards")) {
             cards.set_scroll_top(scroll);
         }

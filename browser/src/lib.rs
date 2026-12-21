@@ -119,16 +119,24 @@ impl App {
         self.generation = self.generation.wrapping_add(1);
         self.relay = relay::RelayState::default();
     }
-    fn invalidate_plan(&mut self) {
-        self.detach_session();
+    fn reset_fields(&mut self) {
         self.field.reset();
         for field in self.other_fields.values_mut() {
             field.reset();
         }
         self.other_fields.clear();
     }
+    fn invalidate_plan(&mut self) {
+        if self.viewer_only {
+            self.detach_session();
+        }
+        self.reset_fields();
+    }
     fn replace(&mut self, s: V, page: usize, dirty: bool) {
-        self.invalidate_plan();
+        if self.viewer_only || self.relay.case_id != t(&s["case_id"]) {
+            self.detach_session();
+        }
+        self.reset_fields();
         self.show_dispatch(s, page, dirty);
     }
     fn show_dispatch(&mut self, s: V, page: usize, dirty: bool) {
@@ -193,7 +201,7 @@ impl App {
                 | "reset" | "print" | "order" | "fieldCamera" | "fieldVerifyVisual"
                 | "fieldVerifyPhoto" | "fieldResetGate" | "fieldToggle" | "fieldFilter"
                 | "fieldComplete" | "fieldExport" | "fieldHelp" | "sessionOpen"
-                | "relayPollNow" => true,
+                | "relayPollNow" | "dismissNotice" => true,
                 _ => false,
             };
             need(allowed, "子機モードでは変更できません")?;
@@ -204,13 +212,14 @@ impl App {
                 "page"
                     | "new"
                     | "duplicate"
+                    | "returnTrip"
                     | "openDispatch"
                     | "selectDispatch"
                     | "addDispatch"
                     | "removeDispatch"
             )
         {
-            if a == "duplicate" {
+            if matches!(a, "duplicate" | "returnTrip") {
                 self.apply(false)?
             } else if !confirm("編集中の条件を破棄しますか？") {
                 return Ok(());
@@ -245,6 +254,11 @@ impl App {
                 s["case_id"] = json!(new_id());
                 s["name"] = json!(format!("{} 複製", t(&s["name"])));
                 self.replace(valid(s)?, 1, true)
+            }
+            "returnTrip" => {
+                let next = make_return_trip(&self.s)?;
+                self.replace(next, 0, true);
+                toast("撤収便（帰り）を作成しました。同型トラックならそのまま使用できます（車両変更時は再計算してください）");
             }
             "setSpacing" => {
                 let mm = self.preview().ok_or("試算する割合を確認してください")?;
@@ -498,11 +512,13 @@ impl App {
             "relayLoadKey" => return self.relay_load_key(),
             "relayIssuedModal" => return self.relay_issued_modal(),
             "relayPublish" => return self.relay_publish(),
+            "relayUpdate" => return self.relay_update(),
             "relayCopy" | "relayCopyUrl" | "relayCopyCode" => return self.relay_copy(a),
             "relayPollNow" => {
-                self.poll_session();
+                self.poll_session(true);
                 return Ok(());
             }
+            "dismissNotice" => self.relay.update_notice.clear(),
             "fieldHelp" => {
                 modal(
                     "現場スタッフ用・かんたん操作ガイド",
@@ -510,8 +526,8 @@ impl App {
                       <div class='qg-step qg-1'><b>1. 表紙で日付・会場・車番を確認</b><p>まず開催日・会場・運搬用トラック車番（地域名＋下4桁）に間違いがないか確認します。</p></div>\
                       <div class='qg-step qg-2'><b>2. トラック欄をタップ → 3D 積載図を確認</b><p>背景ドラッグで視点を回せます。右側の「▶ 連続再生」で積み込み・荷降ろしの順番を確認できます。複数台ある場合は上部の号車ボタンで切り替えます。</p></div>\
                       <div class='qg-step qg-3'><b>3.「現場チェック」で車番確認 ＆ 実行チェック</b><p>担当者名を入力して「車番一致を確認」を押し、積んだ機材を1点ずつタップします（送信状況が「同期済み」になったことを確認してください）。</p></div>\
-                      <div class='qg-step qg-4'><b>4. 載せ忘れチェックで完了</b><p>最後に「完了確認」を押して、未チェック機材が残っていないか確認します。</p></div>\
-                      <p class='hint-box'>※ この画面は閲覧・チェック専用（変更不可）です。配置や車両の変更が必要な場合は作業指揮者へ連絡してください。</p>\
+                      <div class='qg-step qg-4'><b>4. 載せ忘れチェック ＆ 指揮者の更新確認</b><p>最後に「完了確認」を押して未チェックが残っていないか確認します。指揮者から計画変更の連絡があった時は、画面上部の「🔄 最新を確認」を押すと新しい版に切り替わります。</p></div>\
+                      <p class='hint-box'>※ この画面は閲覧・チェック専用（変更不可）です。配置や車両の変更が必要な場合は作業指揮者へ電話・無線等で連絡してください。</p>\
                     </div>"
                         .into(),
                     btn("close", "OK・閉じる", "primary"),
