@@ -161,11 +161,19 @@ try {
   await master.waitForSelector(".copy-status:has-text('コピーしました')");
   assert.match(await urlButton.innerText(), /コピー済/);
   await click(master, "close");
-  const link = await master.locator(".relay-issued a").getAttribute("href");
+  const viewLink = await master.locator(".relay-issued a").getAttribute("href");
   const code = await field(master, "fieldCode").inputValue();
-  assert(link.startsWith(origin));
-  assert.equal(await master.evaluate(() => window.copiedValue), link);
-  assert.match(link.slice(origin.length), /^\?session=[a-f0-9]{32}$/);
+  assert(viewLink.startsWith(origin));
+  assert.equal(await master.evaluate(() => window.copiedValue), viewLink);
+  assert.match(viewLink.slice(origin.length), /^\?session=[a-f0-9]{32}$/);
+  await click(master,"staffChecks");
+  const link = await master.locator(".relay-issued a").getAttribute("href");
+  assert.equal(link,viewLink+"&checks=1");
+  await click(master,"staffQr");
+  await master.waitForSelector("dialog .staff-qr");
+  assert.equal(await master.locator("dialog input,dialog textarea").count(),0);
+  assert.match(await master.innerText("dialog .issued-caption"),/第1版/);
+  await click(master,"close");
   const line = await master.locator(".relay-issued textarea").inputValue();
   assert.match(line, /代車 90-01/);
   assert(!line.includes(code) && !line.includes(secret));
@@ -178,6 +186,12 @@ try {
   await p.goto(link + "&relay=https://invalid.example");
   await p.waitForSelector("[role=alert]");
   assert.equal(await p.locator(".cover-board,[name=sessionCode]").count(), 0);
+  await p.goto(viewLink);
+  await field(p,"sessionCode").fill(code);
+  await click(p,"sessionOpen");
+  await click(p,"page:7");
+  await p.waitForSelector(".field-header");
+  assert.equal(await p.locator(".field-gate,.field-check-row,[data-do=fieldComplete]").count(),0);
   await p.goto(link);
   const unlock = async (key) => {
     await field(p, "sessionCode").fill(key);
@@ -211,6 +225,11 @@ try {
   };
   assert.match(await p.innerText(".field-plate-box"), /90-01/);
   await verify("担当A");
+  assert.match(await p.innerText(".next-check"),/次は1番/);
+  await p.click(".next-check");
+  await p.waitForSelector(".next-check:has-text('次は2番')");
+  await p.click(".field-check-row.checked");
+  await p.waitForSelector(".next-check:has-text('次は1番')");
   await click(p, "fieldToggle:0");
   await p.waitForSelector("#syncStatus:has-text('確認済み')");
   await click(p, "selectDispatch:1");

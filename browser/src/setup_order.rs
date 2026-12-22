@@ -67,9 +67,11 @@ impl App {
         } else {
             "荷降ろし"
         };
-        if self.viewer_only && !order_only {
-            return self.venue_view();
-        }
+        let map = if self.viewer_only && !order_only {
+            self.venue_view()
+        } else {
+            String::new()
+        };
         if self.venue.map_open && !self.viewer_only {
             let note = if order_only {
                 "表示中の位置は仮配置です。見取り図を編集すると配置も保存対象になります。"
@@ -83,8 +85,8 @@ impl App {
             );
         }
         let list = rows(s);
-        if list.is_empty() {
-            return String::new();
+        if list.is_empty() || (self.viewer_only && list.iter().all(|(_, rank)| *rank == i64::MAX)) {
+            return map;
         }
         let tools = if self.viewer_only {
             String::new()
@@ -149,7 +151,7 @@ impl App {
             };
             out+=&format!("<li data-setup='{index}'>{grip}<strong>{rank}</strong><div><b>{name}</b><small>{}</small></div><b>{amount} 点</b><div class='setup-trucks'>{}</div>{moves}</li>",e(&u["id"]),trucks.join("　／　"));
         }
-        out + "</ol></section>"
+        out + "</ol></section>" + &map
     }
 
     pub fn move_setup(&mut self, from: usize, to: usize) -> R {

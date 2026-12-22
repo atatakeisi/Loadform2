@@ -165,7 +165,7 @@ export function setup(start, restore, unpublished) {
           $("connection").textContent = "進捗を取得できませんでした。前回の表示を確認し、再試行してください。";
           return;
         }
-        $("progress").textContent = "子機の進捗　"+new Date().toLocaleTimeString("ja-JP")+" 確認済み\n"+
+        $("progress").textContent = "子機の進捗（押し忘れ・誤操作を含む参考値）　"+new Date().toLocaleTimeString("ja-JP")+" 確認済み\n"+
           progressText(m.case_snapshot,r.data.events);
       }
     } catch (e) {
@@ -261,7 +261,7 @@ export function setup(start, restore, unpublished) {
   function fieldEditor(m) {
     const s = m.case_snapshot;
     element(panel,"strong",summary(s));
-    element(panel,"p","子機の進捗").id = "progress";
+    element(panel,"p","子機の進捗（押し忘れ・誤操作を含む参考値）").id = "progress";
     const refresh = button(panel,"進捗を確認する",async()=>{
       refresh.textContent = "進捗を確認中…";
       try { await sync(); }
@@ -418,7 +418,7 @@ export function setup(start, restore, unpublished) {
       try { u=new URL(link.value.trim()); } catch { return warn("届いた現場リンクを貼り付けてください。"); }
       const token=u.searchParams.get("session");
       if(!/^[a-f0-9]{32}$/.test(token||"")) return warn("現場リンクを指揮者に確認してください。");
-      location.search="?session="+token;
+      location.search="?session="+token+(u.searchParams.get("checks")==="1"?"&checks=1":"");
     }).className="primary";
     button(panel,"見本で試す",()=>location.search="?mode=viewer");
     button(panel,"入口へ戻る",()=>location.reload());

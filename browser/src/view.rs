@@ -64,7 +64,8 @@ pub fn issue(v: &V, a: &[V]) -> String {
             "{x}　{}",
             match code {
                 "COLUMN" => "荷室内の障害物（タイヤハウス・座席・棚等）に当たります",
-                "DOOR" => "搬入口（後部開口または側面スライドドア）を通過できません（幅・高さ不足）",
+                "DOOR" =>
+                    "搬入口（後部開口または側面スライドドア）を通過できません（幅・高さ不足）",
                 "BOUNDS" => "荷室寸法（幅・奥行・高さ）を超えています",
                 "ROT" => "許可されていない回転角度です",
                 _ => code,
@@ -245,7 +246,11 @@ impl App {
         let mut stackable_list = vec![];
         for bi in 0..obs_cnt {
             let (nm, kd, bh, stackable, _) = obstacle_info(v, bi);
-            let lbl = if nm.is_empty() { kd } else { format!("{nm}（{kd}）") };
+            let lbl = if nm.is_empty() {
+                kd
+            } else {
+                format!("{nm}（{kd}）")
+            };
             if bh.is_none() {
                 unknown_h += 1;
             }
@@ -269,7 +274,9 @@ impl App {
         let obs_txt = if has(&["COLUMN", "PATH_COLUMN"]) {
             format!("NG：障害物に当たる機材または経路干渉があります（登録障害物 {obs_cnt} 件）")
         } else if unknown_h > 0 {
-            format!("OK：障害物と干渉なし（高さ不明の障害物 {unknown_h} 件は安全側で天井まで干渉扱い）")
+            format!(
+                "OK：障害物と干渉なし（高さ不明の障害物 {unknown_h} 件は安全側で天井まで干渉扱い）"
+            )
         } else {
             format!("OK：障害物と干渉なし（登録障害物 {obs_cnt} 件）")
         };
@@ -327,8 +334,44 @@ impl App {
         );
         format!("{}{}<section><div class='head bar'><h2>独立検証　{}</h2>{}</div><div class='legend-bar'><b>判定の意味：</b><span><span class='pass'>PASS</span> モデル内OK</span><span><span class='bad'>FAIL</span> 違反・干渉あり</span><span><span class='pill'>UNKNOWN</span> 情報不足</span><span><span class='pill'>NOT_EVALUATED</span> 対象外・未評価</span><span><span class='pill'>UNSUPPORTED</span> 未対応</span></div>{}<p class='hint-box'>「取っ手空間」は警告扱いのため、FAIL でもモデル内必須条件の通過判定・連続再生には影響しません。</p></section>{matrix}<section class='pad'><h2>検証記録</h2>Engine 0.1.0　seed {}　予算 {}　試行 {}　{}<p>重量 {} / {} kg　片側余裕 {} mm　最小隙間 {} mm　逆転 {} 件</p>{}<details><summary>判定データ（工程 0＝積込、1＝荷降）</summary><pre>{}</pre></details></section>",self.problems(),self.heavy_notice(),status(c),b("print","印刷"),self.checks(),self.s["seed"],self.s["budget"],e(&c["trial"]),e(&c["state"]),kg(n(&r["mass"])),kg(n(&truck(&self.s)["max"])),self.s["gap"],self.s["spacing"],r["inversions"],self.issues(c),esc(&serde_json::to_string_pretty(&json!([r["issues"],r["warnings"]])).unwrap()))
     }
+    pub fn staff_phases(&self) -> String {
+        tabs(
+            "phase",
+            self.phase,
+            &["積み込み", "荷降ろし（撤収・積み込みの逆順）"],
+        )
+    }
+
+    fn staff_order(&self) -> String {
+        let units = units(&self.s);
+        let idx = id(&self.s["active_dispatch"]);
+        let label = e(&self.s["dispatches"][idx]["label"]);
+        let label = if label.is_empty() {
+            format!("{}号車", idx + 1)
+        } else {
+            label
+        };
+        let mut out = format!("<section class='staff-order'>{}<ol>", self.staff_phases());
+        // Each solver step refers to one physical item, even for repeated types.
+        for (pos, k) in self.seq().iter().enumerate() {
+            let u = &units[id(k)];
+            let zone = if t(&u["zone"]).trim().is_empty() {
+                "未指定".into()
+            } else {
+                e(&u["zone"])
+            };
+            let note = if t(&u["notes"]).trim().is_empty() {
+                "なし".into()
+            } else {
+                e(&u["notes"])
+            };
+            out+=&format!("<li><strong>{}</strong><div><b>{} ×1台</b>　{}<small>{label} ｜ 設置場所：{zone}</small><span>{} kg ｜ 注意：{note}</span></div></li>",pos+1,e(&u["name"]),e(&u["key"]),kg(n(&u["g"])));
+        }
+        out + "</ol></section>"
+    }
+
     fn instructions(&self) -> String {
-        format!("{}{}<section class='sheet'><div class='head bar'><h2>{}手順書　{} 点</h2>{}<div class='tools'>{}{}{}</div></div>{AXES}<div class='sheet-gaps'>通過時の片側余裕 {} mm　機材間の最小隙間 {} mm</div><div class='orders'>{}</div></section>",self.problems(),self.heavy_notice(),PHASE[self.phase],self.seq().len(),status(self.current()),tabs("phase",self.phase,&PHASE),b("order","順序 CSV"),btn("print","印刷 / PDF保存","primary"),self.s["gap"],self.s["spacing"],self.orders(false))
+        format!("{}{}<section class='sheet'><div class='head bar'><h2>{}手順書　{} 点</h2>{}<div class='tools'>{}{}{}</div></div>{AXES}<div class='sheet-gaps'>通過時の片側余裕 {} mm　機材間の最小隙間 {} mm</div><div class='orders'>{}</div></section>",self.problems(),self.heavy_notice(),PHASE[self.phase],self.seq().len(),status(self.current()),if self.viewer_only {self.staff_phases()}else{tabs("phase",self.phase,&PHASE)},b("order","順序 CSV"),btn("print","印刷 / PDF保存","primary"),self.s["gap"],self.s["spacing"],self.orders(false))
     }
     pub fn compare(&self) {
         let mut rows = String::new();
@@ -494,7 +537,11 @@ impl App {
         }
         s += &format!(
             "</div><div class='bottom bar'>{}<div class='tools'>{}",
-            tabs("phase", self.phase, &PHASE),
+            if self.viewer_only {
+                self.staff_phases()
+            } else {
+                tabs("phase", self.phase, &PHASE)
+            },
             b("all", "全体")
         );
         if !self.flow && self.step.is_some() && self.view == 0 && full(c) && !self.finished {
@@ -703,7 +750,27 @@ impl App {
             } else {
                 label
             };
-            text("#roleBar", &label);
+            if self.viewer_only && !self.field_master && self.relay.blocked.is_empty() {
+                let s = &self.s;
+                let idx = id(&s["active_dispatch"]);
+                let mut car = e(&s["dispatches"][idx]["label"]);
+                if car.is_empty() {
+                    car = format!("{}号車", idx + 1);
+                }
+                let stamp = if self.staff_session() {
+                    format!(
+                        "{}確認・第{}版{}",
+                        self.confirmed_time(),
+                        self.relay.edition,
+                        if self.stale() { "（未確認）" } else { "" }
+                    )
+                } else {
+                    "見本・未発行".into()
+                };
+                html("#roleBar",&format!("<div class='staff-id'><b>{} ｜ {}</b><span>{}　{stamp}</span><div>{car}　{}</div></div>",e(&s["name"]),e(&s["venue"]),e(&s["date"]),field::format_plate_html(active_plate(s))));
+            } else {
+                text("#roleBar", &label);
+            }
             let _ = bar.set_attribute(
                 "data-issued",
                 if !self.viewer_only && self.relay.edition == 0 && !matches!(self.page, 2 | 3) {
@@ -744,7 +811,9 @@ impl App {
             for i in [8, 9, 0, 6, 7] {
                 nav += &btn(
                     &format!("page:{i}"),
-                    if i == 9 && self.s["venue_layout"]["order_only"] == true {
+                    if i == 7 && !self.field_master && !self.staff_checks() {
+                        "車両情報"
+                    } else if i == 9 && self.s["venue_layout"]["order_only"] == true {
                         if self.s["venue_layout"]["mode"] == "return" {
                             "撤収順"
                         } else {
@@ -789,6 +858,11 @@ impl App {
                 7 => self.field_view(),
                 _ => self.overview(),
             }
+        };
+        let body = if self.viewer_only && matches!(self.page, 0 | 6) && !self.current().is_null() {
+            format!("{}{}", self.staff_order(), body)
+        } else {
+            body
         };
         let team_tag = if t(&s["team"]).is_empty() {
             String::new()
@@ -845,14 +919,15 @@ impl App {
                     format!("{lbl}{role_hint}（{}）", dispatch_plate_display(s, d)),
                 ));
             }
-            let jump_box = if dispatches_list.len() >= 6 {
-                format!(
-                    "<label class='dispatch-jump'><span>担当号車へ切替</span>{}</label>",
-                    options("jumpDispatch", &active_idx.to_string(), jump_opts)
-                )
-            } else {
-                String::new()
-            };
+            let jump_box =
+                if dispatches_list.len() >= 6 || (self.viewer_only && matches!(self.page, 0 | 6)) {
+                    format!(
+                        "<label class='dispatch-jump'><span>担当号車へ切替</span>{}</label>",
+                        options("jumpDispatch", &active_idx.to_string(), jump_opts)
+                    )
+                } else {
+                    String::new()
+                };
             format!("<div class='dispatch-switcher'><span>号車切替：</span>{jump_box}<div class='dispatch-buttons'>{btns}</div></div>")
         } else {
             String::new()
@@ -881,6 +956,31 @@ impl App {
             && (matches!(self.page, 8 | 10 | 11 | 5) || (self.page == 9 && !self.venue.map_open))
         {
             format!("<div class='case-bar'><div class='title row'><h1>{}</h1><span class='pill'>保存{}回目</span>{demo_badge}{}{}</div>{}</div>",e(&s["name"]),s["version"],if self.dirty {"<span class='notice'>未保存</span>"}else{""},if self.relay_needs_update() {"<span class='notice'>子機へ未反映</span>"}else{""},if self.page==5 {format!("<div class='tools'>{}{}</div>",b("showHistory","保存履歴へ ↓"),self.controls())}else{self.controls()})
+        } else {
+            title
+        };
+        let title = if self.viewer_only && !self.field_master {
+            let fresh = if self.page == 7 && self.staff_checks() {
+                String::new()
+            } else {
+                self.staff_freshness_strip()
+            };
+            let lead = if self.page == 8 {
+                format!(
+                    "<div class='staff-start'>{} {}　{}{}</div>",
+                    e(&s["time"]),
+                    e(&s["address"]),
+                    btn("page:0", "順番を見る", "primary"),
+                    if self.staff_checks() {
+                        b("page:7", "現場チェック")
+                    } else {
+                        String::new()
+                    }
+                )
+            } else {
+                String::new()
+            };
+            format!("{fresh}{lead}{dispatch_bar}")
         } else {
             title
         };

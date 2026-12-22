@@ -357,6 +357,7 @@ try {
   await act(pubMaster, "relayPublish");
   await pubMaster.waitForSelector(".relay-issued");
   await act(pubMaster, "close");
+  await act(pubMaster,"staffChecks");
   const staffLink = await pubMaster.locator(".relay-issued a").getAttribute("href");
   const staffCode = await pubMaster.locator("[name=fieldCode]").inputValue();
 

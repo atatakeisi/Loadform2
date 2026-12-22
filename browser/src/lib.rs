@@ -78,6 +78,7 @@ struct App {
     other_fields: std::collections::HashMap<String, field::FieldState>,
     generation: u64,
     viewer_only: bool,
+    record_checks: bool,
     field_master: bool,
     master_dir: String,
     local_files: Vec<V>,
@@ -140,6 +141,7 @@ impl App {
             other_fields: Default::default(),
             generation: 0,
             viewer_only: false,
+            record_checks: false,
             field_master: false,
             master_dir: String::new(),
             local_files: vec![],
@@ -291,6 +293,7 @@ impl App {
                     | "fieldComplete"
             ) {
                 need(!self.date_pending(), "日付を指揮者に確認してください")?;
+                need(self.staff_checks(), "閲覧専用の指示書です")?;
                 self.check_write_allowed()?;
             }
             if !self.relay.blocked.is_empty() && !matches!(a, "sessionOpen" | "close") {
@@ -607,6 +610,7 @@ impl App {
                 let target_page = if a == "openDispatch" { 0 } else { self.page };
                 self.show_dispatch(next, target_page, self.dirty);
                 if a == "openDispatch" {
+                    win().scroll_to_with_x_and_y(0., 0.);
                     let _ = el("output").set_attribute("hidden", "");
                 }
             }
@@ -877,6 +881,8 @@ impl App {
             "relayReview" => return self.relay_review_modal(),
             "relayConfirm" => return self.relay_confirm(),
             "relayLoadKey" => return self.relay_load_key(),
+            "staffQr" => return self.staff_qr(),
+            "staffChecks" => return self.toggle_staff_checks(),
             "relayIssuedModal" => return self.relay_issued_modal(),
             "relayPublish" => return self.relay_publish(),
             "relayUpdate" => return self.relay_update(),
@@ -916,11 +922,10 @@ impl App {
                 modal(
                     "現場スタッフ用・かんたん操作ガイド",
                     "<div class='quick-guide'>\
-                      <div class='qg-step qg-fresh'><b>★ 最初に知っておくこと（鮮度確認・改訂時のやり直し）</b><p>この画面は通信量を抑えるため<strong>手動更新</strong>です。表紙と現場チェックの上部に<strong>最後の確認時刻</strong>を表示します。最後の確認から<strong>3分過ぎる</strong>と橙の「未確認」帯が出て、閲覧は続けられますがチェック記録と完了送信は止まります。通信できる場所で<strong>「最新を確認する」</strong>を押してください。新しい版（第2版など）がある場合は<strong>変更点（例：車番の変更）</strong>が前面に表示され、チェックはリセットされるため<strong>担当者名と車番照合からやり直し</strong>ます。</p></div>\
+                      <div class='qg-step qg-fresh'><b>★ 最初に知っておくこと（鮮度確認・改訂時のやり直し）</b><p>この画面は通信量を抑えるため<strong>手動更新</strong>です。表紙と現場チェックの上部に<strong>最後の確認時刻</strong>を表示します。最後の確認から<strong>3分過ぎる</strong>と橙の「未確認」帯が出て、閲覧は続けられますがチェック記録と完了送信は止まります。通信できる場所で<strong>「最新を確認する」</strong>を押してください。新しい版（第2版など）がある場合は<strong>変更点（例：車番の変更）</strong>が前面に表示され、記録ありの案件では<strong>担当者名と車番照合からやり直し</strong>ます。</p></div>\
                       <div class='qg-step qg-1'><b>1. 表紙で日付・会場・車番を確認</b><p>まず開催日・会場・運搬用車両・車番（地域名＋下4桁）に間違いがないか確認します。</p></div>\
-                      <div class='qg-step qg-2'><b>2. 設置順と3D積載図を確認</b><p>「設置順」または「会場見取り図」で機材の担当号車と設置の希望順を確認します。積み込み・荷降ろしの実際の順番は「3D積載図」や「作業手順書」で確認してください。</p></div>\
-                      <div class='qg-step qg-3'><b>3.「現場チェック」で車番確認 ＆ 実行チェック</b><p>日付が違う場合は指揮者に確認します。担当者名を入力して実車と車番を照合してください。現場リンクでは1点ずつ自動送信され、もう一度押すと取り消せます。</p></div>\
-                      <div class='qg-step qg-4'><b>4. 載せ忘れチェック ＆ 指揮者の更新確認</b><p>「全数を確認して完了を送信」で漏れを確認します。未確認の帯が出たら作業を止め、通信できる場所で「最新を確認する」を押してください。</p></div>\
+                      <div class='qg-step qg-2'><b>2.「積載計画」で順番を確認</b><p>担当号車を選び、積み込みと荷降ろし（撤収・積み込みの逆順）を切り替えます。「作業手順書」で重量や注意も確認できます。会場での希望順は別の指示です。</p></div>\
+                      <div class='qg-step qg-3'><b>3. 通常は見るだけです</b><p>「現場チェック」がある場合だけ、担当者名と車番を照合後、各行を押して記録できます。もう一度押すと取り消せます。完了送信は任意です。</p></div>\
                       <p class='hint-box'>※ この画面は閲覧・チェック専用（変更不可）です。配置や車両の変更が必要な場合は作業指揮者へ電話・無線等で連絡してください。</p>\
                     </div>"
                         .into(),
@@ -941,6 +946,12 @@ impl App {
     }
     fn input_event(&mut self, target: Element, change: bool) -> R {
         let name = prop(&target, "name");
+        if self.viewer_only && name == "jumpDispatch" && change {
+            if let Ok(idx) = input("jumpDispatch").parse::<usize>() {
+                return self.action(&format!("selectDispatch:{idx}"), &target);
+            }
+            return Ok(());
+        }
         if self.viewer_only
             && (self.page != 7
                 || !self.relay.blocked.is_empty()
@@ -1216,6 +1227,19 @@ pub fn start() -> Result<(), JsValue> {
     });
     on(&doc(), "click", |ev| {
         let Some(target) = element(&ev) else { return };
+        if target
+            .closest("input,button,label,select,textarea,a,[data-do]")
+            .ok()
+            .flatten()
+            .is_none()
+        {
+            if let Ok(Some(row)) = target.closest(".pick-car,.pick-list tr[data-unit]") {
+                if let Ok(Some(input)) = row.query_selector(".pick-toggle input:enabled") {
+                    input.unchecked_into::<web_sys::HtmlInputElement>().click();
+                }
+                return;
+            }
+        }
         if let Ok(Some(b)) = target.closest("[data-do]") {
             let key = b.get_attribute("data-do").unwrap();
             event(|a| a.action(&key, &b))
@@ -1306,6 +1330,7 @@ pub fn start() -> Result<(), JsValue> {
             || params.has("session");
         a.sample_mode = !a.viewer_only && params.has("sample");
         if params.has("session") {
+            a.record_checks = params.get("checks").as_deref() == Some("1");
             let token = params.get("session").unwrap_or_default();
             a.relay.blocked = "現場リンクを確認できません。新しいリンクを取得してください。".into();
             if params.get_all("session").length() == 1

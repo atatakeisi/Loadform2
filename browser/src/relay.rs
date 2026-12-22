@@ -24,6 +24,7 @@ pub struct RelayState {
     pub blocked: String,
     pub busy: bool,
     share_url: String,
+    issued_caption: String,
     field_code: String,
     valid_until: String,
     line_text: String,
@@ -118,6 +119,16 @@ pub(crate) fn readable_jst(value: &str) -> String {
     }
     value.to_owned()
 }
+fn issued_caption(s: &V, edition: i64) -> String {
+    format!(
+        "<div class='issued-caption'><b>{} ｜ {}</b><br>{} ・ 第{}版</div>",
+        e(&s["name"]),
+        e(&s["venue"]),
+        e(&s["date"]),
+        edition.max(1)
+    )
+}
+
 fn build_line_text(s: &V, share_url: &str, valid_until: &str, edition: i64) -> String {
     let mut plates = vec![];
     for (idx, d) in arr(&s["dispatches"]).iter().enumerate() {
@@ -135,7 +146,7 @@ fn build_line_text(s: &V, share_url: &str, valid_until: &str, edition: i64) -> S
             指揮者が計画を更新しました。同じリンクを開き「最新を確認」を押してください。"
         )
     } else {
-        "【Loadform 2 現場確認リンク（閲覧・チェック専用）】".to_string()
+        "【Loadform 2 スタッフ用指示書】".to_string()
     };
     format!(
         "{head}\n\
@@ -278,10 +289,14 @@ impl App {
                 lines.push(format!("{title}が変更されました。"));
             }
         }
-        lines.push(
+        if self.staff_checks() {
+            lines.push(
             "全号車のチェックをリセットしました。担当者名の入力と車番確認からやり直してください。"
                 .into(),
         );
+        } else {
+            lines.push("新しい指示書の号車と順番を確認してください。".into());
+        }
         (lines.join("\n"), changed)
     }
     pub fn viewer_sync_controls(&self) -> String {
@@ -530,6 +545,58 @@ impl App {
             })
         });
     }
+    pub fn staff_checks(&self) -> bool {
+        self.staff_session() && self.record_checks
+    }
+    fn distribution(&self) -> String {
+        let active = self.relay.share_url.ends_with("&checks=1");
+        format!("{}<div class='tools'>{}{}</div><small>配布するリンクに適用します。既に配ったリンクは変わりません。進捗は押し忘れ・誤操作を含む参考情報です。</small>",self.relay.issued_caption,
+            b("staffChecks",if active {"チェック記録あり → 閲覧専用に戻す"}else{"閲覧専用 → チェック記録を有効にする"}),b("staffQr","スタッフ用QRを表示"))
+    }
+    pub fn toggle_staff_checks(&mut self) -> R {
+        self.require_editor()?;
+        let r = &mut self.relay;
+        need(!r.share_url.is_empty(), "発行してください")?;
+        let base = r.share_url.trim_end_matches("&checks=1");
+        let url = if base == r.share_url {
+            format!("{base}&checks=1")
+        } else {
+            base.to_owned()
+        };
+        // Preserve the published metadata even when the master has unsent edits.
+        let prefix = r
+            .line_text
+            .strip_suffix(&r.share_url)
+            .ok_or("配布文面を確認してください")?;
+        r.line_text = format!("{prefix}{url}");
+        r.share_url = url;
+        r.copied_url = false;
+        r.copied_line = false;
+        let reopen = dialog().open();
+        self.render();
+        if reopen {
+            self.relay_issued_modal()?;
+        }
+        Ok(())
+    }
+    pub fn staff_qr(&self) -> R {
+        self.require_editor()?;
+        let url = &self.relay.share_url;
+        need(!url.is_empty(), "発行してください")?;
+        let code = qrcode::QrCode::new(url.as_bytes()).map_err(|_| "QRを生成できません")?;
+        let w = code.width();
+        let side = w + 8;
+        let mut path = String::new();
+        for y in 0..w {
+            for x in 0..w {
+                if code[(x, y)] == qrcode::Color::Dark {
+                    path += &format!("M{} {}h1v1h-1z", x + 4, y + 4);
+                }
+            }
+        }
+        modal("スタッフ用指示書",format!("{}<svg class='staff-qr' role='img' aria-label='スタッフ用URL' viewBox='0 0 {side} {side}' shape-rendering='crispEdges'><rect width='100%' height='100%' fill='white'/><path d='{path}' fill='black'/></svg><p>確認コードは別経路でお渡しください。</p>",self.relay.issued_caption),b("relayIssuedModal","配布ガイドに戻る"));
+        Ok(())
+    }
     pub fn relay_issued_modal(&self) -> R {
         need(!self.relay.token.is_empty(), "発行済みのリンクがありません")?;
         let ed = self.relay.edition.max(1);
@@ -544,8 +611,9 @@ impl App {
                 "現場への配布は以下の順番で行ってください。<strong>確認コードは URL とは別のメッセージや口頭で渡してください。</strong>".into(),
             )
         };
+        let distribution = self.distribution();
         let body = format!(
-            "<p class='hint-box'>{lead}</p>\
+            "{distribution}<p class='hint-box'>{lead}</p>\
             <div class='quick-guide'>\
               <div class='qg-step qg-1'><b>① LINE 送付用テキストをコピーして送信</b><label>子機 URL<input readonly data-copy='url' value='{}'></label>\
               <label>LINE 送付用テキスト<textarea readonly data-copy='line' rows='4'>{}</textarea></label><div class='tools' style='margin-top:6px'>{} {}</div></div>\
@@ -746,13 +814,13 @@ impl App {
         if self.staff_session() {
             let ed = self.relay.edition.max(1);
             let rev_note = if ed > 1 {
-                "｜版が変わりました。担当者名と車番照合からやり直してください。"
+                "｜改訂内容をご確認ください。"
             } else {
                 ""
             };
             return format!(
                 "<div class='staff-fresh-bar bar' role='status'>\
-                  <div><b>第{ed}版｜最終確認 {}</b><small>手動更新（最後の確認から3分過ぎると橙の未確認表示になり、チェック記録と完了送信が止まります）{rev_note}</small></div>\
+                  <div><b>第{ed}版｜最終確認 {}</b><small>手動更新（3分後に未確認表示）{rev_note}</small></div>\
                   {}\
                 </div>",
                 esc(&self.confirmed_time()),
@@ -766,7 +834,7 @@ impl App {
             + "分";
         format!(
             "<div class='staff-fresh-bar bar' role='status'>\
-              <div><b>見本表示｜確認時刻 {}</b><small>実際の現場リンクでは、最後の確認から3分過ぎると橙の「未確認」帯が出てチェック記録と完了送信が止まります（閲覧は可）。改訂版が出たら「最新を確認する」で変更点を確認し、担当者名と車番照合からやり直します。</small></div>\
+              <div><b>見本表示｜確認時刻 {}</b><small>実案件は手動更新・3分後に未確認表示</small></div><button disabled>最新を確認する（見本では無効）</button>\
             </div>",
             esc(&now_hm)
         )
@@ -789,7 +857,10 @@ impl App {
                 r.pending.len()
             )
         } else {
-            format!("第{ed}版｜{}に確認済み（3分超過で未確認表示）", self.confirmed_time())
+            format!(
+                "第{ed}版｜{}に確認済み（3分超過で未確認表示）",
+                self.confirmed_time()
+            )
         };
         format!(
             "<div class='bar' id='syncStatus' role='status'><b>{}</b>{}</div>",
@@ -1056,6 +1127,7 @@ impl App {
                 a.relay.events.clear();
                 a.relay.revision = 0;
                 a.relay.share_url = format!("{public_base}?session={}", a.relay.token);
+                a.relay.issued_caption = issued_caption(&next, a.relay.edition);
                 a.relay.line_text = build_line_text(
                     &next,
                     &a.relay.share_url,
@@ -1143,6 +1215,7 @@ impl App {
                 a.relay.events.clear();
                 a.relay.revision = 0;
                 a.relay.status.clear();
+                a.relay.issued_caption = issued_caption(&next, a.relay.edition);
                 a.relay.line_text = build_line_text(
                     &next,
                     &a.relay.share_url,
@@ -1528,7 +1601,7 @@ impl App {
                 "<div class='wizard-step {}'>\
                   <div class='bar'><b>STEP 4：リンクコピー・配布 ＆ 進捗確認</b>{step4_badge}</div>\
                   <p class='hint-box'>確認コードは URL と別の手段で担当者に伝えてください。常時通信は行わないため、現場の最新状況を見る時は「最新の進捗を確認」を押してください。</p>\
-                  <div class='relay-issued'>\
+                  <div class='relay-issued'>{}\
                     <div class='bar'><b>配布ボタン</b><div class='tools'>{}{}{}{}{}{}<a class='link' href='{}' target='_blank' rel='noopener noreferrer'>子機画面を開く ↗</a></div></div>\
                     <label>確認コード（別経路で共有）<input name='fieldCode' data-copy='code' readonly value='{}'></label>\
                     <label>子機 URL（ブラウザにそのまま貼れます）<input type='text' data-copy='url' readonly value='{}'></label>\
@@ -1545,6 +1618,7 @@ impl App {
                   </div>\
                 </div>",
                 if needs_update { "wizard-done" } else { "wizard-active" },
+                self.distribution(),
                 btn("relayCopy", line_lbl, if !needs_update && !self.relay.copied_line {"primary"}else{""}),
                 b("relayCopyUrl", url_lbl),
                 btn("relayCopyCode", code_lbl, if !needs_update && self.relay.copied_line && !self.relay.copied_code {"primary"}else{""}),
@@ -1615,6 +1689,7 @@ pub fn restore_master(payload: &str) -> Result<(), JsValue> {
                 )
             };
             a.relay.share_url = format!("{base}?session={}", a.relay.token);
+            a.relay.issued_caption = issued_caption(&a.s, a.relay.edition);
             a.relay.line_text = build_line_text(
                 &a.s,
                 &a.relay.share_url,

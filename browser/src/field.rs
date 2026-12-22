@@ -433,7 +433,10 @@ impl App {
                 .changed_trucks
                 .contains(&dispatch_id(&self.s).to_owned());
         let plate_changed_badge = if plate_changed {
-            format!(" <span class='notice'>第{}版で変更</span>", self.relay.edition)
+            format!(
+                " <span class='notice'>第{}版で変更</span>",
+                self.relay.edition
+            )
         } else {
             String::new()
         };
@@ -481,9 +484,12 @@ impl App {
             out+="<p class='hint-box'>指揮者は画面上部でスタッフの進捗を確認できます。作業の記録にはスタッフ用の現場リンクを使ってください。</p>";
             return out;
         }
+        if self.viewer_only && !self.staff_checks() {
+            return out;
+        }
         out += &self.sync_status();
         if self.staff_session() {
-            out+="<p class='hint-box'>チェックは1点ずつ自動送信されます。間違えたらもう一度押して取り消せます。最後に全数を確認し、漏れがあれば一覧を表示、揃っていれば完了を送信します。</p>";
+            out+="<p class='hint-box'>チェックは1点ずつ自動送信されます。間違えたらもう一度押して取り消せます。記録は押し忘れや誤操作を含む参考情報です。完了送信は任意です。</p>";
         }
         // Step 1: Staff + Plate Photo Verification Gate
         out += "<section class='pad field-gate'>";
@@ -550,7 +556,11 @@ impl App {
                 "locked"
             },
             PHASE[phase],
-            tabs("phase", phase, &PHASE),
+            if self.viewer_only {
+                self.staff_phases()
+            } else {
+                tabs("phase", phase, &PHASE)
+            },
             b(
                 "fieldFilter",
                 if self.field.only_unchecked {
@@ -600,6 +610,9 @@ impl App {
             out += "<p class='hint-box'>上のステップ1（担当者名と車番照合）を完了するとチェック操作が有効になります。</p>";
         }
 
+        let next = seq
+            .iter()
+            .position(|k| !self.field.checked[phase].contains(&id(k)));
         out += "<div class='check-cards'>";
         for (pos, k) in seq.iter().enumerate() {
             let idx = id(k);
@@ -609,6 +622,7 @@ impl App {
             }
             let u = &a[idx];
 
+            let highlight = self.staff_checks() && next == Some(pos);
             let meta = self.field.checked_meta[phase]
                 .get(&idx)
                 .map(|(st, tm)| format!("済（{st}・{}）", tm.get(11..16).unwrap_or(tm)))
@@ -617,15 +631,15 @@ impl App {
                 &format!(
                 "<button type='button' data-do='fieldToggle:{idx}' class='field-check-row {}' {}>\
                   <span class='check-mark'>{}</span>\
-                  <span class='check-body'><b>{}. {}　{}</b><small>{} kg {}</small></span>\
+                  <span class='check-body'><b>{} {}　{}</b><small>{} kg {}</small></span>\
                   <span class='check-state'>{}</span>\
                 </button>",
-                if done { "checked" } else { "" },
+                if done { "checked" } else if highlight {"next-check"} else { "" },
                 if self.field.plate_verified { "" } else { "disabled" },
                 if done { "☑" } else { "☐" },
-                pos + 1,
-                e(&u["key"]),
+                if highlight {format!("次は{}番",pos+1)}else{format!("{}.",pos+1)},
                 e(&u["name"]),
+                e(&u["key"]),
                 kg(n(&u["g"])),
                 e(&u["notes"]),
                 esc(&meta)

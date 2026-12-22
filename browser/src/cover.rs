@@ -110,7 +110,10 @@ impl App {
             let van_note_line = if notes.is_empty() {
                 String::new()
             } else {
-                format!("<small class='truck-door-note'>{}</small>", esc(&notes.join("｜")))
+                format!(
+                    "<small class='truck-door-note'>{}</small>",
+                    esc(&notes.join("｜"))
+                )
             };
             let plate_raw = dispatch_plate(s, d);
             let plate_html = if plate_raw.is_empty() {
@@ -119,10 +122,13 @@ impl App {
                 format_plate_html(plate_raw)
             };
             let (stroke, fill) = venue::truck_color(idx);
-            let changed = self.staff_session()
-                && self.relay.changed_trucks.contains(&txt(&d["id"]));
+            let changed =
+                self.staff_session() && self.relay.changed_trucks.contains(&txt(&d["id"]));
             let changed_tag = if changed {
-                format!("<span class='notice'>第{}版で変更</span>", self.relay.edition)
+                format!(
+                    "<span class='notice'>第{}版で変更</span>",
+                    self.relay.edition
+                )
             } else {
                 String::new()
             };
@@ -130,7 +136,7 @@ impl App {
                 "<button type='button' data-do='openDispatch:{idx}' aria-pressed='{}' style='--truck:{stroke};--tint:{fill}' class='cover-tier tier-truck {}'>\
                   <div class='tier-truck-head'>\
                     <div class='tier-label'><span class='tier-no'>{}</span>{}{role_tag} {current_mark} {changed_tag}</div>\
-                    <span class='truck-jump'>3D 積載画面を開く →</span>\
+                    <span class='truck-jump'>積載計画を開く →</span>\
                   </div>\
                   <div class='tier-truck-body'>\
                     <div class='plate-super'>{plate_html}</div>\
@@ -154,11 +160,10 @@ impl App {
             );
         }
 
-        let staff_fresh = self.staff_freshness_strip();
         format!(
-            "{staff_fresh}<section class='pad cover-board'>\
+            "<section class='pad cover-board'>\
               <div class='bar cover-top-note'>\
-                <div><h2>表紙（閲覧専用）</h2><small>取り違え防止のための共通表紙です。表紙上では変更できません。各号車欄から 3D 積載画面へ移動できます。</small></div>\
+                <div><h2>表紙（閲覧専用）</h2><small>取り違え防止のための共通表紙です。表紙上では変更できません。各号車欄から 積載計画へ移動できます。</small></div>\
                 <span class='pill'>閲覧専用 · 全 {} 台</span>\
               </div>\
               <div class='cover-stack'>\
@@ -181,7 +186,7 @@ impl App {
                   </div>\
                 </div>\
                 <div class='cover-trucks-group'>\
-                  <div class='tier-label' style='color:#146346;margin-bottom:8px;'><span class='tier-no' style='background:#146346;'>5</span>運搬用車両・車番（全 {} 台 · 各カードをタップして 3D 積載画面へ）</div>\
+                  <div class='tier-label' style='color:#146346;margin-bottom:8px;'><span class='tier-no' style='background:#146346;'>5</span>運搬用車両・車番（全 {} 台 · 各カードをタップして 積載計画へ）</div>\
                   <div class='cover-trucks-list'>{truck_cards}</div>\
                 </div>\
                 <div class='cover-tier tier-team'>\
@@ -202,7 +207,7 @@ impl App {
             e(&s["name"]),
             dispatches.len(),
             btn("page:9", "🗺 会場見取り図を見る", "tactile-sync-btn"),
-            if self.staff_session(){format!("<span>内容を確認したら、現場チェックへ進んでください。</span>{}",btn("page:7","現場チェックへ →","primary"))}else{b("page:7","現場チェックを見る")},
+            if self.viewer_only {String::new()}else{b("page:7","現場チェックを見る")},
             b("page:6", "作業手順書を見る"),
             if self.field_master {
                 "車番変更と改訂版の発行は画面上部で行えます。".into()
