@@ -2518,3 +2518,11 @@ dialog:has(.staff-qr)::backdrop { background:#142744 }
 body[data-role=staff] .tier-date .tier-xl span { display:inline-block; max-width:100% }
 body[data-role=staff] #venueSvg { touch-action:manipulation; -webkit-touch-callout:none }
 #venueSvg :is(.vitem,.vzone)[data-do] { cursor:pointer; -webkit-user-drag:none }
+
+.staff-options { margin:12px 0; padding:14px; background:#f2f8fb; color:#183550; border:1px solid #bed4df; border-radius:10px; overflow-wrap:anywhere }
+.staff-options p { margin:6px 0 10px }
+.staff-options .issued-caption { margin-bottom:12px }
+.staff-options button { min-height:44px; white-space:normal }
+.staff-options [role=switch]::before { content:"○ "; font-weight:bold }
+.staff-options [aria-checked=true]::before { content:"✓ " }
+body .staff-options [aria-checked=true] { background:#086568; color:white }

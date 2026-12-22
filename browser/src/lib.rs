@@ -79,6 +79,7 @@ struct App {
     generation: u64,
     viewer_only: bool,
     record_checks: bool,
+    draft_checks: std::collections::HashSet<String>,
     field_master: bool,
     master_dir: String,
     local_files: Vec<V>,
@@ -142,6 +143,7 @@ impl App {
             generation: 0,
             viewer_only: false,
             record_checks: false,
+            draft_checks: Default::default(),
             field_master: false,
             master_dir: String::new(),
             local_files: vec![],
@@ -1349,6 +1351,20 @@ pub fn start() -> Result<(), JsValue> {
             a.s = staff_example(a.s.clone())?;
         }
         if a.sample_mode {
+            // Only the isolated office demo gets these catalog examples.
+            let trucks = a.inventory["trucks"].as_array_mut().unwrap();
+            for truck in trucks.iter_mut() {
+                truck["vehicle_kind"] = json!(match t(&truck["id"]) {
+                    "V01" | "V02" => "ボックス車",
+                    "V03" => "ウイング車",
+                    _ => continue,
+                });
+            }
+            let mut van = master::preset_truck(0);
+            van["id"] = json!("V04");
+            van["name"] = json!("機材サポートバン（架空）");
+            van["plate"] = json!("架空 400 わ 30-03");
+            trucks.push(van);
             a.catalog_ready = true;
         } else if !a.viewer_only {
             history::refresh(true);

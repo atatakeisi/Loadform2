@@ -194,6 +194,17 @@ try {
   await act(sampleTab, "page:5");
   await sampleTab.waitForSelector(".sample-banner");
   assert.match(await sampleTab.innerText("#hist"), /見本/);
+  for (const [width,height] of [[768,1024],[1024,768],[1440,900]]) {
+    await sampleTab.setViewportSize({width,height});
+    assert.match(await sampleTab.innerText("#staffDraft"), /QRで渡す.*指示書専用.*発行後.*LINEやメール.*チェック記録を使わない/s);
+    assert(await sampleTab.locator("#staffDraft").evaluate(el=>el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().right<=innerWidth));
+    assert.equal(await sampleTab.locator(".staff-qr").count(),0);
+  }
+  await act(sampleTab,"page:3");
+  assert.match(await sampleTab.innerText("#sheet"),/機材サポートバン/);
+  for(const kind of ["ボックス車","ウイング車","バン"]) {
+    assert(await sampleTab.locator("#sheet .pill").filter({hasText:new RegExp("^"+kind+"$")}).count()>0,kind);
+  }
   // Sample catalog edit/save must NOT alter real PC catalog!
   await act(sampleTab, "page:2");
   await sampleTab.locator("[data-stock='0']").fill("999");
@@ -344,6 +355,10 @@ try {
   await pubMaster.fill("[name=dispatchPlate]", "架空 10-01");
   await act(pubMaster, "applyOnly");
   await act(pubMaster, "page:5");
+  const checks=pubMaster.locator("#staffDraft [data-do=staffChecks]");
+  assert.equal(await checks.getAttribute("aria-checked"),"false");
+  await checks.click();
+  assert.equal(await checks.getAttribute("aria-checked"),"true");
   await act(pubMaster, "relayReview");
   await act(pubMaster, "relayConfirm");
   await pubMaster.locator(".wizard-step [data-do=save]").click();
@@ -357,8 +372,8 @@ try {
   await act(pubMaster, "relayPublish");
   await pubMaster.waitForSelector(".relay-issued");
   await act(pubMaster, "close");
-  await act(pubMaster,"staffChecks");
   const staffLink = await pubMaster.locator(".relay-issued a").getAttribute("href");
+  assert(staffLink.endsWith("&checks=1"));
   const staffCode = await pubMaster.locator("[name=fieldCode]").inputValue();
 
   const staff = attach(await browser.newPage({ viewport: { width: 820, height: 1180 } }));

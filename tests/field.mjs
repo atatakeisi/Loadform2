@@ -196,6 +196,7 @@ try {
   await click(p,"sessionOpen");
   await click(p,"page:7");
   await p.waitForSelector(".field-header");
+  assert.doesNotMatch(await p.innerText("header nav"),/現場チェック/);
   assert.equal(await p.locator(".field-gate,.field-check-row,[data-do=fieldComplete]").count(),0);
   await p.goto(link);
   const unlock = async (key) => {

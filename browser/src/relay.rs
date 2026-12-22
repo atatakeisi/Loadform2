@@ -549,14 +549,41 @@ impl App {
         self.staff_session() && self.record_checks
     }
     fn distribution(&self) -> String {
-        let active = self.relay.share_url.ends_with("&checks=1");
-        format!("{}<div class='tools'>{}{}</div><small>配布するリンクに適用します。既に配ったリンクは変わりません。進捗は押し忘れ・誤操作を含む参考情報です。</small>",self.relay.issued_caption,
-            b("staffChecks",if active {"チェック記録あり → 閲覧専用に戻す"}else{"閲覧専用 → チェック記録を有効にする"}),b("staffQr","スタッフ用QRを表示"))
+        let issued = !self.relay.share_url.is_empty();
+        let active = if issued {
+            self.relay.share_url.ends_with("&checks=1")
+        } else {
+            self.draft_checks.contains(t(&self.s["case_id"]))
+        };
+        let state = if active {
+            "使う"
+        } else {
+            "使わない（見るだけ）"
+        };
+        let qr = if issued {
+            b("staffQr", "スタッフ用QRを表示")
+        } else {
+            "<small>発行後、STEP 4 の「スタッフ用QRを表示」から開けます。</small>".into()
+        };
+        format!("<div class='staff-options'>{}\
+            <b>QRで渡す（対面配布）</b><p>集まったスタッフにこの端末のQRを読み取ってもらいます。QRは指示書専用です。指揮権の引き継ぎには使えません。</p>{qr}\
+            <p><b>離れたスタッフにはURL</b>　発行後に「LINE 用テキストをコピー」でLINEやメールに貼り付けます。確認コードはQR・URLと別経路で渡してください。</p>\
+            <button type='button' role='switch' aria-checked='{active}' data-do='staffChecks'>チェック記録を{state}</button>\
+            <p>既定は使わない設定です。必要な案件だけ有効にしてください。押し忘れ・押し間違いがあるため進捗は参考情報です。</p>\
+            <small>この画面から次に渡すURL・QRに反映します。配布済みのリンクは変わりません。再起動後は配布前に設定を確認してください。</small></div>",self.relay.issued_caption)
     }
     pub fn toggle_staff_checks(&mut self) -> R {
         self.require_editor()?;
+        if self.relay.share_url.is_empty() {
+            let case = txt(&self.s["case_id"]);
+            if !self.draft_checks.remove(&case) {
+                self.draft_checks.insert(case);
+            }
+            // Leave the expiry and key inputs intact.
+            html("#staffDraft", &self.distribution());
+            return Ok(());
+        }
         let r = &mut self.relay;
-        need(!r.share_url.is_empty(), "発行してください")?;
         let base = r.share_url.trim_end_matches("&checks=1");
         let url = if base == r.share_url {
             format!("{base}&checks=1")
@@ -1127,6 +1154,9 @@ impl App {
                 a.relay.events.clear();
                 a.relay.revision = 0;
                 a.relay.share_url = format!("{public_base}?session={}", a.relay.token);
+                if a.draft_checks.remove(t(&next["case_id"])) {
+                    a.relay.share_url.push_str("&checks=1");
+                }
                 a.relay.issued_caption = issued_caption(&next, a.relay.edition);
                 a.relay.line_text = build_line_text(
                     &next,
@@ -1299,9 +1329,14 @@ impl App {
     }
 
     pub fn relay_panel(&self) -> String {
+        let draft_options = if self.relay.share_url.is_empty() {
+            format!("<div id='staffDraft'>{}</div>", self.distribution())
+        } else {
+            String::new()
+        };
         let base = base_url();
         if base.is_empty() {
-            return "<section class='pad'><h2>現場リンク</h2><p>中継先は未設定です。ローカル試験は node relay/local-dev.mjs で起動してください。</p></section>".into();
+            return format!("<section class='pad'><h2>現場リンク</h2><p>中継先は未設定です。ローカル試験は node relay/local-dev.mjs で起動してください。</p>{draft_options}</section>");
         }
         let ready = self.dispatches_ready();
         let issued = !self.relay.token.is_empty();
@@ -1366,7 +1401,7 @@ impl App {
         let mut out = format!(
             "<section class='pad relay-panel'>\
               <div class='bar'><h2>子機への配布と進捗確認</h2><span class='pill'>{}</span></div>\
-              <p>この端末の保存：{saved}　スタッフへ配信中：{live}　まだ配信していない変更：{draft}</p><p>第{next_ed}版を発行すると、スタッフが「最新を確認する」を押したときに届きます。</p><p class='hint-box'>{guidance}</p>\
+              {draft_options}<p>この端末の保存：{saved}　スタッフへ配信中：{live}　まだ配信していない変更：{draft}</p><p>第{next_ed}版を発行すると、スタッフが「最新を確認する」を押したときに届きます。</p><p class='hint-box'>{guidance}</p>\
               {draft_notice}\
               <div class='wizard-steps'>",
             esc(&base)
