@@ -6,7 +6,7 @@ try {
   const errors = [];
   p.on("pageerror", e => errors.push(e.message));
   p.setDefaultTimeout(5500);
-  await p.goto("http://127.0.0.1:8766/");
+  await p.goto("http://127.0.0.1:8766/" + "?office=1");
   await p.click('[data-do="openDispatch:0"]');
   const click = key => p.locator('[data-do="'+key+'"]').first().click();
   await click("axes");

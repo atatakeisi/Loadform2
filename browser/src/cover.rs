@@ -157,7 +157,9 @@ impl App {
             btn("page:9", "🗺 会場見取り図を見る", "tactile-sync-btn"),
             btn("page:7", "現場チェック（車番確認・実行）へ →", "primary"),
             b("page:6", "作業手順書を見る"),
-            if self.viewer_only {
+            if self.field_master {
+                "車番変更と改訂版の発行は画面上部で行えます。".into()
+            } else if self.viewer_only {
                 format!(
                     "<div class='cover-master-links'><span>子機モード（閲覧・確認専用・変更不可）</span>{}</div>",
                     btn("fieldHelp", "？ かんたん操作方法を見る", "tactile-help-btn")

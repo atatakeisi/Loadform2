@@ -11,11 +11,12 @@ try {
   p.on("pageerror", e => errors.push(e.message));
   const click = key => p.locator('[data-do="'+key+'"]').first().click();
   const download = async key => {
+    if (key === "export") await p.click("#backupTools summary");
     const pending = p.waitForEvent("download");
     await click(key);
     return readFile(await (await pending).path(), "utf8");
   };
-  await p.goto("http://127.0.0.1:8766/");
+  await p.goto("http://127.0.0.1:8766/" + "?office=1");
   await p.click('[data-do="openDispatch:0"]');
   const bar = await p.locator(".stage + .bottom").boundingBox();
   assert(bar.y + bar.height <= 900, JSON.stringify(bar));
@@ -38,7 +39,7 @@ try {
   const saved = JSON.parse(await download("export"));
   assert(saved.choices.length && saved.name === "保存テスト");
   const peer=await p.context().newPage();
-  await peer.goto("http://127.0.0.1:8766/");
+  await peer.goto("http://127.0.0.1:8766/" + "?office=1");
   await peer.click('[data-do="page:5"]');
   await peer.click('[data-do="open:0"]');
   await Promise.all([p.click('[data-do="save"]'),peer.click('[data-do="save"]')]);

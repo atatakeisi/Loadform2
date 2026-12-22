@@ -556,9 +556,24 @@ footer {
   <section class="sec">
     <div class="sec-head">
       <h2><span class="sec-num">0</span>全体像（マスター × 中継サーバー × Web 子機の関係）</h2>
-      <span class="sec-lead">編集権限は指揮者の Mac マスター 1 台に集約し、子機は閲覧・実行チェック専用に固定</span>
+      <span class="sec-lead">案件ごとに指示を出すマスターは1台です。スタッフは子機で閲覧とチェックを行います。</span>
     </div>
     <div class="diagram-box">
+      <article id="handover-guide">
+        <h3>事務所から現場へ指揮を移す</h3>
+        <p>引き継ぎ対応版のアプリと中継で新しく発行した案件が対象です。配布中の旧版（v0.4.2）や従来のリンクには引き継ぎ機能がありません。</p>
+        <ol>
+          <li>事務所で「事務所で計画を作る」を選び、計画の確認・保存・現場リンク発行を済ませます。スタッフには現場リンクと子機用確認コードを別々に送ります。</li>
+          <li>未発行の変更を解消し、画面上部の「現場へ引き継ぐ」を開きます。現場マスター引き継ぎコードを発行し、指揮者だけに送ります。子機用確認コードと一緒に送らないでください。</li>
+          <li>受諾までは編集を一時停止します。期限は標準30分、1～120分で指定できます。現場リンクの期限が先ならそこで失効します。誤送信時はすぐに取り消してください。再発行でも旧コードは無効になります。</li>
+          <li>指揮者は通常の入口で「現場マスターとして引き継ぐ・事務所に戻す」を選びます。受け取った全文を入力し、案件名、日付、会場、指揮者、号車・車番と版を確認します。違う場合は進まず事務所へ連絡します。</li>
+          <li>通信できる場所で「この端末を現場マスターにする」を押します。「現場マスター」と版が表示されたら引き継ぎ完了です。元の端末は改訂できません。</li>
+        </ol>
+        <h3>車番の変更と事務所への返却</h3>
+        <p>現場では車番を変更できます。未発行の変更はそのブラウザに残ります。再接続しても自動では送られません。変更前後と版を確認してから改訂版を発行します。スタッフは同じリンクと確認コードで「最新を確認」し、全号車のチェックを最初からやり直してください。未送信のチェックは進捗に含まれません。</p>
+        <p>数量・配置・順番や元表の修正、撤収便の作成は事務所で行います。「事務所へ戻す」で戻し用コードを発行し、事務所の担当者だけに送ります。受け側は通常の入口で案件を確認し、「この端末をマスターに戻す」を押します。</p>
+        <p>受諾の結果を確認できない場合や画面を閉じた場合は、通信回復後に同じブラウザの「再開する」から開きます。受諾が成立していなければ、指揮者に確認してから有効なコードでやり直します。通信できない間は画面を閉じず、ブラウザのデータを消さないでください。保存領域を失うとこの端末から再開できません。</p>
+      </article>
       <svg viewBox="0 0 980 250" role="img" aria-label="Mac マスターアプリ、Cloudflare Workers 中継サーバー、Web 版子機の連携図">
         <defs>
           <marker id="arrB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
@@ -591,7 +606,7 @@ footer {
         <text x="490" y="134" text-anchor="middle" fill="#5e3a04" font-size="11.5">・有効期限（JST）で自動失効＆消去</text>
         <text x="490" y="154" text-anchor="middle" fill="#5e3a04" font-size="11.5">・同一 URL のまま第 N 版へ更新</text>
         <text x="490" y="174" text-anchor="middle" fill="#5e3a04" font-size="11.5">・常時ポーリング無し（省通信）</text>
-        <text x="490" y="198" text-anchor="middle" fill="#8f4f00" font-size="10.5" font-weight="700">鍵 3 分離：発行鍵／確認コード／監視鍵</text>
+        <text x="490" y="198" text-anchor="middle" fill="#8f4f00" font-size="10.5" font-weight="700">指揮権は案件ごとに1台のみ</text>
 
         <!-- Viewer Box -->
         <rect x="661" y="16" width="305" height="218" rx="14" fill="#e9f9f2" stroke="#116649" stroke-width="2.2"/>
@@ -804,7 +819,7 @@ footer {
             <tr><td><code>~/Documents/Loadform2/catalog.json</code><br><code>catalog-v2.json</code> …</td><td>確定格納した機材・トラック元表（版ごとに別ファイル保管・上書き不可）</td></tr>
             <tr><td><code>~/Documents/Loadform2/cases/</code></td><td>「保存」で自動記録される案件 JSON（日付・案件名・ID・版番号付き）</td></tr>
             <tr><td><code>~/Documents/Loadform2/photos/</code></td><td>Mac マスター側で撮影したナンバープレート参考写真（中継送信しない）</td></tr>
-            <tr><td><code>~/Documents/Loadform2/PUBLISH_KEY.txt</code></td><td>現場リンク発行・改訂用の秘密鍵（Mac 版は自動読込・外部共有厳禁）</td></tr>
+            <tr><td><code>~/Documents/Loadform2/PUBLISH_KEY.txt</code></td><td>現場リンクの初回発行用の秘密鍵（Mac 版は自動読込・外部共有厳禁）</td></tr>
           </tbody>
         </table>
       </div>
@@ -812,9 +827,9 @@ footer {
         <table>
           <thead><tr><th>セキュリティ・同期のルール</th><th>内容</th></tr></thead>
           <tbody>
-            <tr><td><strong>3 種類の鍵を分離</strong></td><td><code>PUBLISH_KEY</code>（指揮者の発行・改訂用）／<code>確認コード</code>（子機の閲覧・チェック用）／<code>監視キー</code>（進捗参照用）を完全分離。</td></tr>
+            <tr><td><strong>指揮権の移動</strong></td><td>子機用確認コードでは指揮権を取得できません。引き継ぎ・戻し用コードは1回限りです。</td></tr>
             <tr><td><strong>確認コードは別経路</strong></td><td>URL や LINE 送付文面に確認コードは含まれません。必ず別メッセージ・口頭・無線等で共有します。</td></tr>
-            <tr><td><strong>バックアップ・移行</strong></td><td>別 PC への移行や長期保管には「5 保存・子機URL」下部の <span class="btn-chip">完全 JSON 出力</span> ／ <span class="btn-chip">JSON 復元</span> を使用します。</td></tr>
+            <tr><td><strong>バックアップ</strong></td><td>「管理者用バックアップ・復旧」は保管用です。復元しても指揮権は移りません。</td></tr>
             <tr><td><strong>写真本体の扱い</strong></td><td>ナンバープレート写真は端末内のみ保持し、中継サーバーへは送信しません。</td></tr>
           </tbody>
         </table>

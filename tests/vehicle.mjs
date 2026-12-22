@@ -17,9 +17,10 @@ try {
   const errors = [];
   p.on("pageerror", e => errors.push(e.message));
   const click = a => p.locator('[data-do="' + a + '"]').first().click();
+  const clickBackup = () => p.click("#backupTools summary");
   const input = key => p.locator('[name="' + key + '"]');
   const canvas = p.locator("#scene canvas");
-  await p.goto("http://127.0.0.1:8766/");
+  await p.goto("http://127.0.0.1:8766/" + "?office=1");
   await p.click('[data-do="openDispatch:0"]');
   // The floating controls overlay the canvas. Keep the pointer off them for both captures.
   const capture = async () => {
@@ -30,6 +31,7 @@ try {
   const overweight = structuredClone(sample);
   overweight.trucks.find(t => t.id === overweight.vehicle).max = 1200000;
   await click("page:5");
+  await clickBackup();
   const [importer] = await Promise.all([p.waitForEvent("filechooser"),click("restore")]);
   await importer.setFiles({name:"heavy.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(overweight))});
   await click("openDispatch:0");
@@ -46,6 +48,7 @@ try {
     Object.assign(t, {type, side});
     assert.deepEqual(run(data).plan, ref.plan);
     await click("page:5");
+  await clickBackup();
     const [fc] = await Promise.all([p.waitForEvent("filechooser"),click("restore")]);
     await fc.setFiles({name:"vehicle.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(data))});
     await click("openDispatch:0");

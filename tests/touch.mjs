@@ -13,7 +13,7 @@ try {
     const errors = [];
     page.on("pageerror", e => errors.push(e.message));
     page.setDefaultTimeout(3500);
-    await page.goto("http://127.0.0.1:8766/");
+    await page.goto("http://127.0.0.1:8766/" + "?office=1");
     await page.click('[data-do="openDispatch:0"]');
     const canvas = page.locator(".stage canvas");
     await canvas.scrollIntoViewIfNeeded();

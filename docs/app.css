@@ -2101,3 +2101,12 @@ main:has(.workflow-links) ~ output { pointer-events:none; }
   .setup-list .tools { grid-column:2 / -1; justify-content:flex-end; }
   .setup-list small { font-size:12px; }
 }
+
+#fieldBar, #roleBar { position:sticky; top:0; z-index:30; background:#124b54; color:white; padding:2px 3%; font-weight:700 }
+#handover { margin:12px auto; padding:12px 3%; max-width:960px; white-space:pre-line; overflow-wrap:anywhere }
+#handover button, #handover input { min-height:46px; margin:5px; font-size:16px; max-width:100% }
+#handover strong { display:block; font-size:19px }
+#handover [role=alert] { color:#932e0a; font-weight:bold }
+#handover summary { cursor:pointer; padding:10px; font-weight:bold }
+body.field-master #roleBar, body:not(.field-master) #fieldBar { display:none }
+@media print { #handover { display:none } }

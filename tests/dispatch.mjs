@@ -6,7 +6,7 @@ try {
   const errors = [];
   p.on("pageerror", e => errors.push(e.message));
   p.setDefaultTimeout(4500);
-  await p.goto("http://127.0.0.1:8766/");
+  await p.goto("http://127.0.0.1:8766/" + "?office=1");
   await p.click('[data-do="openDispatch:0"]');
   const click = a => p.locator('[data-do="' + a + '"]').first().click();
   const plate = () => p.innerText(".truck-tag");

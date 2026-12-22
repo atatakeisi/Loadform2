@@ -29,7 +29,7 @@ try {
       request.onerror = () => reject(request.error);
     });
   });
-  await p.goto(origin);
+  await p.goto(origin + "?office=1");
   await click("page:5");
   await p.waitForSelector("#hist:has-text('移行前')");
   await click("page:2");

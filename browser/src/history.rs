@@ -629,7 +629,7 @@ impl App {
             }
             s += "</section>";
         }
-        s += &format!("<section class='pad'><h2>バックアップ・子機モード確認</h2><p>「保存」は案件・マスター・積載計画をまとめてこのブラウザ内へ記録します。自動同期はされないため、別端末への移行や保管には完全 JSON を使ってください。</p><div class='tools'>{}{}{}<a class='link' href='?mode=viewer' target='_blank' rel='noopener'>子機モード（変更不可）で開く ↗</a></div></section><section class='pad' id='hist'><h2>保存履歴</h2>",b("export","完全 JSON 出力"),b("restore","JSON 復元"),b("sample","架空例を開く"));
+        s += &format!("<section class='pad'><h2>バックアップ・子機モード確認</h2><p>「保存」は案件・マスター・積載計画をまとめてこのブラウザ内へ記録します。発行済み案件の指揮権は引き継ぎ用コードで移します。</p><details id='backupTools'><summary>管理者用バックアップ・復旧</summary><p>復元しても発行権限は移りません。</p>{}{}</details><div class='tools'>{}<a class='link' href='?mode=viewer' target='_blank' rel='noopener'>子機モード（変更不可）で開く ↗</a></div></section><section class='pad' id='hist'><h2>保存履歴</h2>",b("export","完全 JSON 出力"),b("restore","JSON 復元"),b("sample","架空例を開く"));
         for (i, row) in self.hist.iter().enumerate().rev() {
             let v = &row["s"];
             let changed = v["trucks"] != self.s["trucks"]

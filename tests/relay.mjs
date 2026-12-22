@@ -12,7 +12,7 @@ const service = localService(key, origin);
 const jst = (ms) => new Date(ms + 32400000).toISOString().slice(0, 19) + "+09:00";
 const now = Date.now();
 const until = jst(now + 30 * 86400000);
-const payload = { case_snapshot: snapshot, valid_until: until };
+const payload = { master_protocol:1, case_snapshot: snapshot, valid_until: until };
 for (const invalid of [
   jst(now - 1000),
   jst(now + 367 * 86400000),
@@ -73,7 +73,7 @@ export async function checkRelay(serve, publishKey, allowedOrigin) {
   const {
     token,
     field_code: code,
-    monitor_key: monitor,
+    monitor_key: monitor, owner,
   } = await call("", publishKey, 200, payload);
   const path = "/" + token;
   await call(path, monitor, 401);
@@ -147,11 +147,11 @@ export async function checkRelay(serve, publishKey, allowedOrigin) {
   const wrongCase = structuredClone(payload);
   wrongCase.case_snapshot.case_id = randomId();
   await call(path + "/update", code, 401, payload);
-  await call(path + "/update", publishKey, 400, wrongCase);
+  await call(path + "/update", owner, 400, {...wrongCase, edition:1});
   const revised = structuredClone(payload);
   revised.case_snapshot.version = snapshot.version + 1;
   revised.case_snapshot.dispatches[0].plate = "代車 77-77";
-  const updated = await call(path + "/update", publishKey, 200, revised);
+  const updated = await call(path + "/update", owner, 200, {...revised, edition:1});
   assert.equal(updated.token, token);
   assert.equal(updated.edition, 2);
   // Stale edition-1 event is rejected after edition-2 push.

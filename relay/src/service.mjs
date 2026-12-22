@@ -152,14 +152,20 @@ export function errorResponse(err) {
     : json({ error: "中継処理に失敗しました" }, 500);
 }
 // run(id, operation) is a per-session adapter. Only the gateway can create sessions.
+async function digest(value) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+}
+
 export async function gateway(request, { origins, publishKey, limit, run }) {
   const origin = request.headers.get("Origin");
   if (origin && !origins.includes(origin))
     return json({ error: "許可されていない送信元です" }, 403);
   const { pathname } = new URL(request.url);
   const issue = pathname === "/api/sessions" && request.method === "POST";
-  const match = pathname.match(/^\/api\/sessions\/([a-f0-9]{32})(\/events|\/monitor|\/update)?$/);
+  const match = pathname.match(/^\/api\/sessions\/([a-f0-9]{32})(\/events|\/monitor|\/update|\/master)?$/);
   const isUpdate = match?.[2] === "/update";
+  const master = match?.[2] === "/master";
   const privileged = issue || isUpdate;
   const preflight = request.method === "OPTIONS";
   let res;
@@ -169,13 +175,16 @@ export async function gateway(request, { origins, publishKey, limit, run }) {
       if (!issue && !match) fail(404, "リンクを確認してください");
       if (!(await limit(privileged))) fail(429, "時間を置いて再試行してください");
       const key = request.headers.get("Authorization")?.match(/^Bearer ([!-~]{32,256})$/)?.[1];
-      if (!key || (privileged && !equal(publishKey, key))) fail(401, "認証に失敗しました");
-      const id = issue ? randomId() : match[1];
+      if (!key || (issue && !equal(publishKey, key))) fail(401, "認証に失敗しました");
+      const id = match?.[1];
       if (issue) {
         const body = await readBody(request, MAX_BYTES);
         const until = expiry(body?.valid_until, Date.now());
         const snapshot = body?.case_snapshot;
         const trucks = targets(snapshot);
+        check(body.master_protocol === 1, "引き継ぎ対応版に更新してから発行してください");
+        // All issuers of the same case reach the same SQLite transaction.
+        const id = (await digest("loadform2/session/" + snapshot.case_id)).slice(0,32);
         const session = {
           id,
           until,
@@ -184,15 +193,28 @@ export async function gateway(request, { origins, publishKey, limit, run }) {
           trucks,
           field: randomId(),
           monitor: randomId(),
+          owner: randomId(),
+          role: "office",
         };
         res = await run(id, { kind: "create", session, snapshot });
+      } else if (master) {
+        if (request.method !== "POST") fail(405, "操作が不正です");
+        const { action, edition, minutes = 30, receiver } = await readBody(request, 1024);
+        check(["offer","cancel","preview","accept","status","resume"].includes(action));
+        check(Number.isInteger(minutes) && minutes >= 1 && minutes <= 120);
+        if (["preview","accept"].includes(action) && !(await limit("handover")))
+          fail(429, "引き継ぎの試行が多すぎます。1分後に再試行してください");
+        if (action === "accept") check(validId(receiver) && receiver !== key);
+        const secret = action === "offer" ? randomId() : key;
+        res = await run(id, { kind: "master", action, edition, minutes, key, receiver,
+          hash: await digest(secret), secret: action === "offer" ? secret : undefined });
       } else if (isUpdate) {
         if (request.method !== "POST") fail(405, "操作が不正です");
         const body = await readBody(request, MAX_BYTES);
         const until = expiry(body?.valid_until, Date.now());
         const snapshot = body?.case_snapshot;
         const trucks = targets(snapshot);
-        res = await run(id, { kind: "update", until, trucks, snapshot });
+        res = await run(id, { kind: "update", until, trucks, snapshot, key, legacy: equal(publishKey,key), edition: body.edition });
       } else {
         const kind = match[2] === "/monitor" ? "monitor" : match[2] ? "events" : "open";
         if (request.method !== "GET" && !(kind === "events" && request.method === "POST"))
@@ -223,6 +245,8 @@ export async function gateway(request, { origins, publishKey, limit, run }) {
 export function transact(sql, op, now = Date.now()) {
   const one = (...args) => Array.from(sql(...args))[0];
   if (op.kind === "create") {
+    if (one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='session'"))
+      fail(409, "この案件は発行済みです。役割選択画面から再開してください");
     const s = { ...op.session, edition: 1, updated_at: jst(now) };
     sql("CREATE TABLE session (meta TEXT NOT NULL, snapshot TEXT NOT NULL)");
     sql(
@@ -235,6 +259,7 @@ export function transact(sql, op, now = Date.now()) {
       token: s.id,
       field_code: s.field,
       monitor_key: s.monitor,
+      owner: s.owner,
       valid_until: jst(s.until),
       edition: s.edition,
       updated_at: s.updated_at,
@@ -245,7 +270,56 @@ export function transact(sql, op, now = Date.now()) {
   const s = JSON.parse(one("SELECT meta FROM session").meta);
   const edition = s.edition ?? 1;
   const updated_at = s.updated_at ?? "";
+  if (op.kind === "master") {
+    if (now >= s.until || !s.owner) fail(410, "期限切れ、または引き継ぎ非対応のリンクです");
+    const save = () => sql("UPDATE session SET meta=?", JSON.stringify(s));
+    const offer = s.offer?.until > now ? s.offer : null;
+    const snapshot = () => JSON.parse(one("SELECT snapshot FROM session").snapshot);
+    const resume = () => json({ role:s.role, edition, token:s.id, owner:s.owner,
+      monitor_key:s.monitor, field_code:s.field, valid_until:jst(s.until), updated_at,
+      case_snapshot:snapshot() });
+    if (["preview","accept"].includes(op.action)) {
+      if (!offer || !equal(offer.hash, op.hash)) fail(401, "引き継ぎ用コードが違うか、無効になっています");
+      if (op.action === "preview") {
+        const {name,date,venue,leader,dispatches} = snapshot();
+        return json({ name,date,venue,leader,edition,role:offer.role,
+          vehicles:dispatches.map(d => [d.label,s.trucks[d.id].plate]) });
+      }
+      if (op.edition !== edition) fail(409, "最新版を読み直してください");
+      s.role = offer.role;
+      check(![s.monitor,s.field,s.owner,s.id].includes(op.receiver));
+      s.owner = op.receiver;
+      delete s.offer;
+      save();
+      return resume();
+    }
+    if (!equal(s.owner,op.key)) fail(403, "この案件は引き継ぎ済みです。この端末では編集できません。");
+    if (op.action === "resume") return resume();
+    if (op.action === "status") return json({edition, role:s.role, pending:offer && jst(offer.until)});
+    if (op.edition !== edition) fail(409, "最新版を読み直してください");
+    if (op.action === "cancel") {
+      delete s.offer;
+      save();
+      return json({ cancelled:true });
+    }
+    const until = Math.min(now + op.minutes * 60000, s.until);
+    s.offer = { hash:op.hash, until, role:s.role === "office" ? "field" : "office" };
+    save();
+    return json({ secret:op.secret, until:jst(until) });
+  }
   if (op.kind === "update") {
+    if (s.owner ? !equal(s.owner,op.key) : !op.legacy) fail(401, "この端末には改訂権限がありません");
+    if (s.owner && op.edition !== edition) fail(409, "最新版を読み直してください");
+    if (s.offer?.until > now) fail(409, "先に引き継ぎを取り消してください");
+    const previous = one("SELECT snapshot FROM session").snapshot;
+    if (s.role === "field") {
+      const allowed = JSON.parse(previous);
+      allowed.dispatches.forEach((d,i) => { d.plate = op.snapshot.dispatches[i]?.plate; });
+      if (JSON.stringify(allowed) !== JSON.stringify(op.snapshot) || op.until !== s.until)
+        fail(403, "現場では車番のみ変更できます。元表の修正は事務所へ戻してください");
+    }
+    sql("CREATE TABLE IF NOT EXISTS editions (edition INTEGER PRIMARY KEY, snapshot TEXT NOT NULL)");
+    sql("INSERT INTO editions VALUES(?,?)", edition, previous);
     if (now >= s.until) fail(410, "現場リンクの期限が切れました");
     check(op.snapshot?.case_id === s.case_id, "別の案件では同じ現場リンクを更新できません");
     const next = {
@@ -271,7 +345,7 @@ export function transact(sql, op, now = Date.now()) {
   if (op.event !== undefined) {
     const ev = op.event;
     check(
-      ev.edition === undefined || ev.edition === edition,
+      (ev.edition === undefined && edition === 1) || ev.edition === edition,
       "計画が新しい版に更新されました。「最新を確認」を押してください",
     );
     check(

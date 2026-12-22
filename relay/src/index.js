@@ -27,7 +27,7 @@ export default {
       limit: async (issue) => {
         const limiter = issue ? env.ISSUE_LIMIT : env.API_LIMIT;
         const key = request.headers.get("CF-Connecting-IP") || "unknown";
-        return (await limiter.limit({ key })).success;
+        return (await limiter.limit({ key: issue === "handover" ? "handover:" + key : key })).success;
       },
       run: (id, op) => env.SESSIONS.getByName(id).process(op),
     });

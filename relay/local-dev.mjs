@@ -19,7 +19,7 @@ export function localService(publishKey, origin) {
       return count <= (issue ? 10 : 600);
     },
     run(id, op) {
-      if (op.kind === "create") {
+      if (op.kind === "create" && !sessions.has(id)) {
         const db = new DatabaseSync(":memory:");
         const entry = { db, until: op.session.until };
         sessions.set(id, entry);

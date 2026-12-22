@@ -11,7 +11,7 @@ try {
     console.log(e);
     errors.push(e);
   });
-  await p.goto("http://127.0.0.1:8766");
+  await p.goto("http://127.0.0.1:8766" + "?office=1");
   await p.click('[data-do="openDispatch:0"]');
   await p.waitForSelector("canvas", { timeout: 4000 });
   const rows = () => p.locator(".orders tbody").innerText();

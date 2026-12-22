@@ -70,22 +70,26 @@
     res.data.rejected = rejected;
     return JSON.stringify(res);
   };
+  window.masterRequest = call;
   window.loadformRelay = Object.freeze({
     base: validOrigin ? base : "",
-    publish: async (key, snapshot, expiry) =>
-      JSON.stringify(
-        await call("", key, {
-          case_snapshot: JSON.parse(snapshot),
-          valid_until: expiry,
-        }),
-      ),
-    update: async (id, key, snapshot, expiry) =>
-      JSON.stringify(
-        await call("/" + id + "/update", key, {
-          case_snapshot: JSON.parse(snapshot),
-          valid_until: expiry,
-        }),
-      ),
+    publish: async (key, snapshot, expiry) => {
+      const case_snapshot = JSON.parse(snapshot);
+      const result = await call("", key, { master_protocol:1, case_snapshot, valid_until: expiry });
+      if (result.status === 200 && result.data.owner)
+        window.officeSession({ ...result.data, role: "office", case_snapshot });
+      return JSON.stringify(result);
+    },
+    update: async (id, edition, snapshot, expiry) => {
+      const current = window.currentOffice(id);
+      const case_snapshot = JSON.parse(snapshot);
+      const result = await call("/" + id + "/update", current.owner, {
+        edition, case_snapshot, valid_until: expiry,
+      });
+      if (result.status === 200)
+        window.officeSession({ ...current, ...result.data, case_snapshot });
+      return JSON.stringify(result);
+    },
     open: async (id, key) => JSON.stringify(await call("/" + id, key)),
     monitor: async (id, key, revision, edition) =>
       JSON.stringify(await call("/" + id + "/monitor", key, null, revision, edition)),

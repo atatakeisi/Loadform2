@@ -681,11 +681,13 @@ impl App {
                         a.relay.revision = n(&data["revision"]);
                         a.relay.status.clear();
                         a.relay.update_notice = format!(
-                            "第{new_ed}版に更新されました（{updated_at}）。最新の車番・3D積載図・手順を確認してください。"
+                            "新しい指示があります。第{new_ed}版に更新されました（{updated_at}）。最新の車番・3D積載図・手順を確認してください。"
                         );
                         a.restore_progress();
                         edition_updated = true;
-                        toast(&format!("計画が第{new_ed}版に更新されました"));
+                        toast(&format!(
+                            "計画が新しい指示があります。第{new_ed}版に更新されました"
+                        ));
                         return Ok(());
                     }
                     a.relay.edition = new_ed;
@@ -867,11 +869,7 @@ impl App {
             }),
             "全号車の車番登録・全数配置・検証が必要です",
         )?;
-        let key = input("publishKey");
-        need(
-            valid_key(&key),
-            "発行キーを読み込むか、32〜256文字で入力してください",
-        )?;
+        let edition = self.relay.edition;
         let until = input("relayValidUntil");
         let token = self.relay.token.clone();
         self.relay.busy = true;
@@ -880,7 +878,7 @@ impl App {
         wasm_bindgen_futures::spawn_local(async move {
             let args = js_sys::Array::of4(
                 &token.into(),
-                &key.into(),
+                &JsValue::from_f64(edition as f64),
                 &next.to_string().into(),
                 &JsValue::from_str(&until),
             );
@@ -1118,9 +1116,9 @@ impl App {
         // STEP 3: 発行キー＆発行（または同URLへの改訂反映）
         let step3_locked = !step2_done && !step3_done;
         let step3_title = if needs_update {
-            format!("STEP 3：発行キー確認 ＆ 同じ現場リンクへ第{next_ed}版を反映")
+            format!("STEP 3：同じ現場リンクへ第{next_ed}版を反映")
         } else {
-            "STEP 3：発行キー確認 ＆ 現場リンク発行".into()
+            "STEP 3：現場リンク発行".into()
         };
         let step3_state = if step3_locked {
             "<span class='pill'>🔒 STEP 2 完了後に解除</span>".to_string()
@@ -1141,7 +1139,14 @@ impl App {
         } else {
             "「PUBLISH_KEY.txt を選択」を押し、書類 → Loadform2 のファイルを選ぶか、発行キーを貼り付けてください。"
         };
-        let step3_body = if step3_done {
+        let step3_body = if needs_update {
+            let disabled = if step3_locked || self.relay.busy {
+                "disabled"
+            } else {
+                ""
+            };
+            format!("<label>有効期限<input name='relayValidUntil' value='{}' {disabled}></label><p>全号車のチェックがリセットされます。</p><button data-do='relayUpdate' {disabled}>第{next_ed}版を同じ現場リンクへ反映する</button>", esc(&until))
+        } else if step3_done {
             format!(
                 "<p>配信版：<b>第{cur_ed}版</b>　有効期限：<b>{}</b></p>\
                  <p class='hint-box'>計画を変更して保存すると、同じ URL・確認コードのまま「第{}版」として子機へ反映できます（下書き中は子機に影響しません）。</p>",
@@ -1154,38 +1159,15 @@ impl App {
             } else {
                 ""
             };
-            let (action_id, label_ready, label_busy) = if needs_update {
-                (
-                    "relayUpdate",
-                    format!("第{next_ed}版を同じ現場リンクへ反映する"),
-                    "反映中…",
-                )
-            } else {
-                ("relayPublish", "現場リンクを発行".into(), "発行中…")
-            };
-            let pub_btn = if self.relay.busy {
-                format!("<button type='button' disabled>{label_busy}</button>")
-            } else if step3_locked {
-                format!(
-                    "<button type='button' data-do='{action_id}' disabled>{label_ready}</button>"
-                )
-            } else {
-                btn(action_id, &label_ready, "primary")
-            };
-            let update_warn = if needs_update {
-                "<p class='hint-box'>※ 反映すると旧版の現場チェック履歴はリセットされ、子機が「最新を確認」を押すと新しい版に切り替わります（URL と確認コードは変わりません）。</p>"
-            } else {
-                ""
-            };
             format!(
-                "<div class='form'>\
-                  <label>有効期限（JST・366日以内）<input name='relayValidUntil' value='{}' placeholder='2027-07-25T05:00:00+09:00' {dis}></label>\
-                  <label>発行キー（PUBLISH_KEY）<input name='publishKey' type='password' autocomplete='off' placeholder='ファイルから読み込み、または貼り付け' {dis}></label>\
-                </div>\
-                <input type='file' id='publishKeyFile' accept='.txt' hidden {dis}>\
-                <div class='key-help'>{key_help}</div>\
-                {update_warn}\
-                <div class='tools'><button data-do='relayLoadKey' {dis}>{key_action}</button><span id='keyStatus' role='status'></span>{pub_btn}</div>",
+                "<label>有効期限（JST・366日以内）<input name='relayValidUntil' value='{}' {dis}></label>\
+                <details id='issueSetup'><summary>初回発行の設定・復旧（事務所担当者用）</summary>\
+                  <label>発行キー（PUBLISH_KEY）<input name='publishKey' type='password' autocomplete='off' {dis}></label>\
+                  <input type='file' id='publishKeyFile' accept='.txt' hidden {dis}>\
+                  <div class='key-help'>{key_help}</div>\
+                  <button data-do='relayLoadKey' {dis}>{key_action}</button>\
+                </details><span id='keyStatus' role='status'></span>\
+                <button class='primary' data-do='relayPublish' {dis}>現場リンクを発行</button>",
                 esc(&until)
             )
         };
@@ -1343,4 +1325,56 @@ impl App {
         }
         out + "</div></section>"
     }
+}
+
+#[wasm_bindgen]
+pub fn restore_master(payload: &str) -> Result<(), JsValue> {
+    let data = parse(payload)?;
+    let next = import_snapshot(data["case_snapshot"].clone())?;
+    APP.with(|state| {
+        let mut app = state.borrow_mut();
+        let a = app.as_mut().unwrap();
+        a.detach_session();
+        a.viewer_only = data["role"] == "field";
+        a.field_master = a.viewer_only;
+        a.replace(next, 8, false);
+        if !a.viewer_only {
+            a.relay.token = txt(&data["token"]);
+            a.relay.case_id = txt(&a.s["case_id"]);
+            a.relay.key = txt(&data["monitor_key"]);
+            a.relay.field_code = txt(&data["field_code"]);
+            a.relay.valid_until = txt(&data["valid_until"]);
+            a.relay.edition = n(&data["edition"]);
+            a.relay.updated_at = txt(&data["updated_at"]);
+            a.relay.published_sig = a.case_confirm_sig();
+            let base = if is_master_app() {
+                "https://atatakeisi.github.io/Loadform2/".to_string()
+            } else {
+                let loc = win().location();
+                format!(
+                    "{}{}",
+                    loc.origin().unwrap_or_default(),
+                    loc.pathname().unwrap_or_default()
+                )
+            };
+            a.relay.share_url = format!("{base}?session={}", a.relay.token);
+            a.relay.line_text = build_line_text(
+                &a.s,
+                &a.relay.share_url,
+                &a.relay.valid_until,
+                a.relay.edition,
+            );
+        }
+        a.render();
+    });
+    Ok(())
+}
+
+#[wasm_bindgen]
+pub fn unpublished() -> bool {
+    APP.with(|state| {
+        state.borrow().as_ref().is_some_and(|a| {
+            a.dirty || a.modified || a.venue_edit.is_some() || a.relay_needs_update()
+        })
+    })
 }

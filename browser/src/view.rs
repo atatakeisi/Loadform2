@@ -544,6 +544,24 @@ impl App {
         s
     }
     pub fn render(&mut self) {
+        if let Some(bar) = find("#roleBar") {
+            let role = if self.viewer_only {
+                "スタッフ用"
+            } else {
+                "事務所マスター"
+            };
+            let edition = if self.relay.edition > 0 {
+                format!("第{}版", self.relay.edition)
+            } else {
+                "未発行・見本含む".into()
+            };
+            text(
+                "#roleBar",
+                &format!("{role}｜{}｜{edition}", t(&self.s["name"])),
+            );
+            let _ = bar.set_attribute("data-case", t(&self.s["case_id"]));
+            let _ = bar.set_attribute("data-session", &self.relay.token);
+        }
         if let Some(editor) = find(".position-editor") {
             self.editor = editor.has_attribute("open")
         }
@@ -557,7 +575,9 @@ impl App {
             html("main",&format!("<section class='pad'><h2>現場リンク</h2><p role='alert'>{}</p>{form}</section>",esc(&self.relay.blocked)));
             return;
         }
-        let brand = if self.viewer_only {
+        let brand = if self.field_master {
+            "現場マスター"
+        } else if self.viewer_only {
             "Loadform 2 子機"
         } else if is_master_app() {
             "Loadform 2 Master"

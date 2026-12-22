@@ -22,7 +22,7 @@ try {
   const screen = async name => {
     if (process.argv.includes("--screens")) await p.screenshot({ path: "screens/" + name + ".png" });
   };
-  await p.goto(origin);
+  await p.goto(origin + "?office=1");
   await p.waitForSelector(".flow-nav");
   assert.equal(await p.locator(".flow-nav button").count(), 5);
   await screen("workflow-home");
@@ -94,6 +94,7 @@ try {
   await act("relayReview");
   await act("relayConfirm");
   await p.locator(".wizard-step [data-do=save]").click();
+  await p.click("#issueSetup summary");
   await p.waitForSelector("[name=publishKey]:enabled");
   await field("publishKey").fill(key);
   await field("relayValidUntil").fill(new Date(Date.now()+86400000+32400000).toISOString().slice(0,19)+"+09:00");
@@ -106,7 +107,7 @@ try {
   const peer = await p.context().newPage();
   peer.setDefaultTimeout(5000);
   peer.on("dialog", d => d.accept());
-  await peer.goto(origin);
+  await peer.goto(origin + "?office=1");
   await peer.click(".flow-nav [data-do='page:2']");
   await peer.click("[data-do=catalogRevise]");
   await peer.click("[data-do='edit:0']");
@@ -148,6 +149,10 @@ try {
   await act("catalogCancel");
   await act("page:5");
   await act("open:0");
+  await p.waitForSelector("#handover:has-text('保存履歴からは編集できません')");
+  await p.goto(origin);
+  await p.getByText(/再開する｜/).click();
+  await p.waitForSelector("#roleBar:has-text('第1版')");
   await act("page:10");
   await p.waitForSelector("[name=qty0][max='1']", {state:"attached"});
   assert.equal(await p.locator(".pick-stock details[open]").count(),0);
@@ -171,7 +176,7 @@ try {
     }), "next action outside viewport " + match);
     await button.click();
   };
-  await first.goto(origin);
+  await first.goto(origin + "?office=1");
   await next(".flow-home", /データを登録/);
   await next(".inventory-intro", /トラック/);
   await next(".inventory-intro", /確定保存/);
@@ -225,6 +230,7 @@ try {
   await next(".wizard-active", /最終確認/);
   await first.click("[data-do=relayConfirm]");
   await next(".wizard-active", /確定版を作る/);
+  await first.click("#issueSetup summary");
   await first.waitForSelector("[name=publishKey]:enabled");
   assert(await first.locator("[data-do=relayPublish]").evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
   await first.fill("[name=publishKey]", key);

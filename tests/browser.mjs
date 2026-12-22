@@ -39,7 +39,7 @@ try {
     assert(v, n);
     console.log("PASS", n);
   };
-  await p.goto("http://127.0.0.1:8766/");
+  await p.goto("http://127.0.0.1:8766/" + "?office=1");
   await p.click('[data-do="openDispatch:0"]');
   await p.waitForSelector("#tags span");
   const label = (action) => p.locator(`[data-do="${action}"]`).allInnerTexts();
@@ -134,6 +134,7 @@ try {
     await p.click('[data-do^="draft:"]');
   check("manual FAIL", (await p.innerText("main")).includes("条件違反"));
   await click("page:5");
+  await p.click("#backupTools summary");
   const [down] = await Promise.all([
     p.waitForEvent("download"),
     click("export"),
@@ -232,7 +233,7 @@ try {
       return kind.startsWith("webgl") ? null : get.call(this, kind, ...opts);
     };
   });
-  await plain.goto("http://127.0.0.1:8766/");
+  await plain.goto("http://127.0.0.1:8766/" + "?office=1");
   await plain.click('[data-do="openDispatch:0"]');
   await plain.waitForSelector("#scene svg", { timeout: 4500 });
   check("WebGL fallback", await plain.locator(".list").count());

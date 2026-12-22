@@ -77,7 +77,7 @@ try {
       await route.fulfill({ response, body });
     },
   );
-  await disabled.goto(origin);
+  await disabled.goto(origin + "?office=1");
   await click(disabled, "page:5");
   await disabled.waitForSelector("text=中継先は未設定です");
   assert.equal(await disabled.locator("[data-do=relayPublish]").count(), 0);
@@ -88,7 +88,7 @@ try {
   await disabled.close();
 
   const master = await page();
-  await master.goto(origin);
+  await master.goto(origin + "?office=1");
   await click(master, "page:1");
   await field(master, "q0").fill("5");
   master.once("dialog", (d) => d.dismiss());
@@ -130,6 +130,7 @@ try {
     const [picker] = await Promise.all([master.waitForEvent("filechooser"), click(master, "relayLoadKey")]);
     await picker.setFiles({ name: "PUBLISH_KEY.txt", mimeType: "text/plain", buffer: Buffer.from(contents) });
   };
+  await master.click("#issueSetup summary");
   await chooseKey("invalid");
   await master.waitForSelector("#keyStatus:has-text('形式')");
   assert.equal(await field(master, "publishKey").inputValue(), "");
@@ -233,7 +234,6 @@ try {
   await click(master, "relayConfirm");
   await master.locator(".wizard-step [data-do=save]").click();
   await master.waitForSelector(".title .pill:text-is('v3')");
-  await chooseKey(secret + "\n");
   await click(master, "relayUpdate");
   await master.waitForSelector("dialog:has-text('第2版')");
   await click(master, "close");
@@ -293,7 +293,7 @@ try {
       },
     };
   }, secret);
-  await mac.goto(origin);
+  await mac.goto(origin + "?office=1");
   await click(mac, "save");
   await mac.waitForSelector("output:has-text('Mac 保存失敗')");
   await click(mac, "retryLocal:0");
@@ -327,6 +327,70 @@ try {
   mac.once("dialog", d => d.accept());
   await click(mac, "new");
   await mac.waitForSelector("#stockSum0:has-text('0 / 37')");
+  // Resume the second edition in the issuing browser.
+  const office = master;
+  office.setDefaultTimeout(8000);
+  await office.goto(origin);
+  await office.getByText(/再開する｜/).click();
+  async function offer(sender) {
+    await sender.locator("#handover summary").click();
+    await sender.getByText(/を発行・再発行/).click();
+    await sender.waitForSelector("#issued strong");
+    return (await sender.innerText("#issued strong")).split("\n").at(-1);
+  }
+  async function preview(receiver, value) {
+    await receiver.goto(origin);
+    await receiver.getByText(/現場マスターとして引き継ぐ/).click();
+    await receiver.fill("#handover input",value);
+    await receiver.getByText("案件を確認する").click();
+    await receiver.waitForSelector("#handover strong");
+    assert(await receiver.locator("#workspace").isHidden());
+  }
+  const tablet = await page();
+  await preview(tablet, await offer(office));
+  assert.match(await tablet.innerText("#handover strong"),/90-02/);
+  const accept = tablet.getByText("この端末を現場マスターにする");
+  await tablet.context().setOffline(true);
+  await accept.click();
+  await tablet.waitForSelector("#handoverError:has-text('通信')");
+  await tablet.context().setOffline(false);
+  await accept.click();
+  await tablet.waitForSelector("#fieldBar");
+  await office.waitForSelector("#handover:has-text('編集できません')");
+  assert(await office.locator("#workspace").isHidden());
+  assert.doesNotMatch(await tablet.innerText("body"),/PUBLISH_KEY|完全 JSON|元表削除/);
+  await tablet.context().setOffline(true);
+  await tablet.locator("#changes input").first().fill("架空 00-03");
+  await tablet.waitForSelector("#changes:has-text('未発行')");
+  await tablet.context().setOffline(false);
+  await tablet.reload();
+  await tablet.getByText(/再開する｜/).click();
+  await tablet.waitForSelector("#changes:has-text('未発行')");
+  await tablet.check("#changes input[type=checkbox]");
+  await tablet.click("#changes button");
+  await tablet.waitForSelector("#fieldBar:has-text('第3版')");
+  const staff = await page();
+  await staff.goto(link);
+  await field(staff,"sessionCode").fill(code);
+  await click(staff,"sessionOpen");
+  await staff.waitForSelector("#roleBar:has-text('第3版')");
+  assert.match(await staff.innerText("main"),/00-03/);
+  assert(await staff.locator("#handover").isHidden());
+  await preview(office, await offer(tablet));
+  // The relay commits the transfer, but its response is lost.
+  await office.route("**/master", async route => {
+    const response = await route.fetch();
+    assert.equal(response.status(),200);
+    await route.abort();
+  }, { times:1 });
+  await office.getByText("この端末をマスターに戻す").click();
+  await office.waitForSelector("#handoverError:has-text('受諾の結果')");
+  await office.reload();
+  await office.getByText(/再開する｜/).click();
+  await office.waitForSelector("#roleBar:has-text('第3版')");
+  await click(office,"page:1");
+  assert.equal(await field(office,"dispatchPlate").inputValue(),"架空 00-03");
+  await tablet.waitForSelector("#handover:has-text('編集できません')",{timeout:9000});
   assert.deepEqual(errors, []);
   console.log(
     "PASS dispatch, viewer lock, session gate, two trucks, offline reload, expiration, duplicate and local retry",
