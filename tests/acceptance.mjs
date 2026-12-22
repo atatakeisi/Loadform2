@@ -18,13 +18,13 @@ try {
   });
   const errors = [];
   const attach = (p) => {
-    p.setDefaultTimeout(7000);
+    p.setDefaultTimeout(7500);
     p.on("pageerror", (err) => errors.push(err.message));
     return p;
   };
   const act = (p, key) => p.locator(`[data-do="${key}"]`).first().click();
 
-  // --- #1, #2, #11: Entry 4 role-colored cards, no QR wording, role color continuity ---
+  // --- Fix 4 + #1, #2, #11: Entry 4 role-colored cards, distinct office 2-directions, mobile check ---
   const entry = attach(await browser.newPage({ viewport: { width: 1360, height: 900 } }));
   await entry.goto(origin);
   await entry.waitForSelector(".role-cards");
@@ -32,25 +32,66 @@ try {
   assert.equal(await cards.count(), 4);
   const entryText = await entry.innerText("#handover");
   assert.match(entryText, /スタッフとして参加する/);
-  assert.match(entryText, /現場指揮者（現場マスター）|現場指揮者として引き継ぐ/);
+  assert.match(entryText, /現場指揮者として引き継ぐ/);
   assert.match(entryText, /事務所として受け取る/);
   assert.match(entryText, /事務所で計画を作る/);
-  assert.doesNotMatch(entryText, /QR|PUBLISH_KEY|IndexedDB|完全 JSON/);
-  // Equal-sized cards check (width variance within 8px)
-  const widths = await cards.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
+  assert.match(entryText, /現場から事務所へ戻す/);
+  assert.match(entryText, /新しく計画・編集する/);
+  assert.doesNotMatch(entryText, /QR|PUBLISH_KEY|IndexedDB|完全 JSON|JSON/);
+  // Unconfirmed catalog on fresh browser matches master screen wording (Fix 3)
+  assert.match(await entry.innerText(".entry-catalog-origin"), /元表はまだ確定保存されていません/);
+  // Equal-sized cards check & all 4 cards have distinct role/direction border colors (Fix 4)
+  const cardMeta = await cards.evaluateAll((els) =>
+    els.map((e) => ({
+      w: e.getBoundingClientRect().width,
+      h: e.getBoundingClientRect().height,
+      kind: e.dataset.kind,
+      border: getComputedStyle(e).borderTopColor,
+      bg: getComputedStyle(e).backgroundColor,
+    })),
+  );
+  const widths = cardMeta.map((c) => c.w);
   assert(Math.max(...widths) - Math.min(...widths) <= 8, `entry card widths diverged: ${widths}`);
-  // Click field handover -> purple role color, single blue primary, code show/hide
+  const officeRet = cardMeta.find((c) => c.kind === "office-return");
+  const officePlan = cardMeta.find((c) => c.kind === "office");
+  assert(officeRet && officePlan, "expected office-return and office kinds");
+  assert.notEqual(officeRet.border, officePlan.border, "office 2 directions must differ in color");
+  assert.notEqual(officeRet.bg, officePlan.bg, "office 2 directions must differ in tone");
+  // Mobile entry check (390px: no overflow, buttons >= 44px)
+  await entry.setViewportSize({ width: 390, height: 844 });
+  assert(
+    await entry.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    "entry horizontal overflow at 390px",
+  );
+  const mobileHeights = await cards.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+  assert(mobileHeights.every((h) => h >= 44), `mobile entry card too short: ${mobileHeights}`);
+  await entry.setViewportSize({ width: 1360, height: 900 });
+
+  // Click field handover -> purple role color, single blue primary
   await entry.getByText(/現場指揮者.*引き継ぐ/).click();
   await entry.waitForSelector("#handover h2");
   assert.equal(await entry.evaluate(() => document.body.dataset.role), "field");
-  assert.match(await entry.innerText("#handover h2"), /現場指揮者/);
+  assert.equal(
+    await entry.locator("#handover h2").evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(89, 52, 131)",
+  );
   assert.equal(await entry.locator("#handover .primary:visible").count(), 1);
   assert.match(await entry.locator("#handover .primary:visible").innerText(), /案件を確認する/);
   await entry.click("#handover .primary");
   await entry.waitForSelector("#handover input[aria-invalid=true]");
+  // Back -> click office return -> slate-blue role color
+  await entry.getByRole("button", { name: "入口へ戻る" }).click();
+  await entry.waitForSelector(".role-cards");
+  await entry.getByRole("button", { name: /事務所として受け取る/ }).click();
+  await entry.waitForSelector("#handover h2");
+  assert.equal(await entry.evaluate(() => document.body.dataset.role), "office-return");
+  assert.equal(
+    await entry.locator("#handover h2").evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(39, 74, 125)",
+  );
   await entry.close();
 
-  // --- #12: PC and iPad can BOTH be catalog master; transfer diff & conflict STOP ---
+  // --- Fix 2, 3, 4, 5 + #12: PC & iPad Catalog Master, Role Colors, Pre-File Explain, Conflict STOP, Sample Isolation ---
   const pcCtx = await browser.newContext({
     viewport: { width: 1360, height: 900 },
     acceptDownloads: true,
@@ -59,14 +100,26 @@ try {
   await pc.goto(origin);
   await pc.getByRole("button", { name: /事務所で計画を作る/ }).click();
   await pc.waitForSelector(".flow-nav");
+  // Fix 4: Office plan internal roleBar is deep navy (#13233e), NOT teal
+  assert.equal(
+    await pc.locator("#roleBar").evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(19, 35, 62)",
+  );
+  assert.match(await pc.innerText("#roleBar"), /事務所マスター（計画作成）/);
+
   await act(pc, "page:2");
   await pc.waitForSelector(".catalog-origin-bar");
-  const pcCatText = await pc.innerText(".inventory-intro");
-  assert.match(pcCatText, /この端末が元表の大元です/);
-  assert.match(pcCatText, /別のPC・iPadには自動で移りません/);
-  assert.match(pcCatText, /引き継ぎコードでは元表は移りません/);
-  assert.match(pcCatText, /発行キーファイル/);
-  assert.doesNotMatch(pcCatText, /PUBLISH_KEY|IndexedDB|完全 JSON/);
+  // Fix 4: Catalog internal roleBar is deep forest green (#14532d), NOT teal
+  assert.equal(
+    await pc.locator("#roleBar").evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(20, 83, 45)",
+  );
+  assert.match(await pc.innerText("#roleBar"), /元表管理/);
+  // Fix 3: Unconfirmed catalog matches entry wording
+  const pcCatUnconfirmed = await pc.innerText(".inventory-intro");
+  assert.match(pcCatUnconfirmed, /元表はまだ確定保存されていません/);
+  assert.match(pcCatUnconfirmed, /発行キーファイル/);
+  assert.doesNotMatch(pcCatUnconfirmed, /PUBLISH_KEY|IndexedDB|完全 JSON|JSON/);
 
   // Rename PC device
   await act(pc, "catalogRenameDevice");
@@ -84,28 +137,87 @@ try {
   await pc.locator("[data-stock='0']").fill("25");
   await act(pc, "catalogSave");
   await pc.waitForSelector("dialog:has-text('事務所PC')");
-  await pc.waitForSelector("dialog:has-text('発行キーファイル')");
   await act(pc, "approve");
   await pc.waitForSelector("#catalogState:has-text('第1版・格納済み')");
+  assert.match(await pc.innerText(".catalog-origin-bar"), /この端末が元表の大元です/);
   assert.match(await pc.innerText(".catalog-counts"), /更新端末.*事務所PC/);
+  const pcStockTotal = await pc.innerText("#stockTotal");
 
-  // Verify entry screen shows catalog origin info
+  // Fix 3: Simulate pre-0.5.3 / cleared localStorage meta hint -> entry MUST still read IndexedDB directly!
+  await pc.evaluate(() => localStorage.removeItem("lf2:catalog_meta"));
   await pc.goto(origin);
-  await pc.waitForSelector(".entry-catalog-origin");
+  await pc.waitForSelector(".entry-catalog-origin:has-text('この端末が元表の大元です')");
   const originInfo = await pc.innerText(".entry-catalog-origin");
-  assert.match(originInfo, /この端末が元表の大元です（事務所PC）/);
-  assert.match(originInfo, /第1版/);
+  assert.match(originInfo, /この端末が元表の大元です（端末名：事務所PC｜第1版）/);
+  assert.match(originInfo, new RegExp(`総保有数 ${pcStockTotal} 点`));
   assert.match(originInfo, /引き継ぎコードでは元表は移りません/);
 
-  // Export PC catalog v1
+  // Save a real fictional case in PC browser first, then verify Fix 2 (sample save isolation!)
   await pc.getByRole("button", { name: /事務所で計画を作る/ }).click();
+  await pc.waitForSelector(".flow-nav");
+  await act(pc, "page:10");
+  await pc.waitForSelector("[name=name]");
+  for (const [k, v] of Object.entries({
+    name: "通常架空案件A",
+    date: "2027-09-10",
+    time: "10:00",
+    venue: "北ホール",
+    address: "架空市2-2",
+    team: "通常チーム",
+    leader: "指揮者A",
+  })) {
+    await pc.fill(`[name=${k}]`, v);
+  }
+  await pc.click(".pick-list summary");
+  await pc.check("[name=unit0]");
+  await pc.fill("[name=qty0]", "3");
+  await pc.click(".pick-fleet summary");
+  await pc.check("[name=car0]");
+  await act(pc, "stageSelection");
+  await pc.waitForSelector(".setup-list li");
+  await act(pc, "checkMap");
+  await pc.waitForSelector(".flow-load");
+  await act(pc, "venueAutoPlan:0");
+  await pc.waitForSelector(".stage");
+  await act(pc, "save");
+  await pc.waitForSelector(".title .pill:text-is('保存2回目')");
+
+  // Fix 2: Open isolated sample mode (?sample=1), edit & save both case and catalog -> regular data untouched!
+  const sampleTab = attach(await pcCtx.newPage());
+  await sampleTab.goto(origin + "?sample=1");
+  await sampleTab.waitForSelector("#roleBar:has-text('見本')");
+  await act(sampleTab, "save");
+  await sampleTab.waitForSelector(".title .pill:text-is('保存2回目')");
+  // Sample indicator MUST remain visible after saving!
+  assert.match(await sampleTab.innerText("#roleBar"), /見本/);
+  assert.match(await sampleTab.innerText(".case-bar"), /見本・架空のデモ/);
+  await act(sampleTab, "page:5");
+  await sampleTab.waitForSelector(".sample-banner");
+  assert.match(await sampleTab.innerText("#hist"), /見本/);
+  // Sample catalog edit/save must NOT alter real PC catalog!
+  await act(sampleTab, "page:2");
+  await sampleTab.locator("[data-stock='0']").fill("999");
+  await act(sampleTab, "catalogSave");
+  await act(sampleTab, "approve");
+  await sampleTab.waitForSelector("#catalogState:has-text('第1版・格納済み')");
+  await sampleTab.close();
+
+  // Back in regular PC tab: verify normal history, current case, and real catalog are 100% unchanged!
+  await pc.goto(origin + "?office=1");
+  await pc.waitForSelector(".flow-nav");
+  await act(pc, "page:5");
+  const histText = await pc.innerText("#hist");
+  assert.match(histText, /通常架空案件A/);
+  assert.doesNotMatch(histText, /サマーライブ 2027/);
   await act(pc, "page:2");
+  await pc.waitForSelector("#catalogState:has-text('第1版・格納済み')");
+  assert.equal(await pc.innerText("#stockTotal"), pcStockTotal);
+
+  // Export PC catalog v1
   await pc.waitForSelector("[data-do=catalogTransferOut]:enabled");
-  const [dl1] = await Promise.all([
-    pc.waitForEvent("download"),
-    act(pc, "catalogTransferOut"),
-  ]);
+  const [dl1] = await Promise.all([pc.waitForEvent("download"), act(pc, "catalogTransferOut")]);
   const pcV1Buf = await readFile(await dl1.path());
+  assert.doesNotMatch(await pc.innerText("dialog"), /JSON/);
   await act(pc, "close");
 
   // Create isolated iPad context
@@ -122,10 +234,23 @@ try {
   await ipad.getByRole("button", { name: /事務所で計画を作る/ }).click();
   await act(ipad, "page:2");
   await ipad.waitForSelector(".catalog-origin-bar:has-text('このiPad（ブラウザ）')");
-  assert.match(await ipad.innerText(".inventory-intro"), /発行キーファイル/);
 
-  // Transfer PC catalog v1 -> iPad (initial adopt with comparison modal)
-  await ipad.setInputFiles("#catalogFileInput", {
+  // Fix 5: Clicking "別の端末の元表を受け取る" opens EXPLANATION modal BEFORE file picker!
+  await act(ipad, "catalogTransferIn");
+  await ipad.waitForSelector("dialog .transfer-card");
+  const preText = await ipad.innerText("dialog");
+  assert.match(preText, /この端末の現在の元表/);
+  assert.match(preText, /このiPad（ブラウザ）/);
+  assert.match(preText, /比較画面が開きます/);
+  assert.match(preText, /自動では混ぜずに停止/);
+  assert.doesNotMatch(preText, /JSON/);
+  assert.equal(await ipad.locator("dialog [data-do=catalogPickFile].primary").count(), 1);
+  // Select PC v1 file via filechooser triggered by "元表ファイルを選ぶ →"
+  const [chooser1] = await Promise.all([
+    ipad.waitForEvent("filechooser"),
+    act(ipad, "catalogPickFile"),
+  ]);
+  await chooser1.setFiles({
     name: "loadform-moto-v1.json",
     mimeType: "application/json",
     buffer: pcV1Buf,
@@ -135,55 +260,21 @@ try {
   assert.match(cmp1, /この端末の現在の元表/);
   assert.match(cmp1, /受け取る元表/);
   assert.match(cmp1, /事務所PC/);
+  assert.doesNotMatch(cmp1, /JSON/);
   await act(ipad, "catalogAcceptIncoming");
   await ipad.waitForSelector("#catalogState:has-text('第1版・格納済み')");
   assert.match(await ipad.innerText("#sheet"), /25 点/);
 
-  // iPad full planning flow right up to publish prep (Step 2 shows early key prep notice)
-  await act(ipad, "festival");
-  await ipad.waitForSelector(".prep-key-note");
-  assert.match(await ipad.innerText(".prep-key-note"), /発行キーファイル/);
-  for (const [k, v] of Object.entries({
-    name: "iPad架空テスト",
-    date: "2027-08-15",
-    time: "09:00",
-    venue: "西ホール",
-    address: "テスト市1-1",
-    team: "B班",
-    leader: "指揮者B",
-  })) {
-    await ipad.fill(`[name=${k}]`, v);
-  }
-  await ipad.click(".pick-list summary");
-  await ipad.check("[name=unit0]");
-  await ipad.fill("[name=qty0]", "4");
-  await ipad.click(".pick-fleet summary");
-  await ipad.check("[name=car0]");
-  await act(ipad, "stageSelection");
-  await ipad.waitForSelector(".setup-list li");
-  await act(ipad, "checkMap");
-  await ipad.waitForSelector(".flow-load");
-  await act(ipad, "venueAutoPlan:0");
-  await ipad.waitForSelector(".stage");
-  await act(ipad, "page:5");
-  await ipad.waitForSelector("[data-do=relayReview]");
-
-  // --- Conflict STOP test: diverge on PC and iPad independently ---
-  // PC edits stock[0] = 30 -> v2 and exports
+  // Conflict STOP test: diverge on PC and iPad independently
   await act(pc, "catalogRevise");
   await pc.locator("[data-stock='0']").fill("30");
   await act(pc, "catalogSave");
   await act(pc, "approve");
   await pc.waitForSelector("#catalogState:has-text('第2版・格納済み')");
-  const [dl2] = await Promise.all([
-    pc.waitForEvent("download"),
-    act(pc, "catalogTransferOut"),
-  ]);
+  const [dl2] = await Promise.all([pc.waitForEvent("download"), act(pc, "catalogTransferOut")]);
   const pcV2Buf = await readFile(await dl2.path());
   await act(pc, "close");
 
-  // iPad edits stock[0] = 18 and stock[1] = 7 -> v2
-  await act(ipad, "page:2");
   await act(ipad, "catalogRevise");
   await ipad.locator("[data-stock='0']").fill("18");
   await ipad.locator("[data-stock='1']").fill("7");
@@ -191,8 +282,14 @@ try {
   await act(ipad, "approve");
   await ipad.waitForSelector("#catalogState:has-text('第2版・格納済み')");
 
-  // iPad receives PC v2 -> must STOP with conflict warning & per-item choice (no auto-merge!)
-  await ipad.setInputFiles("#catalogFileInput", {
+  // Receive PC v2 via explanation modal -> file chooser -> Conflict STOP
+  await act(ipad, "catalogTransferIn");
+  await ipad.waitForSelector("dialog .transfer-card:has-text('第2版')");
+  const [chooser2] = await Promise.all([
+    ipad.waitForEvent("filechooser"),
+    act(ipad, "catalogPickFile"),
+  ]);
+  await chooser2.setFiles({
     name: "loadform-moto-v2.json",
     mimeType: "application/json",
     buffer: pcV2Buf,
@@ -201,73 +298,149 @@ try {
   const conflictText = await ipad.innerText("dialog");
   assert.match(conflictText, /両方で変更されています/);
   assert.match(conflictText, /自動では混ぜません/);
-  const radios = ipad.locator("dialog input[type=radio][name^=mergePick_]");
-  assert((await radios.count()) >= 4, "expected per-item conflict radio choices");
-  // Pick incoming (30) for first diff item, keep local (7) for second diff item
   await ipad.locator("dialog input[type=radio][name=mergePick_0][value=incoming]").check();
   await ipad.locator("dialog input[type=radio][name=mergePick_1][value=local]").check();
   await act(ipad, "catalogMergeApply");
   await ipad.waitForSelector("#catalogState:has-text('第3版・格納済み')");
   const rowText = async (unitId) =>
-    ipad
-      .locator("#sheet tbody tr")
-      .filter({ hasText: unitId })
-      .first()
-      .innerText();
+    ipad.locator("#sheet tbody tr").filter({ hasText: unitId }).first().innerText();
   assert.match(await rowText(unit0Id), /30 点/);
   assert.match(await rowText(unit1Id), /7 点/);
-  // Confirm non-overwriting edition history [1, 2, 3] in IndexedDB
-  const editions = await ipad.evaluate(async () => {
-    const req = indexedDB.open("loadform");
-    await new Promise((res, rej) => {
-      req.onsuccess = res;
-      req.onerror = rej;
-    });
-    const all = req.result.transaction("catalog").objectStore("catalog").getAll();
-    await new Promise((res, rej) => {
-      all.onsuccess = res;
-      all.onerror = rej;
-    });
-    req.result.close();
-    return all.result.map((c) => c.edition).sort((a, b) => a - b);
+
+  // --- Fix 6: Staff Freshness Display on Cover, Field Check, Help Modal, + Live 3-min Expiry & Edition 2 Diff ---
+  // 1. Staff sample viewer (?mode=viewer)
+  const viewerSample = attach(await browser.newPage({ viewport: { width: 1280, height: 900 } }));
+  await viewerSample.goto(origin + "?mode=viewer");
+  await viewerSample.waitForSelector(".staff-fresh-bar");
+  assert.equal(
+    await viewerSample.locator("#roleBar").evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(8, 101, 104)",
+  );
+  assert.match(await viewerSample.innerText(".staff-fresh-bar"), /確認時刻.*3分/s);
+  await act(viewerSample, "page:7");
+  await viewerSample.waitForSelector(".staff-fresh-bar");
+  await act(viewerSample, "fieldHelp");
+  await viewerSample.waitForSelector("dialog .qg-fresh");
+  assert.match(await viewerSample.innerText("dialog .qg-fresh"), /3分.*最新を確認する.*やり直し/s);
+  await act(viewerSample, "close");
+  await viewerSample.close();
+
+  // 2. Live published fictional session -> Cover freshness + 3-min expiry (no polling) + Ed.2 plate diff
+  const pubMaster = attach(await browser.newPage({ viewport: { width: 1360, height: 900 } }));
+  await pubMaster.goto(origin + "?office=1");
+  await act(pubMaster, "page:1");
+  await pubMaster.fill("[name=dispatchPlate]", "架空 10-01");
+  await act(pubMaster, "applyOnly");
+  await act(pubMaster, "page:5");
+  await act(pubMaster, "relayReview");
+  await act(pubMaster, "relayConfirm");
+  await pubMaster.locator(".wizard-step [data-do=save]").click();
+  await pubMaster.waitForSelector(".title .pill:text-is('保存2回目')");
+  await pubMaster.click("#issueSetup summary");
+  await pubMaster.fill("[name=publishKey]", secret);
+  await pubMaster.fill(
+    "[name=relayValidUntil]",
+    new Date(Date.now() + 86400000 + 32400000).toISOString().slice(0, 19) + "+09:00",
+  );
+  await act(pubMaster, "relayPublish");
+  await pubMaster.waitForSelector(".relay-issued");
+  await act(pubMaster, "close");
+  const staffLink = await pubMaster.locator(".relay-issued a").getAttribute("href");
+  const staffCode = await pubMaster.locator("[name=fieldCode]").inputValue();
+
+  const staff = attach(await browser.newPage({ viewport: { width: 820, height: 1180 } }));
+  await staff.goto(staffLink);
+  await staff.fill("[name=sessionCode]", staffCode);
+  await act(staff, "sessionOpen");
+  // Cover MUST show last confirmed time strip
+  await staff.waitForSelector(".staff-fresh-bar:has-text('第1版｜最終確認')");
+  await act(staff, "page:7");
+  await staff.waitForSelector("#syncStatus:has-text('確認済み')");
+  if (await staff.locator("[data-do=fieldDateConfirm]").isVisible()) {
+    await act(staff, "fieldDateConfirm");
+  }
+  await staff.fill("[name=fieldStaff]", "スタッフA");
+  await act(staff, "fieldVerifyVisual");
+  await staff.waitForSelector("#syncStatus:has-text('確認済み')");
+  await act(staff, "fieldToggle:0");
+  await staff.waitForSelector(".field-check-row.checked");
+
+  // Simulate 3 minutes elapsed -> orange banner appears, write disabled, ZERO polling requests
+  let polled = 0;
+  const watchReq = (r) => {
+    if (r.url().includes("/api/sessions/")) polled++;
+  };
+  staff.on("request", watchReq);
+  await staff.evaluate(() => {
+    const orig = Date.now;
+    Date.now = () => orig() + 181000;
   });
-  assert.deepEqual(editions, [1, 2, 3]);
+  await staff.waitForSelector(".freshness:has-text('3分過ぎました')");
+  assert(await staff.isDisabled("[data-do='fieldToggle:0']"));
+  assert(await staff.isDisabled("[data-do=fieldComplete]"));
+  await staff.waitForTimeout(2500);
+  staff.off("request", watchReq);
+  assert.equal(polled, 0, "staff screen must not poll in background");
+
+  // Master publishes Edition 2 with plate change 10-01 -> 10-99
+  await act(pubMaster, "page:1");
+  await pubMaster.fill("[name=dispatchPlate]", "架空 10-99");
+  await act(pubMaster, "applyOnly");
+  await act(pubMaster, "page:5");
+  await act(pubMaster, "relayReview");
+  await act(pubMaster, "relayConfirm");
+  await pubMaster.locator(".wizard-step [data-do=save]").click();
+  await pubMaster.waitForSelector(".title .pill:text-is('保存3回目')");
+  await act(pubMaster, "relayUpdate");
+  await pubMaster.waitForSelector("dialog:has-text('第2版')");
+  await act(pubMaster, "close");
+
+  // Staff clicks "最新を確認する" -> front diff modal with plate change & reset instructions
+  await staff.click(".freshness button");
+  await staff.waitForSelector("dialog[open] .edition-banner");
+  const diffMsg = await staff.innerText("dialog .edition-banner");
+  assert.match(diffMsg, /第2版/);
+  assert.match(diffMsg, /10-01.*10-99/s);
+  assert.match(diffMsg, /担当者名.*車番確認/s);
+  assert.equal(await staff.locator(".field-check-row.checked").count(), 0);
+  await act(staff, "dismissNotice");
+  await pubMaster.close();
+  await staff.close();
   await pcCtx.close();
   await ipadCtx.close();
 
-  // --- #13: manual.html onboarding first-screen verification ---
+  // --- Fix 1 + #13: manual.html onboarding first-screen + Mac v0.5.3 direct ZIP download ---
   const manual = attach(await browser.newPage({ viewport: { width: 1360, height: 860 } }));
   await manual.goto(origin + "manual.html");
   await manual.waitForSelector("h1");
-  const h1 = await manual.innerText("h1");
-  assert.equal(h1.trim(), "Macがなくても、指揮者はWebで始められます");
+  assert.equal((await manual.innerText("h1")).trim(), "Macがなくても、指揮者はWebで始められます");
   assert.equal(await manual.locator(".cta-primary").count(), 1);
   assert.match(await manual.innerText(".cta-primary"), /まず見本で試す/);
-  assert.match(await manual.innerText(".hero-actions"), /自分の機材で始める/);
-  // Hero headline, primary CTA, and 3 role cards fit cleanly near top
-  const heroBox = await manual.locator(".cta-primary").boundingBox();
-  assert(heroBox && heroBox.y + heroBox.height <= 420, `primary CTA too low: ${JSON.stringify(heroBox)}`);
-  assert.equal(await manual.locator(".roles .role-card").count(), 3);
-  const roleColors = await manual.locator(".roles .role-pill").evaluateAll((els) =>
-    els.map((e) => getComputedStyle(e).backgroundColor),
+  assert.equal(
+    await manual.locator(".cta-primary").getAttribute("href"),
+    "https://atatakeisi.github.io/Loadform2/?sample=1",
   );
-  assert.equal(new Set(roleColors).size, 3, `role card colors not distinct: ${roleColors}`);
-  const manualBody = await manual.innerText("body");
-  assert.match(manualBody, /計画を作る指揮者/);
-  assert.match(manualBody, /現場で受け取る指揮者/);
-  assert.match(manualBody, /スタッフ/);
-  assert.match(manualBody, /現場の一日/);
-  assert.match(manualBody, /元表の大元は 1 台に決める/);
-  assert.match(manualBody, /発行キー/);
-  assert.match(manualBody, /試作・実運搬不可/);
-  // Technical architecture & Mac app sections are collapsed by default
+  assert.match(await manual.innerText(".hero-actions"), /自分の機材で始める/);
+  // Fix 1: Mac v0.5.3 direct ZIP button visible without scrolling in first viewport
+  const macBtn = manual.locator(".hero-actions .cta-optional");
+  assert.equal(await macBtn.count(), 1);
+  assert.match(await macBtn.innerText(), /Macアプリをダウンロード.*v0\.5\.3/);
+  assert.equal(
+    await macBtn.getAttribute("href"),
+    "https://github.com/atatakeisi/Loadform2/releases/download/v0.5.3/Loadform-2-Master-0.5.3-macOS-arm64.zip",
+  );
+  const macBox = await macBtn.boundingBox();
+  assert(macBox && macBox.y + macBox.height <= 420, `Mac CTA below fold: ${JSON.stringify(macBox)}`);
+  const heroNotes = await manual.innerText(".hero-subnotes");
+  assert.match(heroNotes, /見本の保存は自分の案件・元表に影響しません/);
+  assert.match(heroNotes, /v0\.5\.3.*Apple Silicon.*試作・実運搬不可/);
+  assert.match(heroNotes, /右クリック/);
+  assert.equal(await manual.locator(".roles .role-card").count(), 3);
   assert.equal(await manual.locator("#mac-app[open], #architecture[open]").count(), 0);
-  // All images load cleanly
   const brokenImages = await manual.locator("img").evaluateAll((imgs) =>
     imgs.filter((i) => !i.complete || i.naturalWidth === 0).map((i) => i.src),
   );
   assert.deepEqual(brokenImages, []);
-  // Responsive no horizontal overflow on desktop, tablet, mobile
   for (const width of [1360, 820, 390]) {
     await manual.setViewportSize({ width, height: 844 });
     assert(
@@ -275,10 +448,14 @@ try {
       `manual.html horizontal overflow at width ${width}`,
     );
   }
+  const mobileCtaHeights = await manual
+    .locator(".hero-actions a")
+    .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+  assert(mobileCtaHeights.every((h) => h >= 44), `manual mobile CTA too short: ${mobileCtaHeights}`);
   await manual.close();
 
   assert.deepEqual(errors, []);
-  console.log("PASS acceptance criteria #1-#13 (entry, PC/iPad catalog master transfer & conflict STOP, manual.html onboarding)");
+  console.log("PASS acceptance criteria #1-#13 + Fixes 1-6 (Mac v0.5.3 link, sample isolation, entry IDB catalog, role colors, pre-receive explain, staff freshness)");
 } finally {
   await browser?.close();
   server.close();

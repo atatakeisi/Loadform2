@@ -565,27 +565,32 @@ impl App {
         }
         if let Some(bar) = find("#roleBar") {
             let role = if self.viewer_only {
-                "スタッフ用"
+                if self.staff_session() {
+                    "スタッフ用（閲覧・チェック専用）"
+                } else {
+                    "スタッフ用（見本・閲覧専用）"
+                }
+            } else if self.sample_mode {
+                "事務所マスター（見本お試し）"
             } else {
-                "事務所マスター"
+                "事務所マスター（計画作成）"
             };
             let edition = if self.relay.edition > 0 {
                 format!("第{}版", self.relay.edition)
+            } else if self.sample_mode {
+                "見本（自分の案件・元表に影響しません）".into()
+            } else if self.s["case_id"] == self.demo_id {
+                "見本・架空のデモ（未発行）".into()
             } else {
-                if self.initial_demo() {
-                    "見本（未発行）"
-                } else {
-                    "未発行"
-                }
-                .into()
+                "未発行".into()
             };
             let label = if !self.viewer_only && matches!(self.page, 2 | 3) {
-                format!("{role}｜元表管理｜{}", self.catalog_status())
+                format!("{role}｜① 元表管理｜{}", self.catalog_status())
             } else {
                 format!("{role}｜{}｜{edition}", t(&self.s["name"]))
             };
             let label = if !self.relay.blocked.is_empty() {
-                "スタッフ用｜現場リンク".to_owned()
+                "スタッフ用（閲覧・チェック専用）｜現場リンク".to_owned()
             } else if self.staff_session() {
                 format!("{label}｜{}に確認済み", self.confirmed_time())
             } else {
@@ -726,7 +731,14 @@ impl App {
         } else {
             format!("<span class='pill'>保存{}回目</span>", s["version"])
         };
-        let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'>{team_tag}<h1>{}</h1>{dispatch_tag}<span class='truck-tag'>{} · {}</span>{saved}{}</div><div class='muted'>{}{addr_tag}　{}　{}搬入出　{} × {} × {} mm</div>{dispatch_bar}</div><div class='case-actions'>{}</div></div>",e(&s["name"]),field::format_plate_html(active_plate(s)),e(&v["name"]),if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),e(&s["entry"]),v["w"],v["d"],v["h"],self.controls());
+        let demo_badge = if self.sample_mode {
+            "<span class='notice'>見本・架空のデモ（通常データに影響なし）</span>"
+        } else if s["case_id"] == self.demo_id {
+            "<span class='notice'>見本・架空のデモ</span>"
+        } else {
+            ""
+        };
+        let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'>{team_tag}<h1>{}</h1>{dispatch_tag}<span class='truck-tag'>{} · {}</span>{saved}{demo_badge}{}</div><div class='muted'>{}{addr_tag}　{}　{}搬入出　{} × {} × {} mm</div>{dispatch_bar}</div><div class='case-actions'>{}</div></div>",e(&s["name"]),field::format_plate_html(active_plate(s)),e(&v["name"]),if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),e(&s["entry"]),v["w"],v["d"],v["h"],self.controls());
         let (links, workflow) = if self.viewer_only {
             (String::new(), String::new())
         } else {
@@ -737,7 +749,7 @@ impl App {
         } else if !self.viewer_only
             && (matches!(self.page, 8 | 10 | 11 | 5) || (self.page == 9 && !self.venue.map_open))
         {
-            format!("<div class='case-bar'><div class='title row'><h1>{}</h1><span class='pill'>保存{}回目</span>{}{}</div>{}</div>",e(&s["name"]),s["version"],if self.dirty {"<span class='notice'>未保存</span>"}else if s["case_id"]==self.demo_id && s["version"]==1 {"<span class='notice'>架空のデモ</span>"}else{""},if self.relay_needs_update() {"<span class='notice'>子機へ未反映</span>"}else{""},if self.page==5 {format!("<div class='tools'>{}{}</div>",b("showHistory","保存履歴へ ↓"),self.controls())}else{self.controls()})
+            format!("<div class='case-bar'><div class='title row'><h1>{}</h1><span class='pill'>保存{}回目</span>{demo_badge}{}{}</div>{}</div>",e(&s["name"]),s["version"],if self.dirty {"<span class='notice'>未保存</span>"}else{""},if self.relay_needs_update() {"<span class='notice'>子機へ未反映</span>"}else{""},if self.page==5 {format!("<div class='tools'>{}{}</div>",b("showHistory","保存履歴へ ↓"),self.controls())}else{self.controls()})
         } else {
             title
         };

@@ -323,9 +323,9 @@ export function setup(start, restore, unpublished) {
     review();
   }
   function receive(toField) {
-    role(toField ? "field" : "office");
+    role(toField ? "field" : "office-return");
     panel.replaceChildren();
-    element(panel,"h2",toField ? "現場指揮者（現場マスター）として受け取る" : "事務所として受け取る");
+    element(panel,"h2",toField ? "→ 現場指揮者（現場マスター）として受け取る" : "← 事務所として受け取る（現場からの返却）");
     const entry = element(panel,"div");
     const code = element(element(entry,"label",label(toField)),"input");
     const reveal = element(entry,"button","コードを表示");
@@ -390,22 +390,26 @@ export function setup(start, restore, unpublished) {
     button(panel,"入口へ戻る",()=>location.reload());
   }
   role("office");
-  if (params.has("office") || params.has("wing")) { boot(); return; }
+  if (params.has("office") || params.has("wing") || params.has("sample")) { boot(); return; }
   workspace.hidden = true;
   panel.hidden = false;
   role("entry");
-  element(panel,"h2","Loadform 2 ｜ 役割を選んでください");
+  element(panel,"h2","Loadform 2 ｜ 役割と方向を選んでください");
   const cards = element(panel,"div");
   cards.className="role-cards";
-  function card(kind,title,hint,work) {
-    const b = button(cards,title,work);
+  function card(kind,dirTag,title,hint,work) {
+    const b = button(cards,"",work);
     b.dataset.kind=kind;
+    const tag = element(b,"span",dirTag);
+    tag.className = "role-dir";
+    const head = element(b,"span",title);
+    head.className = "role-title";
     element(b,"small",hint);
   }
-  card("staff","スタッフとして参加する","現場リンク・子機用確認コード",()=>{
+  card("staff","→ 閲覧・チェック専用","スタッフとして参加する","届いた現場リンク・子機用確認コード",()=>{
     role("staff");
     panel.replaceChildren();
-    element(panel,"h2","スタッフとして参加する");
+    element(panel,"h2","→ スタッフとして参加する（閲覧・チェック専用）");
     element(panel,"p","指揮者から届いた現場リンクを開き、別に届いた子機用確認コードを入力してください。");
     const link=element(element(panel,"label","現場リンクを貼り付け"),"input");
     button(panel,"確認コードの入力へ進む",()=>{
@@ -418,25 +422,91 @@ export function setup(start, restore, unpublished) {
     button(panel,"見本で試す",()=>location.search="?mode=viewer");
     button(panel,"入口へ戻る",()=>location.reload());
   });
-  card("field","現場指揮者として引き継ぐ","現場指揮者（現場マスター）｜引き継ぎコード",()=>receive(true));
-  card("office","事務所として受け取る","現場から届いた戻しコード",()=>receive(false));
-  card("office","事務所で計画を作る","元表管理・案件作成・初回発行",()=>{ role("office");panel.hidden=true;boot(); });
-  // Show local catalog master status on the entry screen (§3-6).
+  card("field","→ 事務所から指揮を引き継ぐ","現場指揮者として引き継ぐ","現場指揮者（現場マスター）｜引き継ぎコード",()=>receive(true));
+  card("office-return","← 現場から事務所へ戻す","← 事務所として受け取る","現場指揮者から届いた戻しコードを受け取る",()=>receive(false));
+  card("office","→ 新しく計画・編集する","事務所で計画を作る →","元表管理・案件作成・スタッフへの指示出し",()=>{ role("office");panel.hidden=true;boot(); });
+  // Show actual local catalog master status on the entry screen immediately (§3-6 / Fix 3).
   const originBox = element(panel,"div");
   originBox.className = "entry-catalog-origin";
-  let catMeta = null;
-  try { catMeta = JSON.parse(localStorage.getItem("lf2:catalog_meta") || "null"); } catch {}
   const devName = localStorage.getItem("lf2:device_name") ||
     (window.loadformMaster?.active ? "このMac（アプリ）" : (/iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) ? "このiPad（ブラウザ）" : "このPC（ブラウザ）");
-  if (catMeta && catMeta.edition) {
-    const upd = catMeta.updated_at ? localTime(new Date(catMeta.updated_at)) : "更新日時なし";
-    element(originBox,"strong","この端末が元表の大元です（"+devName+"）");
-    element(originBox,"div","第"+catMeta.edition+"版｜"+upd+"｜更新端末 "+catMeta.device_name+"｜機材 "+catMeta.units_count+"種類・保有合計 "+catMeta.stock_total+"点・車番 "+catMeta.trucks_count+"台");
-  } else {
-    element(originBox,"strong","元表の大元（"+devName+"）：未確定");
-    element(originBox,"div","PC と iPad のどちらも大元にできます。最初に「事務所で計画を作る」→「① 元表管理」で保有数を登録してください。");
+  function summarizeCatalog(raw) {
+    if (!raw || typeof raw !== "object" || !Array.isArray(raw.units) || !Array.isArray(raw.trucks)) return null;
+    const edition = Number(raw.edition) || 1;
+    const units_count = raw.units.length;
+    const stock_total = raw.units.reduce((acc, u) => acc + (Number(u?.stock) || 0), 0);
+    const trucks_count = raw.trucks.reduce((acc, tr) => {
+      const list = Array.isArray(tr?.plates) && tr.plates.length ? tr.plates : (tr?.plate ? [tr.plate] : []);
+      return acc + list.filter(p => String(p || "").trim()).length;
+    }, 0);
+    return {
+      edition,
+      updated_at: typeof raw.updated_at === "string" ? raw.updated_at : "",
+      device_name: typeof raw.device_name === "string" && raw.device_name.trim() ? raw.device_name.trim() : devName,
+      local_device: devName,
+      units_count,
+      stock_total,
+      trucks_count,
+    };
   }
-  element(originBox,"small","元表はこの端末内にだけあります。別のPC・iPadには自動で移りません。引き継ぎコードでは元表は移りません。");
+  function renderOrigin(catMeta) {
+    originBox.replaceChildren();
+    originBox.classList.toggle("origin-unconfirmed", !(catMeta && catMeta.edition));
+    if (catMeta && catMeta.edition) {
+      const upd = catMeta.updated_at ? localTime(new Date(catMeta.updated_at)) : "記録なし";
+      element(originBox,"strong","この端末が元表の大元です（端末名："+devName+"｜第"+catMeta.edition+"版）");
+      element(originBox,"div","更新日時："+upd+"｜更新端末："+(catMeta.device_name || devName)+"｜機材 "+catMeta.units_count+" 種類・総保有数 "+catMeta.stock_total+" 点・登録車番 "+catMeta.trucks_count+" 台");
+    } else {
+      element(originBox,"strong","元表はまだ確定保存されていません（端末名："+devName+"）");
+      element(originBox,"div","理由：この端末に確定済みの元表がまだありません。先に「事務所で計画を作る →」から「① 元表管理」を開いて確定保存してください。");
+    }
+    element(originBox,"small","元表はこの端末内にだけあります。別のPC・iPadには自動で移りません。引き継ぎコードでは元表は移りません。");
+  }
+  let cachedMeta = null;
+  try { cachedMeta = JSON.parse(localStorage.getItem("lf2:catalog_meta") || "null"); } catch {}
+  renderOrigin(cachedMeta);
+  async function readActualCatalog() {
+    if (window.loadformMaster?.active) {
+      try {
+        const text = await window.loadformMaster.loadCatalog();
+        if (!text) return null;
+        return summarizeCatalog(JSON.parse(text));
+      } catch { return cachedMeta; }
+    }
+    return new Promise(resolve => {
+      try {
+        const req = indexedDB.open("loadform");
+        let fresh = false;
+        req.onupgradeneeded = e => {
+          fresh = true;
+          try { e.target.transaction.abort(); } catch {}
+        };
+        req.onerror = () => resolve(fresh ? null : cachedMeta);
+        req.onsuccess = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains("catalog")) { db.close(); return resolve(null); }
+          const tx = db.transaction("catalog", "readonly");
+          const all = tx.objectStore("catalog").getAll();
+          all.onsuccess = () => {
+            db.close();
+            const list = (all.result || []).filter(r => r && typeof r === "object");
+            if (!list.length) return resolve(null);
+            list.sort((a, b) => (Number(a.edition) || 0) - (Number(b.edition) || 0));
+            resolve(summarizeCatalog(list[list.length - 1]));
+          };
+          all.onerror = () => { db.close(); resolve(cachedMeta); };
+        };
+      } catch { resolve(cachedMeta); }
+    });
+  }
+  readActualCatalog().then(actual => {
+    if (actual) {
+      try { localStorage.setItem("lf2:catalog_meta", JSON.stringify(actual)); } catch {}
+    } else {
+      try { localStorage.removeItem("lf2:catalog_meta"); } catch {}
+    }
+    renderOrigin(actual);
+  });
   element(panel,"p","試作・実運搬不可　架空の案件でお試しください。").className="prototype";
   for (const key of Object.keys(localStorage).filter(k=>k.startsWith(prefix) || k.startsWith("lf2:accept:"))) {
     let m;

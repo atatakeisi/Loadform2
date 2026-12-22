@@ -118,8 +118,9 @@ impl App {
             );
         }
 
+        let staff_fresh = self.staff_freshness_strip();
         format!(
-            "<section class='pad cover-board'>\
+            "{staff_fresh}<section class='pad cover-board'>\
               <div class='bar cover-top-note'>\
                 <div><h2>表紙（閲覧専用）</h2><small>取り違え防止のための共通表紙です。表紙上では変更できません。各トラック欄から 3D 積載画面へ移動できます。</small></div>\
                 <span class='pill'>閲覧専用 · 全 {} 台</span>\

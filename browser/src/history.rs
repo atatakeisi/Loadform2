@@ -584,6 +584,22 @@ impl App {
                         app.run_catalog("catalogSave", true)
                     });
             }
+            if self.sample_mode {
+                self.catalog_revision = edition;
+                self.revising_catalog = false;
+                self.catalog_meta = next_meta;
+                self.confirmed_catalog = Some(base_clean.clone());
+                self.inventory = base_clean;
+                self.inventory_edited = false;
+                if matches!(self.page, 2 | 3 | 8) && !dialog().open() {
+                    self.render();
+                    win().scroll_to_with_x_and_y(0., 0.);
+                }
+                toast(&format!(
+                    "見本モードで元表を第{edition}版として確定しました（自分の元表には影響しません）"
+                ));
+                return Ok(());
+            }
             Some((content, next_meta))
         } else {
             None
@@ -612,6 +628,48 @@ impl App {
                     move |app| app.run_catalog(&action, true),
                 );
             }
+        }
+        if self.sample_mode && !action_is_save {
+            let base = self
+                .confirmed_catalog
+                .clone()
+                .ok_or("先に「元表管理」で機材・車両を確定保存してください")?;
+            let edition = self.catalog_revision.max(1);
+            if new_case {
+                let mut s = self.s.clone();
+                s["catalog_edition"] = json!(edition);
+                s["trucks"] = base["trucks"].clone();
+                s["units"] = base["units"].clone();
+                s["vehicle"] = s["trucks"][0]["id"].clone();
+                s["entry"] = json!("後方");
+                s["extra"] = json!(0);
+                s["version"] = json!(1);
+                s["case_id"] = json!(new_id());
+                for k in ["team", "leader", "venue", "address", "date", "time"] {
+                    s[k] = json!("");
+                }
+                s["name"] = json!("新規案件（見本）");
+                s["edges"] = json!([[], []]);
+                s["choices"] = json!([]);
+                s["selected"] = json!(0);
+                s["dispatches"] = json!([]);
+                s["active_dispatch"] = json!(0);
+                s["venue_layout"] = default_venue_layout();
+                s["festival_needs"] = json!({});
+                s["venue_pending"] = json!(true);
+                s["select_trucks"] = json!(true);
+                self.replace(valid(s)?, if guided { 10 } else { 1 }, true);
+                toast("見本モードで新しい架空案件を作成しました（通常データには影響しません）");
+                self.render();
+                win().scroll_to_with_x_and_y(0., 0.);
+            } else {
+                let mut next = incorporate(self.s.clone(), base)?;
+                next["catalog_edition"] = json!(edition);
+                self.replace(next, self.page, true);
+                self.render();
+                toast("見本モードの元表を取り込みました");
+            }
+            return Ok(());
         }
         let saved_catalog = self.inventory.clone();
         let snapshot = self.s.clone();
@@ -782,12 +840,38 @@ impl App {
                 self.apply(false)?;
             }
         }
+        if self.sample_mode {
+            let next_ver = n(&self.s["version"]) + 1;
+            self.s["version"] = json!(next_ver);
+            let now_label = relay::readable_jst(&jst_now_iso());
+            let key = self.sample_hist.len() + 1;
+            self.sample_hist.push(json!({
+                "key": key,
+                "s": self.s.clone(),
+                "time": now_label,
+                "sample": true,
+            }));
+            self.saved_version = Some((txt(&self.s["case_id"]), next_ver));
+            self.dirty = false;
+            self.render();
+            toast(&format!(
+                "見本専用エリアに保存（保存{next_ver}回目）しました。自分の案件・元表・通常の保存履歴には影響しません"
+            ));
+            return Ok(());
+        }
         self.saving = true;
         toast("案件を保存中です…");
         start(Action::Save(self.s.clone()), false);
         Ok(())
     }
     pub fn remove(&mut self, i: usize) -> R {
+        if self.sample_mode {
+            need(i < self.sample_hist.len(), "履歴なし")?;
+            self.sample_hist.remove(i);
+            self.render();
+            toast("見本専用履歴から削除しました");
+            return Ok(());
+        }
         let row = self.hist.get(i).ok_or("履歴なし")?;
         let key = id(&row["key"]) as u32;
         self.ask(
@@ -857,13 +941,12 @@ impl App {
         modal(
             "元表を別の端末へ移すファイルを作成しました",
             format!(
-                "<div class='operation-done'>✓ 元表ファイル（第{}版・{}）を保存しました</div>\
-                 <p style='margin-top:10px'>1. 保存したファイル（<code>{}</code>）を AirDrop・iCloud・USB 等で別の PC や iPad へ渡します。</p>\
-                 <p>2. 受け取る側の端末で「① 元表管理」を開き、<strong>「別の端末の元表を受け取る」</strong>からこのファイルを選んでください。</p>\
+                "<div class='operation-done'>✓ 元表ファイル（第{}版・{}）を書き出しました</div>\
+                 <p style='margin-top:10px'>1. 書き出した元表ファイルを AirDrop・iCloud・USB 等で別の PC や iPad へ渡します。</p>\
+                 <p>2. 受け取る側の端末で「① 元表管理」を開き、<strong>「別の端末の元表を受け取る」</strong>からこの元表ファイルを選んでください。</p>\
                  <p class='hint-box'>※ 案件の引き継ぎコードでは元表は移りません。PC と iPad で元表の大元を切り替えるときは、必ずこの手順を使ってください。</p>",
                 meta.edition,
                 esc(&meta.device_name),
-                esc(&fname)
             ),
             btn("close", "閉じる", "primary"),
         );
@@ -879,6 +962,57 @@ impl App {
             !self.inventory_dirty(),
             "編集中の元表があります。先に確定保存するか編集を取り消してから受け取ってください",
         )?;
+        let dev = device_name();
+        let current_card = if let Some(loc) = &self.confirmed_catalog {
+            let lu = arr(&loc["units"]).len();
+            let lst: i64 = arr(&loc["units"]).iter().map(|x| n(&x["stock"])).sum();
+            let ltr: usize = arr(&loc["trucks"])
+                .iter()
+                .map(|x| registered(x).count())
+                .sum();
+            let lt = if self.catalog_meta.updated_at.is_empty() {
+                "更新日時なし".into()
+            } else {
+                relay::readable_jst(&self.catalog_meta.updated_at)
+            };
+            let ld = if self.catalog_meta.device_name.is_empty() {
+                dev.clone()
+            } else {
+                self.catalog_meta.device_name.clone()
+            };
+            format!(
+                "<div class='transfer-card'><b>この端末の現在の元表</b><div>第{}版｜{}</div><div>端末名：{}（更新端末：{}）</div><div>機材 {lu} 種類・保有合計 {lst} 点・登録車番 {ltr} 台</div></div>",
+                self.catalog_revision,
+                esc(&lt),
+                esc(&dev),
+                esc(&ld)
+            )
+        } else {
+            format!(
+                "<div class='transfer-card'><b>この端末の現在の元表</b><div>未確定（初回見本のみ）</div><div>端末名：{}</div></div>",
+                esc(&dev)
+            )
+        };
+        modal(
+            "別の端末の元表を受け取る（手順と現在の確認）",
+            format!(
+                "{current_card}\
+                 <div class='hint-box' style='margin-top:10px'>\
+                   <b>受け取りの流れ（すぐには上書きされません）</b>\
+                   <ol style='margin:6px 0 0;padding-left:1.4em'>\
+                     <li><strong>ファイルの入手方法：</strong>送り元の PC・iPad で「① 元表管理」→「元表を別の端末へ移す」を押して作成した元表ファイルを、AirDrop・iCloud・USB 等でこの端末へ用意します。</li>\
+                     <li><strong>選んですぐ比較画面が開きます：</strong>現在の元表と受け取る元表を並べて表示し、機材・車両ごとの差分を確認してから新しい版として格納します。</li>\
+                     <li><strong>両方の端末で別々に変更していた場合：</strong>自動では混ぜずに停止し、項目ごとにどちらを採用するか選べます。</li>\
+                   </ol>\
+                 </div>"
+            ),
+            b("close", "キャンセル") + &btn("catalogPickFile", "元表ファイルを選ぶ →", "primary"),
+        );
+        Ok(())
+    }
+    pub fn catalog_pick_file(&self) -> R {
+        self.require_editor()?;
+        close();
         if let Some(el) = find("#catalogFileInput") {
             let input: web_sys::HtmlInputElement = el.unchecked_into();
             input.set_value("");
@@ -1060,27 +1194,45 @@ impl App {
                 );
             }
             CatalogRelation::Initial | CatalogRelation::FastForward => {
-                let diff_list = diffs
+                let diff_rows = diffs
                     .iter()
                     .map(|r| {
+                        let kind_lbl = if r.kind == "unit" { "機材" } else { "車両" };
                         format!(
-                            "<li><b>{}</b>：{} → <b>{}</b></li>",
+                            "<tr><td><span class='pill'>{kind_lbl}</span> <b>{}</b><small>{}</small></td><td>{}</td><td><b>{}</b></td></tr>",
                             esc(&r.name),
+                            esc(&r.id),
                             esc(&r.local_summary),
                             esc(&r.incoming_summary)
                         )
                     })
                     .collect::<String>();
-                let diff_section = if diffs.is_empty() {
-                    "<p class='hint-box'>この端末の新しい大元（第1版）として格納します。</p>".into()
-                } else {
+                let diff_section = if !diffs.is_empty() {
                     format!(
-                        "<h3 style='margin:12px 0 6px'>変更点（{} 件）</h3><ul class='relay-log'>{diff_list}</ul>",
-                        diffs.len()
+                        "<h3 style='margin:12px 0 6px'>機材・車両ごとの変更点（{} 件）</h3>{}",
+                        diffs.len(),
+                        table("対象|現在の元表|受け取る元表", diff_rows)
+                    )
+                } else {
+                    let preview_rows: String = arr(&self.pending_transfer.as_ref().unwrap().0["units"])
+                        .iter()
+                        .take(12)
+                        .map(|u| {
+                            format!(
+                                "<tr><td><b>{}</b><small>{}</small></td><td>{} 点</td></tr>",
+                                e(&u["name"]),
+                                e(&u["id"]),
+                                n(&u["stock"])
+                            )
+                        })
+                        .collect();
+                    format!(
+                        "<p class='hint-box'>この端末の新しい大元（第1版）として格納します。内容を確認してください。</p>{}",
+                        table("受け取る主な機材|保有総数", preview_rows)
                     )
                 };
                 modal(
-                    "別の端末の元表を受け取る",
+                    "別の端末の元表を比較して受け取る",
                     format!(
                         "<p>上書きではなく、この端末の新しい版（<strong>第{next_ed}版</strong>）として安全に格納します。</p>\
                          {compare_grid}{diff_section}"
@@ -1197,8 +1349,15 @@ impl App {
         self.commit_transferred_catalog(merged, inc_meta)
     }
     pub fn history(&self) -> String {
-        let mut s = self.relay_panel();
-        if is_master_app() {
+        let mut s = String::new();
+        if self.sample_mode {
+            s += "<section class='pad sample-banner' role='status'>\
+                  <strong>見本お試しモード（保存は通常データから隔離されています）</strong>\
+                  <p style='margin:6px 0 0'>ここでの「保存」や元表の操作は見本専用です。自分の案件・元表・通常の保存履歴には一切影響しません。<a class='link' href='./'>自分の機材で始める（通常画面へ）→</a></p>\
+                  </section>";
+        }
+        s += &self.relay_panel();
+        if is_master_app() && !self.sample_mode {
             s += &format!(
                 "<section class='pad' id='macHistory'>\
                   <div class='bar'><h2>Mac ローカルフォルダ保存（マスター）</h2>{}</div>\
@@ -1220,9 +1379,25 @@ impl App {
             }
             s += "</section>";
         }
-        s += &format!("<section class='pad'><h2>バックアップ・スタッフ画面の確認</h2><p>「保存」は案件・元表・積載計画をまとめてこの端末内へ記録します。発行済み案件の指揮権は引き継ぎ用コードで移します（引き継ぎコードでは元表は移りません）。</p><details id='backupTools'><summary>管理者用バックアップ・復旧</summary><p>バックアップから復元しても発行権限は移りません。元表の大元を別端末へ移す場合は「① 元表管理」の移動ボタンを使ってください。</p>{}{}</details><div class='tools'>{}<a class='link' href='?mode=viewer' target='_blank' rel='noopener'>スタッフ用画面（見本・変更不可）で開く ↗</a></div></section><section class='pad' id='hist'><h2>保存履歴</h2>",b("export","案件バックアップを保存"),b("restore","案件バックアップを開く"),b("sample","架空例を開く"));
-        for (i, row) in self.hist.iter().enumerate().rev() {
+        let hist_title = if self.sample_mode {
+            "見本専用の保存履歴（通常履歴には保存されません）"
+        } else {
+            "保存履歴"
+        };
+        s += &format!("<section class='pad'><h2>バックアップ・スタッフ画面の確認</h2><p>「保存」は案件・元表・積載計画をまとめてこの端末内へ記録します。発行済み案件の指揮権は引き継ぎ用コードで移します（引き継ぎコードでは元表は移りません）。</p><details id='backupTools'><summary>管理者用バックアップ・復旧</summary><p>バックアップから復元しても発行権限は移りません。元表の大元を別端末へ移す場合は「① 元表管理」の移動ボタンを使ってください。</p>{}{}</details><div class='tools'>{}<a class='link' href='?mode=viewer' target='_blank' rel='noopener'>スタッフ用画面（見本・変更不可）で開く ↗</a></div></section><section class='pad' id='hist'><h2>{hist_title}</h2>",b("export","案件バックアップを保存"),b("restore","案件バックアップを開く"),b("sample","架空例を開く"));
+        let rows_list = if self.sample_mode {
+            &self.sample_hist
+        } else {
+            &self.hist
+        };
+        for (i, row) in rows_list.iter().enumerate().rev() {
             let v = &row["s"];
+            let is_sample_row = self.sample_mode || v["case_id"] == self.demo_id;
+            let sample_tag = if is_sample_row {
+                "<span class='pill'>見本</span> "
+            } else {
+                ""
+            };
             let changed = v["trucks"] != self.s["trucks"]
                 || arr(&v["units"])
                     .iter()
@@ -1231,7 +1406,7 @@ impl App {
                         .iter()
                         .map(|u| (&u["id"], &u["revision"])));
             s += &format!(
-                "<div class='item'>{} 保存{}回目　{} {}{}{}</div>",
+                "<div class='item'><span>{sample_tag}{} 保存{}回目　{} {}</span><span class='tools'>{}{}</span></div>",
                 e(&v["name"]),
                 e(&v["version"]),
                 e(&row["time"]),
@@ -1244,7 +1419,7 @@ impl App {
                 b(&format!("removeVersion:{i}"), "この版を削除")
             );
         }
-        if self.hist.is_empty() {
+        if rows_list.is_empty() {
             s += "保存された版はありません"
         }
         s + "</section>" + STORAGE_GUIDE

@@ -2102,7 +2102,7 @@ main:has(.workflow-links) ~ output { pointer-events:none; }
   .setup-list small { font-size:12px; }
 }
 
-#fieldBar, #roleBar { position:sticky; top:0; z-index:30; background:#124b54; color:white; padding:2px 3%; font-weight:700 }
+#fieldBar, #roleBar { position:sticky; top:0; z-index:30; background:#13233e; color:white; padding:4px 3%; font-weight:700 }
 #handover { margin:12px auto; padding:12px 3%; max-width:960px; white-space:pre-line; overflow-wrap:anywhere }
 #handover button, #handover input { min-height:46px; margin:5px; font-size:16px; max-width:100% }
 #handover strong { display:block; font-size:19px }
@@ -2128,18 +2128,18 @@ header .flow-brand {
 header .flow-brand span { font-size:13px; padding-left:9px; border-left:1px solid #94aac4; }
 header .flow-brand:hover, header .flow-brand:focus-visible { background:#36577e; color:white; border-color:white; }
 header .flow-brand:focus-visible, .catalog-nav button:focus-visible { outline:3px solid #f7c95b; }
-body:has(.catalog-nav) { background:#edf5f3; }
-body:has(.catalog-nav) #roleBar { background:#0c655b; }
+body:has(.catalog-nav) { background:#eef5ef; }
+body:has(.catalog-nav) #roleBar { background:#14532d; }
 body:has(.catalog-nav):has(#workspace:not([inert]):not([hidden])) #handover { display:none; }
-header:has(.catalog-nav) { background:#103d3b; gap:22px; height:auto; padding:11px 3%; flex-wrap:wrap; }
-header:has(.catalog-nav) .flow-brand { background:#184f4a; border-color:#8cc8bd; }
-header:has(.catalog-nav) .flow-brand:hover { background:#236861; }
+header:has(.catalog-nav) { background:#14532d; gap:22px; height:auto; padding:11px 3%; flex-wrap:wrap; }
+header:has(.catalog-nav) .flow-brand { background:#1c683a; border-color:#93cfa7; }
+header:has(.catalog-nav) .flow-brand:hover { background:#237a45; }
 header:has(.catalog-nav) .help-link { margin-left:auto; }
 .catalog-nav { display:flex; gap:5px; height:auto; }
-.catalog-nav button { font-size:15px; padding:9px 18px; background:transparent; box-shadow:none; color:#d8edea; border:1px solid transparent; }
-.catalog-nav button[aria-current], .catalog-nav button:hover { color:#103d3b; background:white; }
+.catalog-nav button { font-size:15px; padding:9px 18px; background:transparent; box-shadow:none; color:#dcf4e3; border:1px solid transparent; }
+.catalog-nav button[aria-current], .catalog-nav button:hover { color:#14532d; background:white; }
 main:has(.inventory-intro) { padding-top:0; }
-.inventory-intro { border-left:5px solid #167e6a; }
+.inventory-intro { border-left:5px solid #14532d; }
 .inventory-intro p { margin:10px 0; }
 .catalog-counts { display:flex; gap:8px 22px; color:#315351; flex-wrap:wrap; }
 .catalog-counts b { font-size:18px; color:#10594c; }
@@ -2161,13 +2161,18 @@ main:has(.inventory-intro) { padding-top:0; }
 
 /* Role bands stay separate from action and warning colors. */
 body,[data-kind=office]{--role:#13233e}
+body[data-role=office-return],[data-kind=office-return]{--role:#274a7d}
 body[data-role=field],[data-kind=field]{--role:#593483}
 body[data-role=staff],[data-kind=staff]{--role:#086568}
-body:has(.catalog-nav){--role:#105340}
+body:has(.catalog-nav){--role:#14532d}
 #roleBar,#fieldBar,body[data-role] header,#handover h2{background:var(--role);color:white}
 #handover h2,.operation-done,#pending:not(:empty),.freshness,#freshResult:not(:empty){padding:14px;border-radius:8px}
-.role-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,335px),1fr));grid-auto-rows:1fr}
-#handover .role-cards button{background:white;color:var(--role);border:2px solid;border-top-width:10px;padding:20px;white-space:pre-line;text-align:left}
+.role-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));grid-auto-rows:1fr;gap:12px}
+#handover .role-cards button{background:white;color:var(--role);border:2px solid var(--role);border-top-width:10px;padding:18px;white-space:normal;text-align:left;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:4px;margin:0;line-height:1.45}
+#handover .role-cards button[data-kind=office-return]{background:#eef4fc;border-style:dashed;border-top-style:solid}
+#handover .role-cards button[data-kind=office]{background:#f7f9fd}
+#handover .role-cards button .role-dir{display:inline-block;padding:2px 9px;border-radius:999px;background:var(--role);color:white;font-size:11.5px;font-weight:800;margin-bottom:4px}
+#handover .role-cards button .role-title{display:block;font-size:18px;font-weight:800;color:var(--role)}
 #handover summary,body button:is(.viewer-help-btn,.tactile-help-btn),#handover button{background:white;color:#26364a;border:1px solid #94a3b8;border-radius:8px}
 #handover summary{display:inline-block}
 body button.primary,#handover button.primary,#handover .review-transfer button,#handover details[open] .offer-button,.freshness button{background:#2256cf;color:white;border-color:#2256cf}
@@ -2210,13 +2215,44 @@ body[data-role=field] header nav button.on,body[data-role=staff] header nav butt
   padding: 12px 14px;
   border-radius: 10px;
   border: 1.5px solid #96cbb8;
-  border-left: 6px solid #105340;
-  background: #effaf5;
-  color: #103d30;
+  border-left: 6px solid #14532d;
+  background: #effaf2;
+  color: #103d22;
   font-size: 13px;
 }
-.entry-catalog-origin strong { display: block; color: #0c4534; font-size: 14px; }
-.entry-catalog-origin small { display: block; color: #2b594a; margin-top: 4px; }
+.catalog-origin-bar.origin-unconfirmed, .entry-catalog-origin.origin-unconfirmed {
+  border-color: #e6b868;
+  border-left-color: #dc7800;
+  background: #fff7e6;
+  color: #6b3b00;
+}
+.catalog-origin-bar.origin-unconfirmed b, .entry-catalog-origin.origin-unconfirmed strong {
+  color: #8f4700;
+}
+.entry-catalog-origin strong { display: block; color: #14532d; font-size: 14px; }
+.entry-catalog-origin small { display: block; color: #2b593c; margin-top: 4px; }
+.sample-banner {
+  background: #fff6e3;
+  border: 1.5px solid #e6b868;
+  border-left: 6px solid #dc7800;
+  color: #6b3b00;
+}
+.staff-fresh-bar {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1.5px solid #91c9cb;
+  border-left: 6px solid #086568;
+  background: #eef9f9;
+  color: #0b4a4c;
+  flex-wrap: wrap;
+}
+.staff-fresh-bar b { display: block; font-size: 14.5px; color: #085154; }
+.staff-fresh-bar small { display: block; color: #2a5d60; margin-top: 2px; }
+.qg-fresh {
+  border-left: 5px solid #dc7800 !important;
+  background: #fff7e6 !important;
+}
 .prep-key-note {
   margin: 12px 0 0;
   padding: 10px 14px;

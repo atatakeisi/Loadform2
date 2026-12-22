@@ -13,9 +13,10 @@
   --card: #ffffff;
   --line: #d4dfed;
   /* App role colors */
-  --role-catalog: #105340;
-  --role-catalog-bg: #eef8f4;
+  --role-catalog: #14532d;
+  --role-catalog-bg: #eef8f1;
   --role-office: #13233e;
+  --role-office-return: #274a7d;
   --role-office-bg: #eef3fb;
   --role-field: #593483;
   --role-field-bg: #f5effc;
@@ -126,7 +127,8 @@ a:hover { text-decoration: underline; }
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 11px 18px;
+  min-height: 46px;
+  padding: 10px 18px;
   border-radius: 10px;
   font-size: 14px;
   font-weight: 700;
@@ -140,6 +142,34 @@ a:hover { text-decoration: underline; }
   color: var(--ink);
   text-decoration: none;
 }
+.cta-optional {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 10px 15px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #eaf2ff;
+  background: #ffffff18;
+  border: 1.5px solid #ffffff52;
+  text-decoration: none;
+}
+.cta-optional:hover {
+  background: #ffffff2e;
+  color: #ffffff;
+  text-decoration: none;
+}
+.hero-subnotes {
+  margin-top: 9px;
+  display: grid;
+  gap: 3px;
+  font-size: 12.5px;
+  color: #d8e6fb;
+}
+.hero-subnotes strong { color: #ffffff; }
 .try-strip {
   margin-top: 14px;
   padding: 10px 14px;
@@ -534,7 +564,9 @@ footer {
 
 @media (max-width: 820px) {
   .roles, .prep-grid, .catalog-shots { grid-template-columns: minmax(0, 1fr); }
-  .hero { padding: 16px 16px 14px; }
+  .hero { padding: 16px 15px 14px; }
+  .hero-actions { flex-direction: column; align-items: stretch; }
+  .cta-primary, .cta-secondary, .cta-optional { width: 100%; min-height: 48px; }
   .sec { padding: 15px; }
 }
 @media print {
@@ -565,8 +597,13 @@ footer {
       PC でも iPad でも、ブラウザだけで「会社で持っている機材と車両の一覧（元表）」の登録、案件の作成、3D 積載確認、スタッフへ指示を送る（発行する）操作まで進められます。
     </p>
     <div class="hero-actions">
-      <a class="cta-primary" href="https://atatakeisi.github.io/Loadform2/?office=1" target="_blank" rel="noopener">まず見本で試す →</a>
+      <a class="cta-primary" href="https://atatakeisi.github.io/Loadform2/?sample=1" target="_blank" rel="noopener">まず見本で試す →</a>
       <a class="cta-secondary" href="https://atatakeisi.github.io/Loadform2/" target="_blank" rel="noopener">自分の機材で始める</a>
+      <a class="cta-optional" href="https://github.com/atatakeisi/Loadform2/releases/download/v0.5.3/Loadform-2-Master-0.5.3-macOS-arm64.zip">Macアプリをダウンロード（任意・v0.5.3）</a>
+    </div>
+    <div class="hero-subnotes">
+      <div><strong>見本の安心：</strong>「まず見本で試す」での保存や元表操作は見本専用です。<strong>見本の保存は自分の案件・元表に影響しません。</strong></div>
+      <div><strong>Macアプリ（任意）：</strong>v0.5.3（Apple Silicon / arm64・試作・実運搬不可）。ZIP 解凍後、初回起動時に警告が出た場合はアプリアイコンを右クリック→「開く」で起動します。</div>
     </div>
     <div class="try-strip" aria-label="最初の一周の流れ">
       <b>最初の一周（説明を全部読まずに試せます）：</b>
@@ -845,13 +882,14 @@ footer {
     <summary>Mac アプリを使いたい方へ（任意・Web版だけでも全機能使えます）</summary>
     <div class="mac-box">
       <div>
-        <strong>Loadform 2 Master（Mac 版 v0.5.3）</strong><br>
-        <small>Mac の「書類 / Loadform2」フォルダへ案件と元表を自動保存し、発行キーファイルも自動読み込みできます。Web 版と元表は自動で共有されないため、大元にする端末をどちらか 1 台に決めてください。</small>
+        <strong>Loadform 2 Master（Mac 版 v0.5.3・Apple Silicon / arm64）</strong><br>
+        <small>Mac の「書類 / Loadform2」フォルダへ案件と元表を自動保存し、発行キーファイルも自動読み込みできます（試作・実運搬不可）。Web 版と元表は自動で共有されないため、大元にする端末をどちらか 1 台に決めてください。</small><br>
+        <small>初回起動時に macOS の警告が出た場合は、解凍した <code>Loadform 2 Master.app</code> を右クリック→「開く」で起動できます。</small>
       </div>
-      <a class="cta-secondary" href="https://github.com/atatakeisi/Loadform2/releases" target="_blank" rel="noopener">Mac 版の配布ページを開く ↗</a>
+      <a class="cta-secondary" href="https://github.com/atatakeisi/Loadform2/releases/download/v0.5.3/Loadform-2-Master-0.5.3-macOS-arm64.zip">v0.5.3 ZIP を直接ダウンロード ↓</a>
     </div>
     <div class="old-note">
-      <strong>Mac 旧版（v0.4.2 等）をお使いの方へ：</strong>旧版では現在の元表画面・引き継ぎ・改訂機能を利用できません。ウインドウ上部の版番号が <code>v0.5.3</code> になっているか確認してください。最新版が手元にない場合は、上の Web 版からそのまま始められます。
+      <strong>旧版（v0.4.2 等）との取り違え注意：</strong>配布一覧にある v0.4.2 は<strong>旧版</strong>です。旧版では現在の元表画面・引き継ぎ・改訂機能を利用できません。起動後にウインドウ上部の版番号が <code>0.5.3</code> になっているか確認してください（<a href="https://github.com/atatakeisi/Loadform2/releases" target="_blank" rel="noopener">リリース一覧 ↗</a>）。
     </div>
   </details>
 

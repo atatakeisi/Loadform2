@@ -196,15 +196,40 @@ impl App {
         } else {
             ""
         };
+        let origin_block = if self.sample_mode {
+            format!(
+                "<div><b>見本お試しモードの元表（端末名：<span>{}</span>）</b><small>ここでの変更・確定は見本専用です。自分の元表や通常案件には一切影響しません。</small></div>",
+                esc(&dev)
+            )
+        } else if self.confirmed_catalog.is_some() {
+            format!(
+                "<div><b>この端末が元表の大元です</b>（端末名：<span>{}</span>｜第{}版）<small>元表はこの端末内にだけあります。別のPC・iPadには自動で移りません。案件の引き継ぎコードでは元表は移りません。</small></div>",
+                esc(&dev),
+                self.catalog_revision
+            )
+        } else {
+            format!(
+                "<div><b>元表はまだ確定保存されていません</b>（端末名：<span>{}</span>）<small>理由：この端末に確定済みの元表がまだありません。数量と車番を確認し、「データを確定保存して格納」を押すと、この端末が元表の大元になります。</small></div>",
+                esc(&dev)
+            )
+        };
+        let origin_tools = if self.sample_mode {
+            String::new()
+        } else {
+            format!(
+                "<div class='tools'>{}{transfer_out_btn}{transfer_in_btn}</div>",
+                b("catalogRenameDevice", "端末名を変更")
+            )
+        };
         format!(
             "<section class='pad inventory-intro'>\
               <div class='bar'><div><h1>{title}</h1><span id='catalogState' class='{}'>{status}</span></div><div class='tools'>{actions}</div></div>\
               <p>{hint}</p>\
               <div class='catalog-counts'><span>機材 <b>{}</b> 種類</span><span>総保有数 <b id='stockTotal'>{total}</b> 点</span><span>登録車番 <b>{cars}</b> 台</span>{meta_info}</div>\
-              <div class='catalog-origin-bar'>\
+              <div class='catalog-origin-bar {}'>\
                 <div class='bar'>\
-                  <div><b>この端末が元表の大元です</b>（端末名：<span>{}</span>）<small>元表はこの端末内にだけあります。別のPC・iPadには自動で移りません。案件の引き継ぎコードでは元表は移りません。</small></div>\
-                  <div class='tools'>{}{transfer_out_btn}{transfer_in_btn}</div>\
+                  {origin_block}\
+                  {origin_tools}\
                 </div>\
                 <input type='file' id='catalogFileInput' accept='.json' hidden>\
               </div>\
@@ -213,8 +238,11 @@ impl App {
             </section>",
             if locked { "pass" } else { "pill" },
             units.len(),
-            esc(&dev),
-            b("catalogRenameDevice", "端末名を変更"),
+            if self.confirmed_catalog.is_some() || self.sample_mode {
+                ""
+            } else {
+                "origin-unconfirmed"
+            },
         )
     }
     pub fn stock_input(&mut self, input: &Element, index: usize) -> R {

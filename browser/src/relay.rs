@@ -739,8 +739,43 @@ impl App {
         self.field.events.push(ev);
         Ok(())
     }
+    pub fn staff_freshness_strip(&self) -> String {
+        if !self.viewer_only || self.field_master {
+            return String::new();
+        }
+        if self.staff_session() {
+            let ed = self.relay.edition.max(1);
+            let rev_note = if ed > 1 {
+                "｜版が変わりました。担当者名と車番照合からやり直してください。"
+            } else {
+                ""
+            };
+            return format!(
+                "<div class='staff-fresh-bar bar' role='status'>\
+                  <div><b>第{ed}版｜最終確認 {}</b><small>手動更新（最後の確認から3分過ぎると橙の未確認表示になり、チェック記録と完了送信が止まります）{rev_note}</small></div>\
+                  {}\
+                </div>",
+                esc(&self.confirmed_time()),
+                b("relayPollNow", "🔄 最新を確認する")
+            );
+        }
+        let now_hm = history::jst_now_iso()
+            .get(11..16)
+            .unwrap_or("--:--")
+            .replace(':', "時")
+            + "分";
+        format!(
+            "<div class='staff-fresh-bar bar' role='status'>\
+              <div><b>見本表示｜確認時刻 {}</b><small>実際の現場リンクでは、最後の確認から3分過ぎると橙の「未確認」帯が出てチェック記録と完了送信が止まります（閲覧は可）。改訂版が出たら「最新を確認する」で変更点を確認し、担当者名と車番照合からやり直します。</small></div>\
+            </div>",
+            esc(&now_hm)
+        )
+    }
     pub fn sync_status(&self) -> String {
         if !self.viewer_only || self.relay.key.is_empty() {
+            if self.viewer_only && !self.field_master {
+                return self.staff_freshness_strip();
+            }
             return "<p class='hint-box'>端末内の確認用です。中継サーバーへの送信は現場リンクから行ってください。</p>".into();
         }
         let r = &self.relay;
@@ -754,12 +789,12 @@ impl App {
                 r.pending.len()
             )
         } else {
-            format!("第{ed}版｜{}に確認済み", self.confirmed_time())
+            format!("第{ed}版｜{}に確認済み（3分超過で未確認表示）", self.confirmed_time())
         };
         format!(
             "<div class='bar' id='syncStatus' role='status'><b>{}</b>{}</div>",
             esc(&message),
-            b("relayPollNow", "🔄 最新を確認・再同期")
+            b("relayPollNow", "🔄 最新を確認する")
         )
     }
     pub fn relay_tick(&mut self) {
