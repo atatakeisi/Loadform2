@@ -194,12 +194,56 @@ try {
   await act(sampleTab, "page:5");
   await sampleTab.waitForSelector(".sample-banner");
   assert.match(await sampleTab.innerText("#hist"), /見本/);
+  // Default OFF: switch OFF, no master "現場チェック" tab, no Cover "現場チェックを見る" button
+  const sampleChecks = sampleTab.locator("#staffDraft [data-do=staffChecks]");
+  assert.equal(await sampleChecks.getAttribute("aria-checked"), "false");
+  assert.equal(await sampleTab.locator(".workflow-links [data-do='page:7']").count(), 0);
   for (const [width,height] of [[768,1024],[1024,768],[1440,900]]) {
     await sampleTab.setViewportSize({width,height});
-    assert.match(await sampleTab.innerText("#staffDraft"), /QRで渡す.*指示書専用.*発行後.*LINEやメール.*チェック記録を使わない/s);
+    const draftOff = await sampleTab.innerText("#staffDraft");
+    assert.match(draftOff, /QRで渡す.*指示書専用.*発行後.*LINEやメール.*チェック記録を使わない/s);
+    assert.match(draftOff, /現在の設定：チェック記録は無効です。見るだけが標準です/);
+    assert.match(draftOff, /反映時期：次の発行から/);
+    assert.match(draftOff, /消えません/);
     assert(await sampleTab.locator("#staffDraft").evaluate(el=>el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().right<=innerWidth));
     assert.equal(await sampleTab.locator(".staff-qr").count(),0);
   }
+  await act(sampleTab, "page:8");
+  assert.equal(await sampleTab.locator("main [data-do='page:7']").count(), 0);
+  assert.equal(await sampleTab.locator(".workflow-links [data-do='page:7']").count(), 0);
+  // Enable check recording in sample -> tab & cover button appear immediately + responsive check
+  await act(sampleTab, "page:5");
+  await sampleChecks.click();
+  assert.equal(await sampleChecks.getAttribute("aria-checked"), "true");
+  assert.equal(await sampleTab.locator(".workflow-links [data-do='page:7']").count(), 1);
+  assert.equal((await sampleTab.locator(".workflow-links [data-do='page:7']").innerText()).trim(), "現場チェック");
+  for (const [width, height] of [[768, 1024], [1024, 768], [1440, 900]]) {
+    await sampleTab.setViewportSize({ width, height });
+    const draftOn = await sampleTab.innerText("#staffDraft");
+    assert.match(draftOn, /現在の設定：チェック記録は有効です/);
+    assert.match(draftOn, /反映時期：配布版への反映は次の発行からです/);
+    assert(await sampleTab.locator("#staffDraft").evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth));
+  }
+  await act(sampleTab, "page:8");
+  assert.equal(await sampleTab.locator(".cover-actions-bar [data-do='page:7']").count(), 1);
+  assert.match(await sampleTab.locator(".cover-actions-bar [data-do='page:7']").innerText(), /現場チェックを見る/);
+  assert.equal(await sampleTab.locator(".workflow-links [data-do='page:7']").count(), 1);
+  // Disable back to OFF -> immediately hidden on master tab & cover
+  await act(sampleTab, "page:5");
+  await sampleChecks.click();
+  assert.equal(await sampleChecks.getAttribute("aria-checked"), "false");
+  assert.equal(await sampleTab.locator(".workflow-links [data-do='page:7']").count(), 0);
+  assert.match(await sampleTab.innerText("#staffDraft"), /現在の設定：チェック記録は無効です。見るだけが標準です/);
+  await act(sampleTab, "page:8");
+  assert.equal(await sampleTab.locator("main [data-do='page:7']").count(), 0);
+  // Reload sample -> remains OFF and consistent on both Cover and Step 5
+  await sampleTab.reload();
+  await sampleTab.waitForSelector("#roleBar:has-text('見本')");
+  assert.equal(await sampleTab.locator("main [data-do='page:7']").count(), 0);
+  assert.equal(await sampleTab.locator(".workflow-links [data-do='page:7']").count(), 0);
+  await act(sampleTab, "page:5");
+  assert.equal(await sampleTab.locator("#staffDraft [data-do=staffChecks]").getAttribute("aria-checked"), "false");
+  assert.equal(await sampleTab.locator(".workflow-links [data-do='page:7']").count(), 0);
   await act(sampleTab,"page:3");
   assert.match(await sampleTab.innerText("#sheet"),/機材サポートバン/);
   for(const kind of ["ボックス車","ウイング車","バン"]) {
@@ -336,12 +380,17 @@ try {
     "rgb(8, 101, 104)",
   );
   assert.match(await viewerSample.innerText(".staff-fresh-bar"), /確認時刻.*3分/s);
+  const viewerNav = await viewerSample.innerText("header nav");
+  assert.doesNotMatch(viewerNav, /現場チェック/);
+  assert.match(viewerNav, /車両情報/);
+  assert.doesNotMatch(viewerNav, /連絡|編集/);
   const demoVan=viewerSample.locator(".tier-truck").last();
   assert.match(await demoVan.innerText(),/3号車.*小物運搬.*30-03.*機材サポートバン.*バン.*ステージ袖.*観音開き.*1 点.*最大.*右スライドドアあり.*床面高.*タイヤハウス.*座席/s);
   await demoVan.click();
   await viewerSample.waitForSelector(".stage");
   await act(viewerSample, "page:7");
   await viewerSample.waitForSelector(".staff-fresh-bar");
+  assert.equal(await viewerSample.locator("[data-do^='fieldToggle'], [data-do=fieldComplete], [data-do=fieldVerifyVisual]").count(), 0);
   await act(viewerSample, "fieldHelp");
   await viewerSample.waitForSelector("dialog .qg-fresh");
   assert.match(await viewerSample.innerText("dialog .qg-fresh"), /3分.*最新を確認する.*やり直し/s);
@@ -392,6 +441,27 @@ try {
   await staff.waitForSelector("#syncStatus:has-text('確認済み')");
   await act(staff, "fieldToggle:0");
   await staff.waitForSelector(".field-check-row.checked");
+
+  // Master polls recorded check history, disables check recording -> tab & cover button vanish, history preserved!
+  await act(pubMaster, "relayPollNow");
+  await pubMaster.waitForSelector(".relay-log li");
+  const eventsBeforeOff = await pubMaster.locator(".relay-log li").count();
+  assert(eventsBeforeOff >= 1, "expected recorded check history before disabling");
+  assert.equal(await pubMaster.locator(".workflow-links [data-do='page:7']").count(), 1);
+  await pubMaster.locator(".staff-options [data-do=staffChecks]").click();
+  assert.equal(await pubMaster.locator(".staff-options [data-do=staffChecks]").getAttribute("aria-checked"), "false");
+  assert.equal(await pubMaster.locator(".workflow-links [data-do='page:7']").count(), 0);
+  assert.equal(await pubMaster.locator(".relay-log li").count(), eventsBeforeOff, "disabling checks must preserve existing check history");
+  const issuedOffText = await pubMaster.locator(".staff-options").innerText();
+  assert.match(issuedOffText, /現在の設定：チェック記録は無効です。見るだけが標準です/);
+  assert.match(issuedOffText, /反映時期：次に渡すURL・QRは「見るだけ」です。配布済みのリンクは変わりません。/);
+  assert.match(issuedOffText, /記録済みの履歴は無効化しても消えません/);
+  await act(pubMaster, "page:8");
+  assert.equal(await pubMaster.locator("main [data-do='page:7']").count(), 0);
+  await act(pubMaster, "page:5");
+  await pubMaster.locator(".staff-options [data-do=staffChecks]").click();
+  assert.equal(await pubMaster.locator(".staff-options [data-do=staffChecks]").getAttribute("aria-checked"), "true");
+  assert.equal(await pubMaster.locator(".workflow-links [data-do='page:7']").count(), 1);
 
   // Simulate 3 minutes elapsed -> orange banner appears, write disabled, ZERO polling requests
   let polled = 0;
@@ -480,7 +550,32 @@ try {
     .locator(".hero-actions a")
     .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
   assert(mobileCtaHeights.every((h) => h >= 44), `manual mobile CTA too short: ${mobileCtaHeights}`);
+  // Minimal fix checks on manual.html (#staff-guide & #qr-guide)
+  await manual.locator("#staff-guide details summary").click();
+  const staffGuideText = await manual.locator("#staff-guide").innerText();
+  assert.match(staffGuideText, /既定は「見るだけ」が標準/);
+  assert.match(staffGuideText, /完了送信は必須ではありません/);
+  assert.match(staffGuideText, /1 点ずつチェック（チェック記録を有効にした案件だけ）/);
+  const qrGuideText = await manual.locator("#qr-guide").innerText();
+  assert.match(qrGuideText, /チェック記録を使わない（見るだけ）.*チェック記録を使う/s);
+  assert.match(qrGuideText, /スタッフ用QRを表示/);
+  assert.match(qrGuideText, /LINE 用テキストをコピー/);
   await manual.close();
+
+  // Minimal fix check on guide.html -> QR summary + working link to manual.html#qr-guide
+  const guide = attach(await browser.newPage({ viewport: { width: 1280, height: 900 } }));
+  await guide.goto(origin + "guide.html");
+  assert.equal(await guide.locator("nav a[href='manual.html#qr-guide']").count(), 1);
+  const guideBody = await guide.innerText("body");
+  assert.match(guideBody, /スタッフ用QRを表示/);
+  assert.match(guideBody, /LINE 用テキストをコピー/);
+  assert.match(guideBody, /指揮権は渡らず/);
+  assert.match(guideBody, /別経路/);
+  assert.match(guideBody, /案件名・日付・会場・版を確認/);
+  await guide.locator("dl a[href='manual.html#qr-guide']").click();
+  await guide.waitForSelector("#qr-guide");
+  assert.match(guide.url(), /manual\.html#qr-guide$/);
+  await guide.close();
 
   assert.deepEqual(errors, []);
   console.log("PASS acceptance criteria #1-#13 + Fixes 1-6 (Mac v0.5.3 link, sample isolation, entry IDB catalog, role colors, pre-receive explain, staff freshness)");

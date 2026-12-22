@@ -487,6 +487,10 @@ impl App {
         if self.viewer_only && !self.staff_checks() {
             return out;
         }
+        if !self.viewer_only && !self.master_checks_enabled() {
+            out += "<p class='hint-box'>この案件のチェック記録は無効です（見るだけが標準です）。必要な案件だけ「5 保存・子機URL」で「チェック記録を使う」へ切り替えてください。すでに記録されたチェック履歴は消えておらず、再有効化または発行後の進捗確認で確認できます。</p>";
+            return out;
+        }
         out += &self.sync_status();
         if self.staff_session() {
             out+="<p class='hint-box'>チェックは1点ずつ自動送信されます。間違えたらもう一度押して取り消せます。記録は押し忘れや誤操作を含む参考情報です。完了送信は任意です。</p>";

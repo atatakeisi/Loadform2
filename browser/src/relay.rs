@@ -548,17 +548,43 @@ impl App {
     pub fn staff_checks(&self) -> bool {
         self.staff_session() && self.record_checks
     }
-    fn distribution(&self) -> String {
-        let issued = !self.relay.share_url.is_empty();
-        let active = if issued {
+    pub fn master_checks_enabled(&self) -> bool {
+        if !self.relay.share_url.is_empty() {
             self.relay.share_url.ends_with("&checks=1")
         } else {
             self.draft_checks.contains(t(&self.s["case_id"]))
-        };
+        }
+    }
+    fn distribution(&self) -> String {
+        let issued = !self.relay.share_url.is_empty();
+        let active = self.master_checks_enabled();
         let state = if active {
             "使う"
         } else {
             "使わない（見るだけ）"
+        };
+        let (state_line, timing_line) = match (active, issued) {
+            (false, false) => (
+                "現在の設定：チェック記録は無効です。見るだけが標準です。",
+                "反映時期：次の発行から反映します（無効時は「現場チェック」タブ・表紙ボタンも非表示）。",
+            ),
+            (true, false) => (
+                "現在の設定：チェック記録は有効です（進捗は参考情報・完了送信は任意）。",
+                "反映時期：配布版への反映は次の発行からです。",
+            ),
+            (false, true) => (
+                "現在の設定：チェック記録は無効です。見るだけが標準です。",
+                "反映時期：次に渡すURL・QRは「見るだけ」です。配布済みのリンクは変わりません。",
+            ),
+            (true, true) => (
+                "現在の設定：チェック記録は有効です（進捗は参考情報・完了送信は任意）。",
+                "反映時期：次に渡すURL・QRで有効になります。配布済みのリンクは変わりません。",
+            ),
+        };
+        let history_line = if issued {
+            "記録済みの履歴は無効化しても消えません（STEP 4「進捗確認」で確認可）。再起動後は配布前に設定を確認してください。"
+        } else {
+            "記録済みの履歴は無効化しても消えません（再有効化・発行後の進捗確認で確認可）。再起動後は配布前に設定を確認してください。"
         };
         let qr = if issued {
             b("staffQr", "スタッフ用QRを表示")
@@ -569,8 +595,8 @@ impl App {
             <b>QRで渡す（対面配布）</b><p>集まったスタッフにこの端末のQRを読み取ってもらいます。QRは指示書専用です。指揮権の引き継ぎには使えません。</p>{qr}\
             <p><b>離れたスタッフにはURL</b>　発行後に「LINE 用テキストをコピー」でLINEやメールに貼り付けます。確認コードはQR・URLと別経路で渡してください。</p>\
             <button type='button' role='switch' aria-checked='{active}' data-do='staffChecks'>チェック記録を{state}</button>\
-            <p>既定は使わない設定です。必要な案件だけ有効にしてください。押し忘れ・押し間違いがあるため進捗は参考情報です。</p>\
-            <small>この画面から次に渡すURL・QRに反映します。配布済みのリンクは変わりません。再起動後は配布前に設定を確認してください。</small></div>",self.relay.issued_caption)
+            <p><strong>{state_line}</strong>　{timing_line}</p>\
+            <small>{history_line}</small></div>",self.relay.issued_caption)
     }
     pub fn toggle_staff_checks(&mut self) -> R {
         self.require_editor()?;
@@ -579,8 +605,11 @@ impl App {
             if !self.draft_checks.remove(&case) {
                 self.draft_checks.insert(case);
             }
-            // Leave the expiry and key inputs intact.
+            // Leave the expiry and key inputs intact while keeping master tabs in sync.
             html("#staffDraft", &self.distribution());
+            if let Some(links) = find(".workflow-links") {
+                links.set_outer_html(&self.shortcuts());
+            }
             return Ok(());
         }
         let r = &mut self.relay;

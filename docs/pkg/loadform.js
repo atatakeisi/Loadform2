@@ -832,6 +832,9 @@ function __wbg_get_imports() {
         __wbg_set_onupgradeneeded_e977e06888863122: function(arg0, arg1) {
             arg0.onupgradeneeded = arg1;
         },
+        __wbg_set_outerHTML_9d9f00c086d9efcc: function(arg0, arg1, arg2) {
+            arg0.outerHTML = getStringFromWasm0(arg1, arg2);
+        },
         __wbg_set_returnValue_3373dab275a7b073: function(arg0, arg1, arg2) {
             arg0.returnValue = getStringFromWasm0(arg1, arg2);
         },

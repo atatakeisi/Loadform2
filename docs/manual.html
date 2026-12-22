@@ -612,7 +612,7 @@ footer {
       <span class="try-chip">2. 機材を3種類登録</span>→
       <span class="try-chip">3. 架空案件を作る</span>→
       <span class="try-chip">4. スタッフへ指示を送る</span>→
-      <span class="try-chip">5. 別端末でチェック</span>
+      <span class="try-chip">5. 別端末で確認</span>
     </div>
   </header>
 
@@ -641,7 +641,7 @@ footer {
     <article class="role-card role-staff">
       <span class="role-pill">青緑</span>
       <h2>スタッフ<br><small>（スタッフ用画面・子機）</small></h2>
-      <p>届いたリンクを開き、車番を確認して 1 点ずつチェックします。閲覧とチェック専用で、計画は変更できません。</p>
+      <p>届いたURLやQRを開き、案件・号車・車番と作業の順番を確認します（見るだけが標準・計画は変更不可）。チェック記録を有効にした案件だけ、1 点ずつチェックして記録できます。</p>
       <div class="role-meta">届いたリンクと確認コードで開きます。 <a href="#staff-guide">手順へ ↓</a></div>
     </article>
   </section>
@@ -680,7 +680,7 @@ footer {
     </div>
 
     <div class="diagram-box">
-      <svg viewBox="0 0 980 185" role="img" aria-label="現場の一日の流れ。1前日までに計画を作る、2出発前にスタッフへ送る、3現場で車番照合とチェック、4変更時は指揮者だけが改訂版を出す、5終わったら事務所へ戻して撤収便を作る。">
+      <svg viewBox="0 0 980 185" role="img" aria-label="現場の一日の流れ。1前日までに計画を作る、2出発前にスタッフへ送る、3現場で案件・車番・順番を確認（有効時のみチェック記録）、4変更時は指揮者だけが改訂版を出す、5終わったら事務所へ戻して撤収便を作る。">
         <defs>
           <marker id="dayArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
             <path d="M0 1L9 5L0 9Z" fill="#3a5275"/>
@@ -714,10 +714,10 @@ footer {
         <rect x="404" y="14" width="174" height="156" rx="12" fill="#edf8f8" stroke="#086568" stroke-width="2"/>
         <rect x="404" y="14" width="174" height="32" rx="10" fill="#086568"/>
         <text x="491" y="35" text-anchor="middle" fill="#ffffff" font-size="12.5" font-weight="800">③ 現場で照合・確認</text>
-        <text x="491" y="66" text-anchor="middle" fill="#086568" font-size="11.5" font-weight="800">スタッフ（閲覧・チェック）</text>
-        <text x="491" y="88" text-anchor="middle" fill="#14223a" font-size="11.5">実車の車番を照合</text>
-        <text x="491" y="108" text-anchor="middle" fill="#14223a" font-size="11.5">1点ずつチェック</text>
-        <text x="491" y="128" text-anchor="middle" fill="#14223a" font-size="11.5">載せ忘れ確認して完了</text>
+        <text x="491" y="66" text-anchor="middle" fill="#086568" font-size="11.5" font-weight="800">スタッフ（見るだけ標準）</text>
+        <text x="491" y="88" text-anchor="middle" fill="#14223a" font-size="11.5">案件・車番・順番を確認</text>
+        <text x="491" y="108" text-anchor="middle" fill="#14223a" font-size="11.5">有効時のみ1点ずつ記録</text>
+        <text x="491" y="128" text-anchor="middle" fill="#14223a" font-size="11.5">完了送信は任意（必須なし）</text>
         <text x="491" y="154" text-anchor="middle" fill="#4b5d76" font-size="10.5">3分後は「最新を確認」</text>
 
         <path d="M580 92 H600" stroke="#3a5275" stroke-width="2.2" marker-end="url(#dayArr)"/>
@@ -767,14 +767,14 @@ footer {
       </article>
 
       <!-- Stage 2 -->
-      <article class="stage stage-office">
+      <article class="stage stage-office" id="qr-guide">
         <div class="stage-head">
           <span class="stage-num">2</span>
           <h3>出発前にスタッフへ指示を送る（発行する）</h3>
           <span class="stage-who">計画を作る指揮者（事務所マスター）</span>
         </div>
-        <p><strong>5 保存・子機URL</strong> で表紙を確認して保存し、発行します。標準は「チェック記録を使わない（見るだけ）」です。必要な案件だけスイッチを押し「チェック記録を使う」にします。配布済みのリンクは変わりません。</p>
-        <p>離れたスタッフには「LINE 用テキストをコピー」でURLをLINEやメールで送ります。対面ではSTEP 4の「スタッフ用QRを表示」を押します。QRは指示書専用です。確認コードはURL・QRと別経路で渡し、現場マスターの引き継ぎには従来の引き継ぎコードを送ります。</p>
+        <p><strong>5 保存・子機URL</strong> で表紙を確認して保存し、発行します。標準は「チェック記録を使わない（見るだけ）」です。必要な案件だけスイッチを押し「チェック記録を使う」にします（配布版への反映は次の発行／次に渡す URL・QR からで、配布済みのリンクは変わりません）。</p>
+        <p>離れたスタッフには「LINE 用テキストをコピー」でURLをLINEやメールで送ります。対面ではSTEP 4の「スタッフ用QRを表示」を押します。QRはスタッフ用指示書への入口専用で、指揮権の引き継ぎには使えません。確認コードはURL・QRと別経路で渡し、現場マスターの引き継ぎには従来の引き継ぎコードを送ります。</p>
         <details class="stage-detail">
           <summary>詳しい手順を見る（4段階の確認・発行キー・現場への引き継ぎ）</summary>
           <ol>
@@ -793,15 +793,15 @@ footer {
           <h3>案件・号車と作業の順番を確認する</h3>
           <span class="stage-who">スタッフ（スタッフ用画面・子機）</span>
         </div>
-        <p>URLかQRを開き、確認コードを入力します。別会場の組との取り違えを防ぐため、最初に全員で案件名・日付・会場・版と確認時刻を照合します。号車と車番を確かめ「順番を見る」を押します。<strong>緊急連絡は電話・無線を使います。</strong></p>
+        <p>URLかQRを開き、確認コードを入力します。別会場の組との取り違えを防ぐため、最初に全員で案件名・日付・会場・版と確認時刻を照合し、号車と車番を確かめて「順番を見る」を押します。<strong>既定は「見るだけ」が標準です。チェック記録は必要な案件だけマスター側で「チェック記録を使う」を有効にした場合のみ使い、完了送信は必須ではありません。緊急連絡は電話・無線を使います。</strong></p>
         <details class="stage-detail">
-          <summary>詳しい手順を見る（車番照合・自動送信・3分経過や電波不良のとき）</summary>
+          <summary>詳しい手順を見る（見るだけ標準・チェック記録を有効にした案件だけの手順・3分経過や電波不良のとき）</summary>
           <ol>
-            <li><strong>確認コードを入力：</strong>指揮者から別経路で受け取った確認コードを入れます（表示切替ボタンで確認できます）。</li>
-            <li><strong>記録を使う案件だけ：</strong>「現場チェック」を開きます。進捗は押し忘れや押し間違いを含む参考情報です。</li>
-            <li><strong>車番照合 → 1 点ずつタップ：</strong>担当者名を入力して実車の車番と一致を確認します（日付が違う警告が出たら指揮者に確認してから進みます）。チェックは押すたびに自動送信され、もう一度押すと取り消せます。</li>
+            <li><strong>確認コードを入力（全案件共通）：</strong>指揮者から別経路で受け取った確認コードを入れます（表示切替ボタンで確認できます）。</li>
+            <li><strong>チェック記録を有効にした案件だけ：</strong>マスター側で「チェック記録を使う」を有効にした案件だけ、スタッフ画面に「現場チェック」タブが表示されます（既定では表示されず見るだけです）。進捗は押し忘れや押し間違いを含む参考情報です。</li>
+            <li><strong>車番照合 → 1 点ずつチェック（チェック記録を有効にした案件だけ）：</strong>「現場チェック」で担当者名を入力して実車の車番と一致を確認してから、1 点ずつ押して記録します（日付が違う警告が出たら指揮者に確認してから進みます）。チェックは押すたびに自動送信され、もう一度押すと取り消せます。</li>
             <li><strong>3 分経過・通信できないとき：</strong>最後の確認から 3 分過ぎると橙の帯が出て記録が止まります（閲覧は続けられます）。通信できる場所で青い <span class="btn-chip">最新を確認する</span> を押してください。電波が悪い間は未確認のまま閲覧できますが、記録を再開する前に必ず最新を確認し、指揮者にも連絡してください。</li>
-            <li>「全数を確認して完了を送信」は任意です。</li>
+            <li><strong>完了送信は任意（チェック記録を有効にした案件だけ）：</strong>「全数を確認して完了を送信」は必須ではありません。</li>
           </ol>
         </details>
       </article>
@@ -1020,11 +1020,11 @@ footer {
         <rect x="661" y="14" width="305" height="214" rx="14" fill="#edf8f8" stroke="#086568" stroke-width="2"/>
         <rect x="661" y="14" width="305" height="36" rx="12" fill="#086568"/>
         <text x="813" y="37" text-anchor="middle" fill="#ffffff" font-size="13.5" font-weight="800">スタッフ用画面（iPad / スマホ Web）</text>
-        <text x="677" y="72" fill="#0c4749" font-size="12" font-weight="700">閲覧・実行チェック専用（変更不可）</text>
+        <text x="677" y="72" fill="#0c4749" font-size="12" font-weight="700">閲覧専用が標準（変更不可）</text>
         <text x="677" y="95" fill="#234d4f" font-size="11.5">・表紙（日付・会場・フル車番）</text>
         <text x="677" y="115" fill="#234d4f" font-size="11.5">・設置順 ／ 会場見取り図</text>
         <text x="677" y="135" fill="#234d4f" font-size="11.5">・3D 積載図（連続再生・号車切替）</text>
-        <text x="677" y="155" fill="#234d4f" font-size="11.5">・作業手順書 ＆ 現場チェック</text>
+        <text x="677" y="155" fill="#234d4f" font-size="11.5">・作業手順書（有効時のみチェック）</text>
         <text x="677" y="179" fill="#086568" font-size="11.5" font-weight="700">「最新を確認」で第 N 版を取得</text>
         <rect x="675" y="196" width="277" height="22" rx="6" fill="#d2f0f0"/>
         <text x="813" y="211" text-anchor="middle" fill="#085355" font-size="11" font-weight="700">現場リンク ＋ 別経路の確認コード</text>

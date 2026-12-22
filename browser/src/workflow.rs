@@ -974,6 +974,9 @@ impl App {
             s += &b("backToGuide", "↑ 次の操作を確認");
         }
         for i in [8, 3, 1, 0, 4, 6, 7] {
+            if i == 7 && !self.master_checks_enabled() {
+                continue;
+            }
             let title = match i {
                 8 => "表紙",
                 3 => "車両元表",

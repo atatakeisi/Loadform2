@@ -209,7 +209,11 @@ impl App {
             e(&s["name"]),
             dispatches.len(),
             btn("page:9", "🗺 会場見取り図を見る", "tactile-sync-btn"),
-            if self.viewer_only {String::new()}else{b("page:7","現場チェックを見る")},
+            if self.viewer_only || !self.master_checks_enabled() {
+                String::new()
+            } else {
+                b("page:7", "現場チェックを見る")
+            },
             b("page:6", "作業手順書を見る"),
             if self.field_master {
                 "車番変更と改訂版の発行は画面上部で行えます。".into()
