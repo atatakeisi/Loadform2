@@ -155,6 +155,7 @@ try {
   assert.equal(await field("qty0").getAttribute("max"), "1");
   await act("catalogImport");
   await p.waitForSelector("output:has-text('在庫')");
+  assert.match(await p.innerText("output"),/案件データは変更していません/);
   assert.equal(await field("qty0").getAttribute("max"), "1");
   await p.waitForSelector(".pick-source:has-text('第1版')");
   await peer.click("[data-do=catalogSave]");

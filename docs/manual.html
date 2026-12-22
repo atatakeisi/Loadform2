@@ -870,6 +870,7 @@ footer {
       <li><strong>車両（トラック・バン）と登録車番を確認する：</strong>「車両（トラック・バン）・車番」へ切り替え、「＋ 車両を新規登録」または「詳細」で車種区分・保管台数・登録車番（1 行に 1 台）・荷室寸法・開口・障害物・最大積載量を確認します。</li>
       <li><strong>確定保存して格納する：</strong><span class="btn-chip">データを確定保存して格納</span> を押し、版・件数・保存先を確認して確定します。上部に「第1版・格納済み（閲覧専用）」と表示されたら完了です。</li>
       <li><strong>あとから保有数を変えるとき：</strong>右上の <span class="btn-chip">変更する・新版を作る</span> を押して修正し、再び確定保存すると第 2 版になります。既存の案件には自動反映されません（必要なときだけ「現在の案件へ取り込む」を使います）。</li>
+      <li><strong>案件に新版を取り込むとき：</strong>元表の版と機材・車両の追加、変更、削除件数を確認し、「この案件に取り込む」を押します。完了表示を確認したら案件を保存します。配信中の内容は改訂版を発行するまで変わりません。</li>
       <li><strong>PC と iPad を切り替えるとき（元表の大元移動）：</strong>元表はこの端末内にだけ保存され、<strong>引き継ぎコードでは移りません</strong>。元表画面の上部に表示されている端末名・版・更新日時を確認し、<span class="btn-chip">元表を別の端末へ移す</span> でファイル保存 → 受け側で <span class="btn-chip">別の端末の元表を受け取る</span> を押します。現在の元表と受け取る元表を見比べてから新しい版として格納でき、両方で別々に変更されていた場合は自動で混ぜずに止まり、機材ごとに採用する側を選べます。</li>
     </ol>
     <div class="catalog-shots">
@@ -953,6 +954,7 @@ footer {
           <tbody>
             <tr><td><strong>車両を選んで号車を確認する</strong></td><td>スイッチを入れるとすぐに号車番号が付き、「号車の順番と詳細」に表示されます。車番未定の号車やレンタカーを加えても、選んだ車両は残ります。上限は合計10台です。</td></tr>
             <tr><td><strong>バンの開口と座席を確認する</strong></td><td>元表で後部ドアの開き方、左右の開口位置・寸法・段差、床面高を登録します。座席やタイヤハウスは障害物として自動配置で回避します。表紙・積載図・積載検証・現場チェックで登録内容を確認できます。段差と天井・壁の注意書きは実車確認用です。</td></tr>
+            <tr><td><strong>号車を削除する</strong></td><td>「配車・条件」で対象の号車を開き、「この号車を削除」を押します。車番、車両名、役割、担当者を確認してから削除します。残った号車の順番は変わりません。削除後は配車と設置場所を確認し、案件を保存してください。</td></tr>
             <tr><td><strong>車番がまだ決まっていない</strong></td><td>車両選択または「案件・条件」で <span class="btn-chip">＋ 車番未定の号車を追加</span> を押します。計画と 3D 検証を進め、スタッフへ発行する前に実車の車番を確定してください。</td></tr>
             <tr><td><strong>レンタカーを今回だけ使う</strong></td><td><span class="btn-chip">＋ レンタカー等の一時車両を追加</span> から追加できます。「この車両を会社の元表にも登録する」にチェックを入れなければ、元表を汚さずこの案件だけで使えます（後から「元表へ登録」も可能）。</td></tr>
             <tr><td><strong>旧データ・旧版との互換性</strong></td><td>既存のトラック登録は「未設定」のまま自動で開けます（勝手にバン等へ分類しません）。新版で書き出した元表ファイルを旧版（v0.5.3 等）で開いた場合は、追加項目のみ無視され障害物は安全側（天井まで干渉）として読み込まれます。</td></tr>
@@ -1062,7 +1064,7 @@ footer {
   </details>
 
   <footer>
-    Loadform 2 スタートガイド（v0.5.4 対応） ｜ <a href="https://atatakeisi.github.io/Loadform2/" target="_blank" rel="noopener">Web アプリを開く</a> ｜ <a href="guide.html">詳細ガイド・免責事項</a> ｜ <a href="https://github.com/atatakeisi/Loadform2" target="_blank" rel="noopener">GitHub</a>
+    Loadform 2 スタートガイド（v0.5.5 対応） ｜ <a href="https://atatakeisi.github.io/Loadform2/" target="_blank" rel="noopener">Web アプリを開く</a> ｜ <a href="guide.html">詳細ガイド・免責事項</a> ｜ <a href="https://github.com/atatakeisi/Loadform2" target="_blank" rel="noopener">GitHub</a>
   </footer>
 
 </div>

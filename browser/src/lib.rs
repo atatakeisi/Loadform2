@@ -406,9 +406,7 @@ impl App {
                     return Err("先に見取り図の編集欄で変更を反映してください".into());
                 }
             }
-            if self.page == 10
-                && self.modified
-                && matches!(a, "page" | "catalogImport" | "duplicate" | "truckSetup")
+            if self.page == 10 && self.modified && matches!(a, "page" | "duplicate" | "truckSetup")
             {
                 let (key, target) = (key.to_owned(), target.clone());
                 return self.apply_selection_then(false, move |app| app.action(&key, &target));
@@ -424,7 +422,6 @@ impl App {
                     | "openDispatch"
                     | "selectDispatch"
                     | "addDispatch"
-                    | "removeDispatch"
             )
         {
             if matches!(a, "duplicate" | "returnTrip") {
@@ -668,16 +665,33 @@ impl App {
                 toast("新しい号車を追加しました");
             }
             "removeDispatch" => {
-                return self.ask(
-                    "表示中の号車を削除しますか？",
-                    "号車を削除",
-                    |app| {
+                self.require_editor()?;
+                need(
+                    self.page == 1 && selected_dispatches(&self.s).len() > 1,
+                    "最後の1台は削除できません。先に別の車両を追加してください",
+                )?;
+                let cur = id(&self.s["active_dispatch"]);
+                let mut message = removal_message(&self.s, cur);
+                if self.modified {
+                    message.push_str("\n編集中の未反映の条件も破棄されます。");
+                }
+                let target = dispatch_id(&self.s).to_owned();
+                let label = txt(&self.s["dispatches"][cur]["label"]);
+                return self.ask_in_app(
+                    "削除する号車の確認",
+                    &message,
+                    "この号車を削除",
+                    move |app| {
+                        need(
+                            dispatch_id(&app.s) == target,
+                            "対象が変わりました。もう一度号車を確認してください",
+                        )?;
                         let mut s = app.s.clone();
-                        let cur = id(&s["active_dispatch"]);
                         remove_dispatch(&mut s, cur)?;
+                        let remaining = arr(&s["dispatches"]).len();
                         app.replace(valid(s)?, 1, true);
                         app.render();
-                        toast("号車を削除しました");
+                        toast(&format!("{label}を削除しました。残り{remaining}台です。"));
                         Ok(())
                     },
                 );
@@ -1144,6 +1158,37 @@ fn event(f: impl FnOnce(&mut App) -> R) {
 fn element(ev: &Event) -> Option<Element> {
     ev.target()?.dyn_into().ok()
 }
+fn staff_example(mut s: V) -> R<V> {
+    let mut van = master::preset_truck(0);
+    van["id"] = json!("SAMPLE-VAN");
+    van["name"] = json!("機材サポートバン（架空）");
+    van["rear_door"] = json!("観音開き");
+    van["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!([0, 0, 1520, 600]));
+    van["obstacle_meta"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name":"2列目座席","kind":"座席","h":1050,"stackable":false,"foldable":true}));
+    let active = id(&s["active_dispatch"]);
+    add_rental_dispatch(
+        &mut s,
+        van,
+        "架空 400 わ 30-03",
+        "小物運搬",
+        "見本担当",
+        "ステージ袖",
+    )?;
+    for u in s["units"].as_array_mut().unwrap() {
+        if u["id"] == "CB" {
+            u["q"] = json!(1);
+        }
+    }
+    s["choices"] = json!([{"state":"manual","plan":{"boxes":[{"i":0,"x":460,"y":1100,"z":0,"r":0}],"order":[[0],[0]]}}]);
+    switch_dispatch(&mut s, active)?;
+    valid(s)
+}
 #[wasm_bindgen]
 pub fn start() -> Result<(), JsValue> {
     std::panic::set_hook(Box::new(|e| {
@@ -1274,6 +1319,9 @@ pub fn start() -> Result<(), JsValue> {
             }
             a.render();
             return Ok(());
+        }
+        if a.viewer_only {
+            a.s = staff_example(a.s.clone())?;
         }
         if a.sample_mode {
             a.catalog_ready = true;

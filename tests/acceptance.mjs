@@ -200,6 +200,14 @@ try {
   await act(sampleTab, "catalogSave");
   await act(sampleTab, "approve");
   await sampleTab.waitForSelector("#catalogState:has-text('第1版・格納済み')");
+  await act(sampleTab,"page:8");
+  assert.doesNotMatch(await sampleTab.innerText("main"),/トラックの車番/);
+  await act(sampleTab,"page:1");
+  await act(sampleTab,"removeDispatch");
+  await act(sampleTab,"approve");
+  await sampleTab.waitForSelector("output:has-text('残り1台')");
+  await act(sampleTab,"page:8");
+  assert.equal(await sampleTab.locator(".tier-truck").count(),1);
   await sampleTab.close();
 
   // Back in regular PC tab: verify normal history, current case, and real catalog are 100% unchanged!
@@ -317,6 +325,10 @@ try {
     "rgb(8, 101, 104)",
   );
   assert.match(await viewerSample.innerText(".staff-fresh-bar"), /確認時刻.*3分/s);
+  const demoVan=viewerSample.locator(".tier-truck").last();
+  assert.match(await demoVan.innerText(),/3号車.*小物運搬.*30-03.*機材サポートバン.*バン.*ステージ袖.*観音開き.*1 点.*最大.*右スライドドアあり.*床面高.*タイヤハウス.*座席/s);
+  await demoVan.click();
+  await viewerSample.waitForSelector(".stage");
   await act(viewerSample, "page:7");
   await viewerSample.waitForSelector(".staff-fresh-bar");
   await act(viewerSample, "fieldHelp");

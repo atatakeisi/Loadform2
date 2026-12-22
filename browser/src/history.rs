@@ -508,9 +508,94 @@ pub fn master_load_case(filename: String) {
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub fn master_load_case(_filename: String) {}
+fn import_error(reason: String) -> String {
+    format!("元表の取り込みに失敗しました。{reason}。案件データは変更していません。")
+}
 impl App {
     pub fn catalog_action(&mut self, action: &str) -> R {
-        self.run_catalog(action, false)
+        let result = self.run_catalog(action, false);
+        if action == "catalogImport" {
+            result.map_err(import_error)
+        } else {
+            result
+        }
+    }
+    fn review_import(&mut self, base: V, meta: CatalogMeta) -> R {
+        let edition = meta.edition;
+        let current = &self.s;
+        let before = catalog(current);
+
+        let counts = |kind: &str| {
+            let mut changed = 0;
+            let mut removed = 0;
+            let old = arr(&before[kind]);
+            let incoming = arr(&base[kind]);
+            for item in old {
+                match incoming.iter().find(|new| new["id"] == item["id"]) {
+                    None => removed += 1,
+                    Some(new) if new != item => changed += 1,
+                    _ => {}
+                }
+            }
+            let added = incoming.len() - (old.len() - removed);
+            format!("追加 {added}・変更 {changed}・削除 {removed}")
+        };
+        let previous = current["catalog_edition"]
+            .as_u64()
+            .map(|v| format!("第{v}版"))
+            .unwrap_or_else(|| "案件内の元表".into());
+        let mut snapshot = current.clone();
+        if self.modified && self.page == 10 {
+            snapshot = self.selection_snapshot(false)?;
+        }
+        let mut next = incorporate(snapshot, base.clone())?;
+        next["catalog_edition"] = json!(edition);
+        let plates: usize = arr(&base["trucks"])
+            .iter()
+            .map(|v| registered(v).count())
+            .sum();
+        let totals = format!(
+            "機材{}種類、車両{}種類、登録車番{plates}台",
+            arr(&base["units"]).len(),
+            arr(&base["trucks"]).len()
+        );
+        let mut message=format!("{previous} → 第{edition}版（{totals}）\n機材：{}\n車両：{}\n号車と積荷は維持し、変更された仕様で配置を再検証します。元表から外れた使用中の車両は案件に残します。",counts("units"),counts("trucks"));
+        if self.modified {
+            message.push_str("\n選出中の数量と車両も反映し、見取り図を更新します。");
+        }
+        let issued = !self.relay.token.is_empty();
+        if issued {
+            message.push_str("\nスタッフへの配信は改訂版を発行するまで変わりません。");
+        }
+        let _ = el("output").set_attribute("hidden", "");
+        self.ask_in_app(
+            "確定済み元表の取り込み",
+            &message,
+            "この案件に取り込む",
+            move |app| {
+                if !app.sample_mode {
+                    sync_catalog_meta_hint(&base, &meta);
+                }
+                app.catalog_revision = edition;
+                app.catalog_meta = meta;
+                app.revising_catalog = false;
+                app.confirmed_catalog = Some(base.clone());
+                app.inventory = base;
+                app.inventory_edited = false;
+                let changed = app.s != next;
+                app.replace(next, app.page, app.dirty || changed);
+                app.render();
+                let action = if issued && app.relay_needs_update() {
+                    "未発行の変更です。保存後、改訂版を発行してください。"
+                } else {
+                    "案件を保存してください。"
+                };
+                toast(&format!(
+                    "元表を第{edition}版に取り込みました。{totals}。{action}"
+                ));
+                Ok(())
+            },
+        )
     }
     fn run_catalog(&mut self, action: &str, approved: bool) -> R {
         self.require_editor()?;
@@ -629,6 +714,10 @@ impl App {
                 );
             }
         }
+        let importing = action == "catalogImport";
+        if importing {
+            toast("確定済み元表を取り込んでいます…");
+        }
         if self.sample_mode && !action_is_save {
             let base = self
                 .confirmed_catalog
@@ -663,11 +752,7 @@ impl App {
                 self.render();
                 win().scroll_to_with_x_and_y(0., 0.);
             } else {
-                let mut next = incorporate(self.s.clone(), base)?;
-                next["catalog_edition"] = json!(edition);
-                self.replace(next, self.page, true);
-                self.render();
-                toast("見本モードの元表を取り込みました");
+                return self.review_import(base, self.catalog_meta.clone());
             }
             return Ok(());
         }
@@ -685,13 +770,31 @@ impl App {
                 let _ = sheet.set_attribute("inert", "");
             }
             toast("機材・在庫・トラック・車番を保存中です…");
-        } else {
+        } else if !importing {
             toast("保有マスターを読み込んでいます…");
         }
         spawn_local(async move {
             let result = catalog_io(save_content).await;
             event(move |app| {
                 app.catalog_busy = false;
+                if importing {
+                    return (|| {
+                        app.require_editor()?;
+                        need(
+                            app.s == snapshot
+                                && app.modified == edited
+                                && app.page == page
+                                && app.worker.is_none()
+                                && !dialog().open()
+                                && !app.inventory_dirty()
+                                && app.inventory == saved_catalog,
+                            "画面または案件が変わりました。もう一度実行してください",
+                        )?;
+                        let (base, meta) = result?.ok_or("確定済みの元表がありません")?;
+                        app.review_import(base, meta)
+                    })()
+                    .map_err(import_error);
+                }
                 app.require_editor()?;
                 let c = result.map_err(|e| {
                     if action_is_save {
@@ -768,31 +871,6 @@ impl App {
                     toast("新しいフェスを作成しました。案件名を入力してください");
                     app.render();
                     win().scroll_to_with_x_and_y(0., 0.);
-                } else {
-                    let (base, meta) = c.ok_or("保有マスターが未保存です")?;
-                    let edition = meta.edition;
-                    let mut next = incorporate(snapshot, base.clone())?;
-                    next["catalog_edition"] = json!(edition);
-                    let adopt = move |app: &mut App| {
-                        app.catalog_revision = edition;
-                        sync_catalog_meta_hint(&base, &meta);
-                        app.catalog_meta = meta;
-                        app.revising_catalog = false;
-                        app.confirmed_catalog = Some(base.clone());
-                        app.inventory = base;
-                    };
-                    if next == app.s {
-                        adopt(app);
-                        toast("保有マスターは最新です");
-                    } else {
-                        return app.ask("全号車に最新の在庫・仕様と標準設置場所を取り込み、配置を再検証しますか？ 寸法変更時は再計算してください。", "取り込む", move |app| {
-                            adopt(app);
-                            app.replace(next,page,true);
-                            app.render();
-                            toast("取り込みました。寸法・仕様が変わった号車は再計算してください");
-                            Ok(())
-                        });
-                    }
                 }
                 Ok(())
             });

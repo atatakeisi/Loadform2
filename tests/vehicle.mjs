@@ -79,6 +79,7 @@ try {
   await click("approve");
   await p.waitForSelector("output:has-text('保有マスターを保存')");
   await click("catalogImport");
+  await click("approve");
   await p.waitForSelector("output:has-text('取り込みました')");
   await click("page:8");
   await click("page:1");

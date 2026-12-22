@@ -182,7 +182,7 @@ impl App {
         let remove_btn = if dispatches.len() > 1 {
             b("removeDispatch", "この号車を削除")
         } else {
-            String::new()
+            "<small>最後の1台は削除できません</small>".into()
         };
         let promote_btn = if truck(s)["temp_vehicle"] == true
             && arr(&self.inventory["trucks"])

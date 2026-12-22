@@ -44,6 +44,7 @@ try {
   assert.match(await stock(), /4 \/ 12/);
   await click("page:3");
   await click("catalogImport");
+  await click("approve");
   await p.waitForSelector("output:has-text('取り込みました')");
   await click("page:8");
   await click("page:1");

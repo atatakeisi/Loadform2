@@ -689,7 +689,11 @@ fn append_dispatch(s: &mut V) -> R<usize> {
         .unwrap_or_else(|| txt(&s["vehicle"]));
     let label = (1..=len + 1)
         .map(|i| format!("{i}号車"))
-        .find(|name| arr(&s["dispatches"]).iter().all(|d| d["label"] != *name))
+        .find(|name| {
+            arr(&s["dispatches"])
+                .iter()
+                .all(|d| !t(&d["label"]).starts_with(name.as_str()))
+        })
         .unwrap();
     let new_d = json!({
         "id": new_id(),
@@ -708,6 +712,25 @@ fn append_dispatch(s: &mut V) -> R<usize> {
     }
     Ok(len)
 }
+fn renumber_dispatches(list: &mut [V]) {
+    for (i, d) in list.iter_mut().enumerate() {
+        let label = t(&d["label"]);
+        if label.is_empty() {
+            d["label"] = json!(format!("{}号車", i + 1));
+        } else if let Some((number, suffix)) = label.split_once("号車") {
+            if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) {
+                d["label"] = json!(format!("{}号車{suffix}", i + 1));
+            }
+        }
+    }
+}
+pub fn removal_message(s: &V, idx: usize) -> String {
+    let d = &s["dispatches"][idx];
+    let role = t(&d["role"]);
+    format!("{}（{}／{}）を削除します。\n役割：{}　担当者：{}\nこの号車の積荷の割り当て・役割・担当者・設置場所も消えます。残る号車は順番を保って番号を詰めます。",
+        t(&d["label"]),dispatch_plate_display(s,d),t(&truck_by_id(s,t(&d["vehicle"]))["name"]),
+        if role.is_empty(){"未設定"}else{role},if t(&d["assignee"]).is_empty(){"未設定"}else{t(&d["assignee"])})
+}
 pub fn move_dispatch(s: &mut V, from: usize, to: usize) -> R {
     sync_active_dispatch(s);
     let len = arr(&s["dispatches"]).len();
@@ -719,15 +742,7 @@ pub fn move_dispatch(s: &mut V, from: usize, to: usize) -> R {
     if let Some(list) = s["dispatches"].as_array_mut() {
         let item = list.remove(from);
         list.insert(to, item);
-        for (idx, d) in list.iter_mut().enumerate() {
-            let lbl = t(&d["label"]).trim().to_owned();
-            if lbl.is_empty()
-                || (lbl.ends_with("号車")
-                    && lbl.trim_end_matches("号車").chars().all(|c| c.is_ascii_digit()))
-            {
-                d["label"] = json!(format!("{}号車", idx + 1));
-            }
-        }
+        renumber_dispatches(list);
     }
     let next_active = arr(&s["dispatches"])
         .iter()
@@ -758,7 +773,11 @@ pub fn add_pending_dispatch(
     )?;
     let label = (1..=len + 1)
         .map(|i| format!("{i}号車"))
-        .find(|name| arr(&s["dispatches"]).iter().all(|d| d["label"] != *name))
+        .find(|name| {
+            arr(&s["dispatches"])
+                .iter()
+                .all(|d| !t(&d["label"]).starts_with(name.as_str()))
+        })
         .unwrap_or_else(|| format!("{}号車", len + 1));
     let mut new_d = json!({
         "id": new_id(),
@@ -834,7 +853,11 @@ pub fn add_rental_dispatch(
     }
     let label = (1..=len + 1)
         .map(|i| format!("{i}号車"))
-        .find(|name| arr(&s["dispatches"]).iter().all(|d| d["label"] != *name))
+        .find(|name| {
+            arr(&s["dispatches"])
+                .iter()
+                .all(|d| !t(&d["label"]).starts_with(name.as_str()))
+        })
         .unwrap_or_else(|| format!("{}号車", len + 1));
     let mut new_d = json!({
         "id": new_id(),
@@ -875,6 +898,7 @@ pub fn remove_dispatch(s: &mut V, target: usize) -> R {
     let removed_id = txt(&s["dispatches"][target]["id"]);
     if let Some(list) = s["dispatches"].as_array_mut() {
         list.remove(target);
+        renumber_dispatches(list);
     }
     if let Some(vl) = s.get_mut("venue_layout").and_then(V::as_object_mut) {
         if let Some(zones) = vl.get_mut("zones").and_then(V::as_array_mut) {
@@ -1953,8 +1977,10 @@ pub fn incorporate(mut s: V, c: V) -> R<V> {
     }
     for u in next.as_array_mut().unwrap() {
         if let Some(old) = arr(&s["units"]).iter().find(|v| v["id"] == u["id"]) {
-            for k in ["q", "rank", "mode"] {
-                u[k] = old[k].clone();
+            for k in ["q", "rank", "mode", "zone"] {
+                if let Some(value) = old.get(k) {
+                    u[k] = value.clone();
+                }
             }
         }
     }
@@ -1988,7 +2014,21 @@ pub fn incorporate(mut s: V, c: V) -> R<V> {
         items.retain(|it| !removed.iter().any(|k| k == t(&it["unit_id"])));
     }
     s["units"] = next;
-    s["trucks"] = c["trucks"].clone();
+    let mut vehicles = c["trucks"].clone();
+    for d in selected_dispatches(&s) {
+        let vehicle = t(&d["vehicle"]);
+        let old = truck_by_id(&s, vehicle);
+        if let Some(new) = arr(&vehicles).iter().find(|v| v["id"] == vehicle) {
+            need(
+                old["temp_vehicle"] != true || old == new,
+                "一時車両と元表の車両IDが重複しています",
+            )?;
+        } else {
+            // A removed model or case-only rental must remain available to this dispatch.
+            vehicles.as_array_mut().unwrap().push(old.clone());
+        }
+    }
+    s["trucks"] = vehicles;
     valid(s)
 }
 fn validate_dispatches(mut s: V) -> R<V> {
@@ -2296,6 +2336,29 @@ mod tests {
         assert_eq!(dispatch_id(&s), one);
         remove_dispatch(&mut s, 0).unwrap();
         assert_eq!(dispatch_id(&s), two);
+    }
+    #[test]
+    fn removal_preserves_the_remaining_assignment_and_catalog_import_keeps_used_models() {
+        let mut s = valid(parse(SAMPLE).unwrap()).unwrap();
+        let remaining = s["dispatches"][1].clone();
+        s["dispatches"][1]["role"] = json!("照明");
+        s["dispatches"][1]["zone_note"] = json!("下手");
+        s["dispatches"][1]["assignee"] = json!("担当B");
+        remove_dispatch(&mut s, 0).unwrap();
+        let mut base = catalog(&s);
+        base["trucks"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|v| v["id"] != remaining["vehicle"]);
+        let merged = incorporate(s, base).unwrap();
+        let d = &merged["dispatches"][0];
+        assert!(t(&d["label"]).starts_with("1号車"));
+        for key in ["id", "plate", "vehicle", "q"] {
+            assert_eq!(d[key], remaining[key]);
+        }
+        assert_eq!(d["role"], "照明");
+        assert_eq!(d["zone_note"], "下手");
+        assert_eq!(d["assignee"], "担当B");
     }
     #[test]
     fn catalog_migrates_and_merges_without_reassigning_boxes() {

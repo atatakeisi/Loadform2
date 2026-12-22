@@ -461,8 +461,9 @@ impl App {
         }
         let next = valid(s)?;
         if confirm {
-            self.ask(
-                "この号車を外すと積荷の割当・役割・担当者などが失われます。外しますか？",
+            self.ask_in_app(
+                "削除する号車の確認",
+                &removal_message(&self.s, idx),
                 "号車を外す",
                 move |app| app.update_fleet(next),
             )
@@ -522,7 +523,7 @@ impl App {
         let updates = if self
             .confirmed_catalog
             .as_ref()
-            .is_some_and(|c| catalog(s) != *c)
+            .is_some_and(|c| s["catalog_edition"] != self.catalog_revision || catalog(s) != *c)
         {
             "<span class='notice'>元表と差があります。旧版の案件は、在庫が減った機材の選出数を最新の在庫までに制限します。</span>"
         } else {
@@ -806,6 +807,25 @@ impl App {
         advance: bool,
         after: impl FnOnce(&mut App) -> R + 'static,
     ) -> R {
+        let next = self.selection_snapshot(advance)?;
+        let moved = self.s["venue_layout"]["items"] != next["venue_layout"]["items"]
+            && !arr(&self.s["venue_layout"]["items"]).is_empty();
+        let apply = move |app: &mut App| {
+            let changed = next != app.s;
+            app.replace(next, if advance { 9 } else { 10 }, app.dirty || changed);
+            app.render();
+            if advance {
+                win().scroll_to_with_x_and_y(0., 0.);
+            }
+            after(app)
+        };
+        if moved {
+            self.ask("選出した必要数と車両に合わせて配車と見取り図を更新します。減らした分のマーカーは外れます。続けますか？","更新する",apply)
+        } else {
+            apply(self)
+        }
+    }
+    pub fn selection_snapshot(&self, advance: bool) -> R<V> {
         self.require_editor()?;
         need(self.page == 10, "選出画面を開いてください")?;
         let mut s = self.s.clone();
@@ -859,23 +879,7 @@ impl App {
         } else {
             assign(&mut s, &cars, &qty)?;
         }
-        let next = valid(s)?;
-        let moved = self.s["venue_layout"]["items"] != next["venue_layout"]["items"]
-            && !arr(&self.s["venue_layout"]["items"]).is_empty();
-        let apply = move |app: &mut App| {
-            let changed = next != app.s;
-            app.replace(next, if advance { 9 } else { 10 }, app.dirty || changed);
-            app.render();
-            if advance {
-                win().scroll_to_with_x_and_y(0., 0.);
-            }
-            after(app)
-        };
-        if moved {
-            self.ask("選出した必要数と車両に合わせて配車と見取り図を更新します。減らした分のマーカーは外れます。続けますか？","更新する",apply)
-        } else {
-            apply(self)
-        }
+        valid(s)
     }
     pub fn confirm_map(&mut self) -> R {
         self.require_editor()?;
@@ -1072,7 +1076,7 @@ impl App {
                 let mut rows=String::new();
                 let (first,hint,label) = if self.initial_demo() {
                     if self.confirmed_catalog.is_none() || self.inventory_dirty() {
-                        (2,"下の表紙は架空のデモです。まず機材の在庫とトラックの車番を登録します。","① 元表で保有数を登録する →")
+                        (2,"下の表紙は架空のデモです。まず機材の在庫と車両の車番を登録します。","① 元表で保有数を登録する →")
                     } else {
                         (10,"元表は確定済みです。新しいフェスで使用する機材とトラックを選びます。","② 新しいフェスを作る →")
                     }

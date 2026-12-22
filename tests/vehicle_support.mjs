@@ -164,6 +164,8 @@ try {
   await act(p, "page:1");
   await p.locator("[data-do='selectDispatch:0']").first().click();
   await p.fill("[name=dispatchRole]", "メインPA");
+  await p.fill("[name=dispatchZoneNote]", "ステージ下手");
+  await p.fill("[name=dispatchAssignee]", "検証担当");
   await p.selectOption("[name=entry]", "左側");
   await act(p, "apply");
   await p.waitForSelector(".stage");
@@ -199,8 +201,22 @@ try {
   await act(p, "page:1");
   await p.locator("[data-do='selectDispatch:3']").first().click();
   await act(p, "removeDispatch");
+  await act(p,"approve");
   await p.locator("[data-do='selectDispatch:2']").first().click();
   await act(p, "removeDispatch");
+  assert.match(await p.innerText(".confirm-message"),/3号車.*77-77.*軽バンA.*小物運搬/s);
+  await p.locator("dialog .tools [data-do=close]").click();
+  await act(p,"page:10");
+  await p.click(".pick-fleet summary");
+  await fleetCount(3,p);
+  await act(p,"truckSetup:2");
+  await act(p,"removeDispatch");
+  await act(p,"approve");
+  await p.waitForSelector("output:has-text('残り2台')");
+  await act(p,"page:10");
+  await p.click(".pick-fleet summary");
+  await fleetCount(2,p);
+  await act(p,"page:1");
   await p.locator("[data-do='selectDispatch:0']").first().click();
   await p.fill(`[name=q${micIdx}]`, "1");
   await p.fill(`[name=dq_1_${micIdx}]`, "1");
@@ -257,6 +273,53 @@ try {
     await staff.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
     "staff mobile overflow",
   );
+  async function assignmentSnapshot() {
+    if(!await p.locator("#backupTools").evaluate(el=>el.open)) await p.click("#backupTools summary");
+    const [dl]=await Promise.all([p.waitForEvent("download"),act(p,"export")]);
+    const data=JSON.parse(await readFile(await dl.path(),"utf8"));
+    return data.dispatches.map(({id,vehicle,plate,role,zone_note,assignee,q})=>({id,vehicle,plate,role,zone_note,assignee,q}));
+  }
+  const beforeImport=await assignmentSnapshot();
+  // A new model imported into an issued case stays a draft until reissued.
+  await act(p,"page:3");
+  await act(p,"catalogRevise");
+  await act(p,"add");
+  await act(p,"applyPreset:0");
+  await p.fill("[name=name]","追加の検証バン");
+  await p.fill("[name=plates]","架空 55-88");
+  await act(p,"commit");
+  await act(p,"catalogSave");
+  await act(p,"approve");
+  await p.waitForSelector("#catalogState:has-text('第2版')");
+  await act(p,"page:8");
+  await act(p,"page:10");
+  await act(p,"catalogImport");
+  await p.waitForSelector("dialog .confirm-message");
+  assert.match(await p.innerText(".confirm-message"),/第1版 → 第2版.*車両：追加 1/s);
+  await p.locator("dialog .tools [data-do=close]").click();
+  assert.match(await p.innerText(".pick-source"),/第1版/);
+  await act(p,"catalogImport");
+  await act(p,"approve");
+  await p.waitForSelector("output:has-text('第2版に取り込みました')");
+  assert.match(await p.innerText("output"),/機材.*車両.*登録車番.*未発行/s);
+  assert.match(await p.innerText(".pick-source"),/第2版/);
+  await p.click(".pick-fleet summary");
+  await fleetCount(2,p);
+  assert.match(await p.innerText(".pick-cars"),/追加の検証バン/);
+  assert.match(await p.innerText(".dispatch-order-box"),/11-11.*メインPA/s);
+  await act(p,"page:5");
+  await p.waitForSelector(".edition-draft-note");
+  await act(staff,"relayPollNow");
+  await staff.waitForSelector("#freshResult:has-text('第1版')");
+  assert.deepEqual(await assignmentSnapshot(),beforeImport);
+  await act(p,"relayReview");
+  await act(p,"relayConfirm");
+  await p.locator(".wizard-step [data-do=save]").click();
+  await p.waitForSelector(".title .pill:text-is('保存3回目')");
+  await act(p,"relayUpdate");
+  await p.waitForSelector("dialog:has-text('第2版')");
+  await act(staff,"relayPollNow");
+  await staff.waitForSelector("dialog[open] .edition-banner:has-text('第2版')");
   await staff.close();
 
   // --- #11: Explicit failure reasons for door too small, obstacle hit, overload via slo ---
@@ -276,6 +339,7 @@ try {
   await demo.click(".pick-fleet summary");
   await fleetCount(2,demo);
   await demo.locator(".pick-car input:checked").first().click();
+  await demo.click("dialog [data-do=close]");
   await fleetCount(2,demo); // dismiss the loaded-vehicle removal confirmation
   const vans=demo.locator(".pick-car").filter({hasText:"架空 40-"});
   for(let i=0;i<8;i++)await vans.nth(i).locator("input").check();
@@ -480,6 +544,41 @@ try {
   await act(sp,"page:10");
   await sp.click(".pick-fleet summary");
   await fleetCount(10);
+  await act(sp,"truckSetup:4");
+  await act(sp,"removeDispatch");
+  await act(sp,"approve");
+  await act(sp,"page:10");
+  await sp.click(".pick-fleet summary");
+  await fleetCount(9);
+  await sp.check("[name=car10]");
+  await fleetCount(10);
+  await act(sp,"page:8");
+  await act(sp,"page:3");
+  await act(sp,"catalogRevise");
+  await act(sp,"add");
+  await act(sp,"applyPreset:0");
+  await sp.fill("[name=name]","保存確認バン");
+  await sp.fill("[name=plates]","架空 88-88");
+  await act(sp,"commit");
+  await act(sp,"catalogSave");
+  await act(sp,"approve");
+  await sp.waitForSelector("#catalogState:has-text('第2版')");
+  await act(sp,"catalogImport");
+  await act(sp,"approve");
+  await sp.waitForSelector("output:has-text('第2版に取り込みました')");
+  await act(sp,"page:8");
+  await act(sp,"save");
+  await sp.waitForSelector(".pill:text-is('保存3回目')");
+  await sp.reload();
+  await act(sp,"page:5");
+  await act(sp,"open:1");
+  await act(sp,"page:10");
+  await sp.click(".pick-fleet summary");
+  await fleetCount(10);
+  assert.match(await sp.innerText(".pick-source"),/第2版/);
+  assert.match(await sp.innerText(".pick-cars"),/保存確認バン/);
+  assert.doesNotMatch(await sp.innerText(".dispatch-order-box"),/02-01/);
+  assert.match(await sp.innerText(".dispatch-order-box"),/99-99/);
   await scaleCtx.close();
 
   // --- #8: manual.html vehicle guide & limits verification ---
