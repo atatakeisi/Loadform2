@@ -74,6 +74,77 @@ pub fn obstacle_info(tr: &V, idx: usize) -> (String, String, Option<i64>, bool, 
     let foldable = m.is_some_and(|x| x["foldable"] == true);
     (name, kind, h, stackable, foldable)
 }
+// Keep the original side opening tuples unchanged for the loading engine.
+pub fn vehicle_notes(v: &V) -> Vec<String> {
+    let mut notes = Vec::new();
+    if !t(&v["rear_door"]).is_empty() {
+        notes.push(format!(
+            "後部ドア：{}（開口 {}×{} mm）",
+            t(&v["rear_door"]),
+            v["door"],
+            v["high"]
+        ));
+    }
+    for (key, dir, entry) in [("step_l", "左", "左側"), ("step_r", "右", "右側")] {
+        let door = if is_van_like(v) {
+            "スライドドア"
+        } else {
+            "側開口"
+        };
+        if let Some(a) = side(v, entry) {
+            let step = v[key]
+                .as_i64()
+                .map(|h| format!("{h} mm"))
+                .unwrap_or_else(|| "未登録".into());
+            notes.push(format!(
+                "{dir}{door}あり（前端から {} mm、幅 {} mm、高さ {} mm、段差 {step}）",
+                a[1], a[2], a[3]
+            ));
+        } else if is_van_like(v) {
+            notes.push(format!("{dir}{door}なし（登録上）"));
+        }
+    }
+    if n(&v["floor_h"]) > 0 {
+        notes.push(format!("床面高：{} mm", v["floor_h"]));
+    }
+    let blocks = arr(&v["blocks"]);
+    if !blocks.is_empty() {
+        notes.push(format!(
+            "障害物：{}件（積載計算では座席を含めて回避）",
+            blocks.len()
+        ));
+        for (i, a) in blocks.iter().enumerate() {
+            let (name, kind, h, stack, fold) = obstacle_info(v, i);
+            let title = if name.is_empty() {
+                kind
+            } else {
+                format!("{name}（{kind}）")
+            };
+            let height = h
+                .map(|x| format!("高{x}mm"))
+                .unwrap_or_else(|| "高不明→安全側判定".into());
+            let stacking = if stack {
+                "上載せ可〔自動では回避〕"
+            } else {
+                "上載せ不可"
+            };
+            let folding = if fold { "・可倒" } else { "" };
+            notes.push(format!(
+                "{title}：位置 X{} Y{}、幅{}×奥行{} mm、{height}・{stacking}{folding}",
+                a[0], a[1], a[2], a[3]
+            ));
+        }
+    }
+    for (key, label) in [
+        ("ceiling_note", "天井/壁の張り出し"),
+        ("payload_note", "積載注意"),
+    ] {
+        if !t(&v[key]).trim().is_empty() {
+            notes.push(format!("{label}：{}", t(&v[key])));
+        }
+    }
+    notes
+}
 pub fn truck_display_name(tr: &V) -> String {
     let name = t(&tr["name"]).trim();
     let kind = vehicle_kind(tr);
@@ -311,6 +382,9 @@ pub fn master_ok(v: &V, is_truck: bool) -> R {
                 && v.get("rear_door")
                     .is_none_or(|x| x.is_string() && REAR_DOORS.contains(&t(x)))
                 && v.get("floor_h").is_none_or(|x| range(x, 0, 3000))
+                && ["step_l", "step_r"]
+                    .iter()
+                    .all(|k| v.get(*k).is_none_or(|x| range(x, 0, 100000)))
                 && v.get("preset_used").is_none_or(V::is_boolean)
                 && v.get("temp_vehicle").is_none_or(V::is_boolean)
                 && ["ceiling_note", "dim_note", "payload_note"]
@@ -513,6 +587,14 @@ pub fn used_total(s: &V, u: &V) -> i64 {
         .sum()
 }
 
+// A new festival uses one internal draft vehicle until the first selection.
+pub fn selected_dispatches(s: &V) -> &[V] {
+    if s["select_trucks"] == true {
+        &[]
+    } else {
+        arr(&s["dispatches"])
+    }
+}
 pub fn dispatch_id(s: &V) -> &str {
     t(&s["dispatches"][id(&s["active_dispatch"])]["id"])
 }
@@ -653,6 +735,15 @@ pub fn move_dispatch(s: &mut V, from: usize, to: usize) -> R {
         .unwrap_or(0);
     load_dispatch(s, next_active)
 }
+fn prepare_dispatch_add(s: &mut V) -> R<usize> {
+    sync_active_dispatch(s);
+    if s["select_trucks"] == true {
+        s["dispatches"] = json!([]);
+    }
+    let len = arr(&s["dispatches"]).len();
+    need(len < MAX_DISPATCHES, "配車は最大10台までです")?;
+    Ok(len)
+}
 pub fn add_pending_dispatch(
     s: &mut V,
     vehicle_id: &str,
@@ -660,9 +751,7 @@ pub fn add_pending_dispatch(
     assignee: &str,
     zone_note: &str,
 ) -> R<usize> {
-    sync_active_dispatch(s);
-    let len = arr(&s["dispatches"]).len();
-    need(len < MAX_DISPATCHES, "配車は最大10台までです")?;
+    let len = prepare_dispatch_add(s)?;
     need(
         !truck_by_id(s, vehicle_id).is_null(),
         "車両の型を選択してください",
@@ -708,9 +797,7 @@ pub fn add_rental_dispatch(
     assignee: &str,
     zone_note: &str,
 ) -> R<usize> {
-    sync_active_dispatch(s);
-    let len = arr(&s["dispatches"]).len();
-    need(len < MAX_DISPATCHES, "配車は最大10台までです")?;
+    let len = prepare_dispatch_add(s)?;
     need(
         arr(&s["trucks"]).len() < MAX_TRUCK_TYPES,
         "車両の型は最大300種類までです",

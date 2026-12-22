@@ -395,6 +395,7 @@ export function setup(start, restore, unpublished) {
   panel.hidden = false;
   role("entry");
   element(panel,"h2","Loadform 2 ｜ 役割と方向を選んでください");
+  element(panel,"p","トラックのほか、バン・軽バン・レンタカーにも対応しています。");
   const cards = element(panel,"div");
   cards.className="role-cards";
   function card(kind,dirTag,title,hint,work) {

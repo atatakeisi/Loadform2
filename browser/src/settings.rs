@@ -674,8 +674,12 @@ impl App {
         let next = valid(s)?;
         let keep_page = self.page;
         close();
-        self.show_dispatch(next, keep_page, true);
-        self.render();
+        if keep_page == 10 {
+            self.update_fleet(next)?;
+        } else {
+            self.show_dispatch(next, keep_page, true);
+            self.render();
+        }
         toast(&format!(
             "{}号車（車番未定）を追加しました。車番が決まったら後から割り当てできます",
             idx + 1
@@ -801,8 +805,12 @@ impl App {
         }
         let keep_page = self.page;
         close();
-        self.show_dispatch(next, keep_page, true);
-        self.render();
+        if keep_page == 10 {
+            self.update_fleet(next)?;
+        } else {
+            self.show_dispatch(next, keep_page, true);
+            self.render();
+        }
         toast(&format!(
             "{}号車として「{}」を案件に追加しました{}",
             idx + 1,

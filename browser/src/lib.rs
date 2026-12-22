@@ -408,7 +408,7 @@ impl App {
             }
             if self.page == 10
                 && self.modified
-                && matches!(a, "page" | "catalogImport" | "duplicate")
+                && matches!(a, "page" | "catalogImport" | "duplicate" | "truckSetup")
             {
                 let (key, target) = (key.to_owned(), target.clone());
                 return self.apply_selection_then(false, move |app| app.action(&key, &target));
@@ -619,6 +619,9 @@ impl App {
                     move_dispatch(&mut s, i, i - 1)?;
                     let next = valid(s)?;
                     let keep_page = self.page;
+                    if keep_page == 10 {
+                        return self.update_fleet(next);
+                    }
                     self.show_dispatch(next, keep_page, true);
                     toast("号車順を変更しました（車番・積荷はそのまま維持されます）");
                 }
@@ -629,6 +632,9 @@ impl App {
                     move_dispatch(&mut s, i, i + 1)?;
                     let next = valid(s)?;
                     let keep_page = self.page;
+                    if keep_page == 10 {
+                        return self.update_fleet(next);
+                    }
                     self.show_dispatch(next, keep_page, true);
                     toast("号車順を変更しました（車番・積荷はそのまま維持されます）");
                 }
@@ -897,7 +903,7 @@ impl App {
                     "現場スタッフ用・かんたん操作ガイド",
                     "<div class='quick-guide'>\
                       <div class='qg-step qg-fresh'><b>★ 最初に知っておくこと（鮮度確認・改訂時のやり直し）</b><p>この画面は通信量を抑えるため<strong>手動更新</strong>です。表紙と現場チェックの上部に<strong>最後の確認時刻</strong>を表示します。最後の確認から<strong>3分過ぎる</strong>と橙の「未確認」帯が出て、閲覧は続けられますがチェック記録と完了送信は止まります。通信できる場所で<strong>「最新を確認する」</strong>を押してください。新しい版（第2版など）がある場合は<strong>変更点（例：車番の変更）</strong>が前面に表示され、チェックはリセットされるため<strong>担当者名と車番照合からやり直し</strong>ます。</p></div>\
-                      <div class='qg-step qg-1'><b>1. 表紙で日付・会場・車番を確認</b><p>まず開催日・会場・運搬用トラック車番（地域名＋下4桁）に間違いがないか確認します。</p></div>\
+                      <div class='qg-step qg-1'><b>1. 表紙で日付・会場・車番を確認</b><p>まず開催日・会場・運搬用車両・車番（地域名＋下4桁）に間違いがないか確認します。</p></div>\
                       <div class='qg-step qg-2'><b>2. 設置順と3D積載図を確認</b><p>「設置順」または「会場見取り図」で機材の担当号車と設置の希望順を確認します。積み込み・荷降ろしの実際の順番は「3D積載図」や「作業手順書」で確認してください。</p></div>\
                       <div class='qg-step qg-3'><b>3.「現場チェック」で車番確認 ＆ 実行チェック</b><p>日付が違う場合は指揮者に確認します。担当者名を入力して実車と車番を照合してください。現場リンクでは1点ずつ自動送信され、もう一度押すと取り消せます。</p></div>\
                       <div class='qg-step qg-4'><b>4. 載せ忘れチェック ＆ 指揮者の更新確認</b><p>「全数を確認して完了を送信」で漏れを確認します。未確認の帯が出たら作業を止め、通信できる場所で「最新を確認する」を押してください。</p></div>\
@@ -936,6 +942,9 @@ impl App {
             );
         }
         if self.page == 10 && !self.viewer_only && !dialog().open() && !name.is_empty() {
+            if name.starts_with("car") && !change {
+                return Ok(());
+            }
             return self.selection_input(&target, &name);
         }
         if self.page == 9 && !self.viewer_only && !dialog().open() {

@@ -6,7 +6,7 @@ impl App {
     pub fn cover(&self) -> String {
         let s = &self.s;
         let active_idx = id(&s["active_dispatch"]);
-        let dispatches = arr(&s["dispatches"]);
+        let dispatches = selected_dispatches(s);
 
         let date_str = t(&s["date"]);
         let time_str = t(&s["time"]);
@@ -106,27 +106,7 @@ impl App {
                 format!("<span>担当：{}</span>", e(&d["assignee"]))
             };
             let entry_txt = entry_label(v, t(&d["entry"]));
-            let mut notes = vec![];
-            if n(&v["floor_h"]) > 0 {
-                notes.push(format!("床面高 {} mm", v["floor_h"]));
-            }
-            let obs_cnt = arr(&v["blocks"]).len();
-            if obs_cnt > 0 {
-                let obs_names: Vec<String> = (0..obs_cnt)
-                    .map(|bi| {
-                        let (nm, kd, _, _, _) = obstacle_info(v, bi);
-                        if nm.is_empty() { kd } else { nm }
-                    })
-                    .take(3)
-                    .collect();
-                notes.push(format!("障害物：{obs_cnt}件（{}）", obs_names.join("・")));
-            }
-            if !t(&v["ceiling_note"]).trim().is_empty() {
-                notes.push(format!("天井/壁：{}", t(&v["ceiling_note"])));
-            }
-            if !t(&v["payload_note"]).trim().is_empty() {
-                notes.push(format!("積載注意：{}", t(&v["payload_note"])));
-            }
+            let notes = vehicle_notes(v);
             let van_note_line = if notes.is_empty() {
                 String::new()
             } else {
@@ -178,7 +158,7 @@ impl App {
         format!(
             "{staff_fresh}<section class='pad cover-board'>\
               <div class='bar cover-top-note'>\
-                <div><h2>表紙（閲覧専用）</h2><small>取り違え防止のための共通表紙です。表紙上では変更できません。各トラック欄から 3D 積載画面へ移動できます。</small></div>\
+                <div><h2>表紙（閲覧専用）</h2><small>取り違え防止のための共通表紙です。表紙上では変更できません。各号車欄から 3D 積載画面へ移動できます。</small></div>\
                 <span class='pill'>閲覧専用 · 全 {} 台</span>\
               </div>\
               <div class='cover-stack'>\
@@ -201,7 +181,7 @@ impl App {
                   </div>\
                 </div>\
                 <div class='cover-trucks-group'>\
-                  <div class='tier-label' style='color:#146346;margin-bottom:8px;'><span class='tier-no' style='background:#146346;'>5</span>運搬用車両（トラック・バン）車番（全 {} 台 · 各カードをタップして 3D 積載画面へ）</div>\
+                  <div class='tier-label' style='color:#146346;margin-bottom:8px;'><span class='tier-no' style='background:#146346;'>5</span>運搬用車両・車番（全 {} 台 · 各カードをタップして 3D 積載画面へ）</div>\
                   <div class='cover-trucks-list'>{truck_cards}</div>\
                 </div>\
                 <div class='cover-tier tier-team'>\

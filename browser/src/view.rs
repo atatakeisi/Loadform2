@@ -306,7 +306,7 @@ impl App {
         };
         let matrix = format!(
             "<section class='pad verify-matrix'>\
-              <h3>積載検証の 6 項目区分（理由付き判定）</h3>\
+              <h3>積載検証の 6 項目区分（理由付き判定）</h3><p>{}　{}</p>\
               <ul>\
                 <li><b>① 荷室に入るか：</b>{}</li>\
                 <li><b>② 開口を通るか：</b>{}</li>\
@@ -317,6 +317,7 @@ impl App {
               </ul>\
               <p class='prototype' style='margin:8px 0 0'>△ 床置き・直進限定シミュレーションです。バン・トラックとも軸重・偏荷重・固縛・人体動作・法令適合は判定しません。</p>\
             </section>",
+            esc(&truck_display_name(v)), esc(&vehicle_notes(v).join(" ／ ")),
             esc(fit_txt),
             esc(&door_txt),
             esc(&obs_txt),
@@ -524,30 +525,15 @@ impl App {
             )
         }
         let v_cur = truck(&self.s);
-        let obs_summary = if !arr(&v_cur["blocks"]).is_empty() {
-            let items: Vec<String> = (0..arr(&v_cur["blocks"]).len())
-                .map(|bi| {
-                    let (nm, kd, bh, stackable, _) = obstacle_info(v_cur, bi);
-                    let title = if nm.is_empty() { kd } else { format!("{nm}({kd})") };
-                    let h_str = bh
-                        .map(|hv| format!("高{hv}mm"))
-                        .unwrap_or_else(|| "高不明→安全側判定".into());
-                    let st_str = if stackable { "上載せ可〔自動では回避〕" } else { "上載せ不可" };
-                    format!("{title}:{h_str}・{st_str}")
-                })
-                .collect();
-            format!(
-                "<div class='diagram-key'><b>搬入口：</b>{}　<b>障害物：</b>{}</div>",
-                esc(&entry_label(v_cur, t(&self.s["entry"]))),
-                esc(&items.join(" ／ "))
-            )
-        } else {
-            format!(
-                "<div class='diagram-key'><b>搬入口：</b>{}</div>",
-                esc(&entry_label(v_cur, t(&self.s["entry"])))
-            )
-        };
-        s += &format!("<div class='diagram-key'>機材の色　{legend}</div>{obs_summary}<small class='pad'>");
+        let obs_summary = format!(
+            "<div class='diagram-key'><b>搬入口：</b>{}　{}　{}</div>",
+            esc(&entry_label(v_cur, t(&self.s["entry"]))),
+            esc(&truck_display_name(v_cur)),
+            esc(&vehicle_notes(v_cur).join(" ／ "))
+        );
+        s += &format!(
+            "<div class='diagram-key'>機材の色　{legend}</div>{obs_summary}<small class='pad'>"
+        );
         s += if self.viewer_only {
             "閲覧専用。背景をドラッグして視点を回転"
         } else if self.step.is_none() {
@@ -883,7 +869,7 @@ impl App {
         } else {
             ""
         };
-        let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'>{team_tag}<h1>{}</h1>{dispatch_tag}<span class='truck-tag'>{} · {}</span>{saved}{demo_badge}{}</div><div class='muted'>{}{addr_tag}　{}　{}搬入出　{} × {} × {} mm</div>{dispatch_bar}</div><div class='case-actions'>{}</div></div>",e(&s["name"]),field::format_plate_html(active_plate(s)),e(&v["name"]),if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),e(&s["entry"]),v["w"],v["d"],v["h"],self.controls());
+        let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'>{team_tag}<h1>{}</h1>{dispatch_tag}<span class='truck-tag'>{} · {}</span>{saved}{demo_badge}{}</div><div class='muted'>{}{addr_tag}　{}　{}搬入出　{} × {} × {} mm</div>{dispatch_bar}</div><div class='case-actions'>{}</div></div>",e(&s["name"]),field::format_plate_html(active_plate(s)),e(&v["name"]),if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),if is_van_like(v){esc(&entry_label(v,t(&s["entry"])))}else{e(&s["entry"])},v["w"],v["d"],v["h"],self.controls());
         let (links, workflow) = if self.viewer_only {
             (String::new(), String::new())
         } else {

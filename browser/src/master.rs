@@ -849,6 +849,8 @@ impl App {
             {
                 side_html += &label(title, field(&format!("{key}{j}"), n(&a[j + 1]), "number"))
             }
+            let step = if key == "L" { "step_l" } else { "step_r" };
+            side_html += &label("段差 mm（任意）", field(step, txt(&u[step]), "number"));
             side_html += "</div>";
         }
         let mut blocks_html = String::new();
@@ -1311,7 +1313,17 @@ impl App {
                 .cloned()
                 .collect::<Vec<_>>();
             for (key, name) in [("L", "左側"), ("R", "右側")] {
+                let step = if key == "L" { "step_l" } else { "step_r" };
+                u.as_object_mut().unwrap().remove(step);
                 if input(&format!("use{key}")) == "有" {
+                    if !input(step).is_empty() {
+                        let height = int(step)?;
+                        need(
+                            (0..=100000).contains(&height),
+                            "段差は0以上の整数で入力してください",
+                        )?;
+                        u[step] = json!(height);
+                    }
                     sides.push(json!([
                         key,
                         int(&format!("{key}0"))?,

@@ -405,34 +405,19 @@ impl App {
                 .iter()
                 .map(|u| n(&u["q"]) * n(&u["g"]))
                 .sum::<i64>();
-        let mut van_notes = vec![];
-        if !t(&v["rear_door"]).trim().is_empty() {
-            van_notes.push(format!("後部ドア：{}", t(&v["rear_door"])));
+        let van_notes = vehicle_notes(v);
+        let mut zones = dispatch_zones(s, &s["dispatches"][id(&s["active_dispatch"])]);
+        if let Some(note) = active_d
+            .map(|d| t(&d["zone_note"]))
+            .filter(|v| !v.is_empty())
+        {
+            zones.insert(0, note.into());
         }
-        if n(&v["floor_h"]) > 0 {
-            van_notes.push(format!("床面高：{} mm", v["floor_h"]));
-        }
-        let obs_list: Vec<String> = (0..arr(&v["blocks"]).len())
-            .map(|bi| {
-                let (nm, kd, bh, stackable, foldable) = obstacle_info(v, bi);
-                let title = if nm.is_empty() { kd.clone() } else { format!("{nm}（{kd}）") };
-                let h_txt = bh
-                    .map(|hv| format!("高{hv}mm"))
-                    .unwrap_or_else(|| "高さ不明・安全側判定".into());
-                let st_txt = if stackable { "上載せ可" } else { "上載せ不可" };
-                let fl_txt = if foldable { "・可倒" } else { "" };
-                format!("{title}［{h_txt}・{st_txt}{fl_txt}］")
-            })
-            .collect();
-        if !obs_list.is_empty() {
-            van_notes.push(format!("荷室内障害物：{}", obs_list.join("、")));
-        }
-        if !t(&v["ceiling_note"]).trim().is_empty() {
-            van_notes.push(format!("天井/壁の張り出し：{}", t(&v["ceiling_note"])));
-        }
-        if !t(&v["payload_note"]).trim().is_empty() {
-            van_notes.push(format!("積載量注意：{}", t(&v["payload_note"])));
-        }
+        let locations = if zones.is_empty() {
+            "未設定".to_string()
+        } else {
+            esc(&zones.join("・"))
+        };
         let van_caution_box = if van_notes.is_empty() {
             String::new()
         } else {
@@ -475,7 +460,7 @@ impl App {
               <div><small>フェス名称</small><b>{}</b></div>\
               <div><small>会場名称・住所</small><b>{}</b></div>\
               <div><small>運搬チーム名（作業指揮者）</small><b>{}</b></div>\
-              <div class='field-plate-box {}'><small>{}{role_suffix} 運搬用車両車番（フル表記）{plate_changed_badge}</small><div class='plate-hero'>{plate_hero_html}</div><small>{}{kind_badge} · <strong>{}から搬入出</strong> · {} 点 · 積載 {} / 最大 {} kg{assignee_suffix}</small></div>\
+              <div class='field-plate-box {}'><small>{}{role_suffix} 運搬用車両・車番（フル表記）{plate_changed_badge}</small><div class='plate-hero'>{plate_hero_html}</div><small>{}{kind_badge} · <strong>{}から搬入出</strong> · {} 点 · 積載 {} / 最大 {} kg{assignee_suffix}</small><small>設置場所：{locations}</small></div>\
             </div>\
             {van_caution_box}\
             </section>",
@@ -522,7 +507,7 @@ impl App {
             );
         } else {
             let preview = if self.field.photo_url.is_empty() {
-                "<p class='hint-box'>上の運搬用トラック車番（地域名＋4桁）と実車のナンバープレートが一致していることを目視確認してから開始してください。</p>".to_string()
+                "<p class='hint-box'>上の運搬用車両・車番（地域名＋4桁）と実車のナンバープレートが一致していることを目視確認してから開始してください。</p>".to_string()
             } else {
                 format!(
                     "<div class='plate-preview'><img src='{}' alt='撮影したナンバープレート'><small>{}</small></div>",
@@ -542,7 +527,7 @@ impl App {
                 </div>\
                 {preview}",
                 esc(&self.field.staff),
-                btn("fieldVerifyVisual", "上記トラック車番との一致を確認して開始", "primary"),
+                btn("fieldVerifyVisual", "上記車番との一致を確認して開始", "primary"),
                 b("fieldCamera", "📷 参考：ナンバープレート撮影（任意）")
             );
         }

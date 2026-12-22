@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use web_sys::HtmlInputElement;
 
 const FIELDS: [(&str, &str); 7] = [
@@ -122,17 +122,34 @@ pub fn next_issue(s: &V) -> Option<(usize, String)> {
 // The case keeps its own copy of the catalog. Existing assignments (including rentals)
 // come first, followed by registered plates not already attached to a dispatch.
 fn fleet(s: &V) -> Vec<(String, String, Option<usize>)> {
-    let mut rows = vec![];
-    let mut used = HashSet::new();
-    for (i, d) in arr(&s["dispatches"]).iter().enumerate() {
-        let plate = dispatch_plate(s, d);
-        used.insert((txt(&d["vehicle"]), plate_key(plate)));
-        rows.push((txt(&d["vehicle"]), plate.to_string(), Some(i)));
-    }
+    let mut rows = switches(s);
+    rows.sort_by_key(|(_, _, idx)| idx.unwrap_or(usize::MAX));
+    rows
+}
+
+// Switches stay in catalog order even as the dispatch order changes.
+fn switches(s: &V) -> Vec<(String, String, Option<usize>)> {
+    let mut rows = Vec::new();
+    let mut slots = HashMap::new();
     for tr in arr(&s["trucks"]) {
         for plate in registered(tr) {
-            if used.insert((txt(&tr["id"]), plate_key(plate))) {
-                rows.push((txt(&tr["id"]), plate.into(), None));
+            let key = (txt(&tr["id"]), plate_key(plate));
+            if let std::collections::hash_map::Entry::Vacant(slot) = slots.entry(key) {
+                slot.insert(rows.len());
+                rows.push((txt(&tr["id"]), plate.to_owned(), None));
+            }
+        }
+    }
+    if s["select_trucks"] != true {
+        for (idx, d) in arr(&s["dispatches"]).iter().enumerate() {
+            let vehicle = txt(&d["vehicle"]);
+            let plate = dispatch_plate(s, d).to_owned();
+            let key = (vehicle.clone(), plate_key(&plate));
+            let row = (vehicle, plate, Some(idx));
+            if let Some(slot) = slots.remove(&key) {
+                rows[slot] = row;
+            } else {
+                rows.push(row);
             }
         }
     }
@@ -276,50 +293,11 @@ impl App {
         }
         next_issue(&self.s)
     }
-    pub fn selection(&self) -> String {
+    fn fleet_rows(&self) -> String {
         let s = &self.s;
-        let mut form = String::new();
-        for (k, title) in FIELDS {
-            let value = if k == "name" && s[k] == "新規案件" {
-                ""
-            } else {
-                t(&s[k])
-            };
-            form += &label(
-                title,
-                field(
-                    k,
-                    value,
-                    if k == "date"
-                        && (value.is_empty()
-                            || (value.len() == 10
-                                && value.as_bytes()[4] == b'-'
-                                && value.as_bytes()[7] == b'-'))
-                    {
-                        "date"
-                    } else {
-                        "text"
-                    },
-                ),
-            );
-        }
-        let mut rows = String::new();
-        for (i, u) in arr(&s["units"]).iter().enumerate() {
-            let q = selected(s, u);
-            let stock = self.pick_stock(u);
-            let name = t(&u["name"]);
-            let diff = used_total(s, u);
-            let notice = if diff != q {
-                format!("<small class='bad'>配車中 {diff} 点</small>")
-            } else {
-                String::new()
-            };
-            rows+=&format!("<tr data-unit='{i}'><td>{}</td><td><b>{}</b><small>{}　{} × {} × {} mm</small></td><td>{stock} 点</td><td><input name='qty{i}' aria-label='{}の必要数' type='number' min='1' max='{stock}' value='{q}' {}>{notice}</td><td id='left{i}'>残 {} 点</td></tr>",
-                toggle(&format!("unit{i}"),name,q>0,stock==0 && q==0),esc(name),e(&u["id"]),u["w"],u["d"],u["h"],esc(name),if q==0 {"disabled"}else{""},stock-q);
-        }
         let mut cars = String::new();
         let dispatches_arr = arr(&s["dispatches"]);
-        for (i, (vehicle, plate, idx)) in fleet(s).iter().enumerate() {
+        for (i, (vehicle, plate, idx)) in switches(s).iter().enumerate() {
             let tr = truck_by_id(s, vehicle);
             let kind = vehicle_kind(tr);
             let kind_badge = if kind == "未設定" {
@@ -336,7 +314,7 @@ impl App {
             };
             let car_num = d_info
                 .map(|d| {
-                    let lbl = t(&d["label"]);
+                    let lbl = e(&d["label"]);
                     let role = t(&d["role"]);
                     if role.is_empty() {
                         format!("<span class='pass'>{lbl}</span> ")
@@ -377,8 +355,6 @@ impl App {
                 kg(n(&tr["max"]))
             );
         }
-        let kind_filter_opts = std::iter::once(("".to_owned(), "すべての車種区分".to_owned()))
-            .chain(VEHICLE_KINDS.iter().map(|k| ((*k).to_owned(), (*k).to_owned())));
         let mut order_rows = String::new();
         if s["select_trucks"] != true && !dispatches_arr.is_empty() {
             for (di, d) in dispatches_arr.iter().enumerate() {
@@ -432,6 +408,117 @@ impl App {
                 </div>"
             )
         };
+        format!("<div class='pick-cars'>{cars}</div>{order_block}")
+    }
+
+    // Replace only the fleet. The rest of this form can contain unfinished input.
+    pub fn update_fleet(&mut self, next: V) -> R {
+        self.show_dispatch(next, 10, true);
+        self.modified = true;
+        html("#fleetRows", &self.fleet_rows());
+        self.selection_input(&el("[name=fleetFilter]"), "fleetFilter")?;
+        self.pick_preview();
+        Ok(())
+    }
+    fn toggle_car(&mut self, i: usize, on: bool) -> R {
+        let mut s = self.s.clone();
+        let rows = switches(&s);
+        let (vehicle, plate, index) = rows.get(i).ok_or("車両を確認してください")?;
+        if on {
+            if index.is_some() {
+                return Ok(());
+            }
+            let active = id(&s["active_dispatch"]);
+            let first = s["select_trucks"] == true;
+            let idx = add_pending_dispatch(&mut s, vehicle, "", "", "")?;
+            s["dispatches"][idx]["plate"] = json!(plate);
+            s["dispatches"][idx]["plate_pending"] = json!(false);
+            load_dispatch(&mut s, if first { idx } else { active })?;
+            return self.update_fleet(valid(s)?);
+        }
+        let Some(idx) = *index else { return Ok(()) };
+        let d = &s["dispatches"][idx];
+        let confirm = count(d) > 0
+            || n(&d["extra"]) > 0
+            || !arr(&d["choices"]).is_empty()
+            || ["role", "assignee", "zone_note"]
+                .iter()
+                .any(|k| !t(&d[*k]).is_empty());
+        if arr(&s["dispatches"]).len() == 1 {
+            // Keep the same empty draft representation used for a new festival.
+            s["select_trucks"] = json!(true);
+            s["dispatches"][0] = json!({"id":new_id(),"vehicle":vehicle,"plate":"","label":"1号車","entry":"後方","extra":0,"q":{},"edges":[[],[]],"choices":[],"selected":0});
+            load_dispatch(&mut s, 0)?;
+            s["venue_layout"]["items"] = json!([]);
+            if let Some(zones) = s["venue_layout"]["zones"].as_array_mut() {
+                for z in zones {
+                    z["dispatch_id"] = json!("");
+                }
+            }
+            s["venue_pending"] = json!(true);
+        } else {
+            remove_dispatch(&mut s, idx)?;
+        }
+        let next = valid(s)?;
+        if confirm {
+            self.ask(
+                "この号車を外すと積荷の割当・役割・担当者などが失われます。外しますか？",
+                "号車を外す",
+                move |app| app.update_fleet(next),
+            )
+        } else {
+            self.update_fleet(next)
+        }
+    }
+
+    pub fn selection(&self) -> String {
+        let s = &self.s;
+        let mut form = String::new();
+        for (k, title) in FIELDS {
+            let value = if k == "name" && s[k] == "新規案件" {
+                ""
+            } else {
+                t(&s[k])
+            };
+            form += &label(
+                title,
+                field(
+                    k,
+                    value,
+                    if k == "date"
+                        && (value.is_empty()
+                            || (value.len() == 10
+                                && value.as_bytes()[4] == b'-'
+                                && value.as_bytes()[7] == b'-'))
+                    {
+                        "date"
+                    } else {
+                        "text"
+                    },
+                ),
+            );
+        }
+        let mut rows = String::new();
+        for (i, u) in arr(&s["units"]).iter().enumerate() {
+            let q = selected(s, u);
+            let stock = self.pick_stock(u);
+            let name = t(&u["name"]);
+            let diff = used_total(s, u);
+            let notice = if diff != q {
+                format!("<small class='bad'>配車中 {diff} 点</small>")
+            } else {
+                String::new()
+            };
+            rows+=&format!("<tr data-unit='{i}'><td>{}</td><td><b>{}</b><small>{}　{} × {} × {} mm</small></td><td>{stock} 点</td><td><input name='qty{i}' aria-label='{}の必要数' type='number' min='1' max='{stock}' value='{q}' {}>{notice}</td><td id='left{i}'>残 {} 点</td></tr>",
+                toggle(&format!("unit{i}"),name,q>0,stock==0 && q==0),esc(name),e(&u["id"]),u["w"],u["d"],u["h"],esc(name),if q==0 {"disabled"}else{""},stock-q);
+        }
+        let kind_filter_opts = std::iter::once(("".to_owned(), "すべての車種区分".to_owned()))
+            .chain(
+                VEHICLE_KINDS
+                    .iter()
+                    .map(|k| ((*k).to_owned(), (*k).to_owned())),
+            );
+        let fleet_rows = self.fleet_rows();
         let updates = if self
             .confirmed_catalog
             .as_ref()
@@ -449,7 +536,7 @@ impl App {
         format!("<section class='pad'><div class='bar'><h2>フェスの基本情報 <small class='pick-required'>全項目必須</small></h2><div class='tools'>{}{}</div></div><div class='form pick-info'>{form}</div></section>
         <section class='pick-stock'><details class='pick-list'><summary>在庫から機材を選ぶ <span id='pickCount'></span></summary><div class='bar pad'><p>使う機材をオンにして、在庫内で必要数を指定します。</p><input name='pickFilter' type='search' placeholder='機材名・ID で絞り込み' aria-label='機材を絞り込む'></div>
         {}</details><div class='pick-chosen' id='chosenGear'></div></section>
-        <section class='pick-stock'><details class='pick-fleet'><summary>車両（トラック・バン）を選ぶ <span id='pickTruckCount'></span></summary><div class='pad'><div class='bar'><p>実車の車番を選びます（1案件 <strong>最大 10 台</strong>まで・同じ型を複数台選択可）。追加の機材は点数の少ない号車から仮配分します。</p><div class='tools'>{}{}</div></div><div class='tools' style='margin:8px 0'><input name='fleetFilter' type='search' placeholder='車両名・車種区分・車番で検索' aria-label='車両を絞り込む'>{}</div><div id='fleetLimitNote'></div><div class='pick-cars'>{cars}</div>{order_block}</div></details><div class='pick-chosen' id='chosenCars'></div></section>
+        <section class='pick-stock'><details class='pick-fleet'><summary>車両（トラック・バン）を選ぶ <span id='pickTruckCount'></span></summary><div class='pad'><div class='bar'><p>実車の車番を選びます（1案件 <strong>最大 10 台</strong>まで・同じ型を複数台選択可）。追加の機材は点数の少ない号車から仮配分します。</p><div class='tools'>{}{}</div></div><div class='tools' style='margin:8px 0'><input name='fleetFilter' type='search' placeholder='車両名・車種区分・車番で検索' aria-label='車両を絞り込む'>{}</div><div id='fleetLimitNote'></div><div id='fleetRows'>{fleet_rows}</div></div></details><div class='pick-chosen' id='chosenCars'></div></section>
         <div class='bar pick-source'><span>{}　{updates}</span>{}</div>
         <div class='pick-action'><div aria-live='polite'><strong id='pickTotal'></strong><div id='pickHint'></div></div>{}</div>{web_key_note}",
         b("festival","新しいフェス"),b("duplicate","複製"),table("使用|機材名・登録寸法|保有在庫|必要数|在庫残",rows),
@@ -484,7 +571,10 @@ impl App {
             .unwrap()
             .length();
         if !(1..=10).contains(&cars) {
-            return Some((".pick-car input".into(), "トラックを1〜10台選択".into()));
+            return Some((
+                ".pick-car input".into(),
+                "車両（トラック・バン等）を1〜10台選択".into(),
+            ));
         }
         None
     }
@@ -558,8 +648,8 @@ impl App {
                 },
             );
         }
-        let vehicles = doc().query_selector_all(".pick-car input:checked").unwrap();
-        let cars = vehicles.length();
+        let vehicles = selected_dispatches(&self.s);
+        let cars = vehicles.len() as u32;
         // Enforce 10-vehicle limit cleanly at input time so users cannot exceed it.
         let all_cars = doc().query_selector_all(".pick-car input[type=checkbox]").unwrap();
         for i in 0..all_cars.length() {
@@ -577,14 +667,9 @@ impl App {
                 ""
             },
         );
-        let plates: Vec<_> = (0..cars)
-            .filter_map(|i| {
-                vehicles
-                    .get(i)?
-                    .dyn_into::<Element>()
-                    .ok()?
-                    .get_attribute("aria-label")
-            })
+        let plates: Vec<_> = vehicles
+            .iter()
+            .map(|d| format!("{}　{}", t(&d["label"]), dispatch_plate_display(&self.s, d)))
             .collect();
         text("#pickCount", &format!("{kinds} 種類・{all} 点"));
         text("#pickTruckCount", &format!("{cars} / 10 台"));
@@ -629,6 +714,15 @@ impl App {
         );
     }
     pub fn selection_input(&mut self, target: &Element, name: &str) -> R {
+        if let Some(i) = name
+            .strip_prefix("car")
+            .and_then(|v| v.parse::<usize>().ok())
+        {
+            let checkbox = target.unchecked_ref::<HtmlInputElement>();
+            let on = checkbox.checked();
+            checkbox.set_checked(!on);
+            return self.toggle_car(i, on);
+        }
         if name == "fleetFilter" || name == "fleetKindFilter" {
             let q = input("fleetFilter").to_lowercase();
             let kf = input("fleetKindFilter");
@@ -746,9 +840,7 @@ impl App {
             )?;
             qty.push(q);
         }
-        let cars: Vec<_> = (0..fleet(&s).len())
-            .filter(|i| check_input(&format!("car{i}")).checked())
-            .collect();
+        let cars: Vec<_> = (0..selected_dispatches(&s).len()).collect();
         if advance {
             let fields = missing(&s);
             need(
@@ -952,7 +1044,7 @@ impl App {
             return self.catalog_intro();
         }
         let s = &self.s;
-        let dispatches = arr(&s["dispatches"]);
+        let dispatches = selected_dispatches(s);
         let verified = dispatches
             .iter()
             .filter(|d| truck_status(s, d).is_none())
@@ -1038,7 +1130,7 @@ impl App {
     pub fn load_hub(&self) -> String {
         let s = &self.s;
         let mut rows = String::new();
-        for (i, d) in arr(&s["dispatches"]).iter().enumerate() {
+        for (i, d) in selected_dispatches(s).iter().enumerate() {
             let vehicle = truck_by_id(s, t(&d["vehicle"]));
             let status = truck_status(s, d);
             let state = status.unwrap_or("検証済み");
@@ -1055,8 +1147,8 @@ impl App {
             } else {
                 String::new()
             };
-            rows+=&format!("<section class='pad flow-load'><div><h2>{}</h2><b>{}</b><small>{}　{} × {} × {} mm　{}搬入出</small></div><div><strong>{} 点</strong> <span class='{}'>{state}</span></div><div class='tools'>{}{plan}{}</div></section>",
-                e(&d["label"]),esc(dispatch_plate(s,d)),e(&vehicle["name"]),vehicle["w"],vehicle["d"],vehicle["h"],e(&d["entry"]),count(d),if status.is_some(){"notice"}else{"pass"},b(&format!("truckSetup:{i}"),"配車・条件"),b(&format!("openDispatch:{i}"),"3D で確認"));
+            rows+=&format!("<section class='pad flow-load'><div><h2>{}</h2><b>{}</b><small>{}　{} × {} × {} mm　{}搬入出</small><small>{}</small></div><div><strong>{} 点</strong> <span class='{}'>{state}</span></div><div class='tools'>{}{plan}{}</div></section>",
+                e(&d["label"]),esc(dispatch_plate(s,d)),esc(&truck_display_name(vehicle)),vehicle["w"],vehicle["d"],vehicle["h"],esc(&entry_label(vehicle,t(&d["entry"]))),esc(&vehicle_notes(vehicle).join(" ／ ")),count(d),if status.is_some(){"notice"}else{"pass"},b(&format!("truckSetup:{i}"),"配車・条件"),b(&format!("openDispatch:{i}"),"3D で確認"));
         }
         let next = format!("<div class='tools'>{}</div>", self.load_next());
         format!("<section class='pad'><div class='bar'><h2>号車ごとの積載検証</h2>{next}</div><p>仮配分と車番を確認し、未計算の号車を自動計算します。積み切れない場合は「配車・条件」で号車間の数量を調整してください。</p></section>{rows}")

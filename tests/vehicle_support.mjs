@@ -53,6 +53,17 @@ try {
   assert.equal(await p.inputValue("[name=useL]"), "有");
   assert.equal(await p.inputValue("[name=useR]"), "有");
   assert.equal(await p.locator("#blocks .block-row").count(), 2);
+  await p.selectOption("[name=rear_door]", "観音開き");
+  await p.fill("[name=step_r]","135");
+  await p.fill("[name=ceiling_note]","右壁に張り出し");
+  const checkVan = text => {
+    assert.match(text,/後部ドア：観音開き/);
+    assert.match(text,/右スライドドアあり（前端から 350 mm、幅 950 mm、高さ 1180 mm、段差 135 mm/);
+    assert.match(text,/右壁に張り出し/);
+    assert.match(text,/2列目座席（座席）/);
+    assert.match(text,/左タイヤハウス/);
+    assert.doesNotMatch(text,/跳ね上げ|運搬用トラック車番|各トラック欄/);
+  };
   // Add 2nd-row seat (unknown height -> safety side)
   await act(p, "addPresetBlock:2");
   assert.equal(await p.locator("#blocks .block-row").count(), 3);
@@ -156,11 +167,13 @@ try {
   await p.selectOption("[name=entry]", "左側");
   await act(p, "apply");
   await p.waitForSelector(".stage");
+  checkVan(await p.innerText("main"));
   assert.match(await p.innerText("main"), /搬入口：\s*左側スライドドア/);
   assert.match(await p.innerText("main"), /左タイヤハウス.*高320mm.*上載せ可/);
   assert.match(await p.innerText("main"), /2列目座席.*高不明→安全側判定/);
   await act(p, "page:4");
   const reportText = await p.innerText(".verify-matrix");
+  checkVan(reportText);
   assert.match(reportText, /① 荷室に入るか/);
   assert.match(reportText, /② 開口を通るか.*左側スライドドア/);
   assert.match(reportText, /③ 障害物に当たらないか.*安全側/);
@@ -175,7 +188,8 @@ try {
   const exported = JSON.parse(await readFile(await expDl.path(), "utf8"));
   const exportedVan = exported.trucks.find((t) => t.name === "ハイエース標準 実測済");
   assert.equal(exportedVan.vehicle_kind, "バン");
-  assert.equal(exportedVan.rear_door, "跳ね上げ");
+  assert.equal(exportedVan.rear_door, "観音開き");
+  assert.equal(exportedVan.step_r,135);
   assert.equal(exportedVan.floor_h, 620);
   assert.equal(exportedVan.obstacle_meta.length, 3);
   assert.equal(exported.dispatches[0].role, "メインPA");
@@ -222,15 +236,17 @@ try {
   await act(staff, "sessionOpen");
   await staff.waitForSelector(".cover-board");
   const coverText = await staff.innerText(".cover-board");
+  checkVan(coverText);
   assert.match(coverText, /1号車.*メインPA/s);
   assert.match(coverText, /11-11/);
   assert.match(coverText, /ハイエース標準 実測済.*バン/s);
   assert.match(coverText, /左側スライドドアから搬入出/);
   assert.match(coverText, /障害物：3件/);
   await act(staff, "page:7");
-  // Dispatch 1 (active) uses rear flip-up door; switch to dispatch 0 to verify left sliding door!
+  // Dispatch 1 (active) uses rear double door; switch to dispatch 0 to verify left sliding door!
   const fieldText2 = await staff.innerText(".field-header");
-  assert.match(fieldText2, /後方（跳ね上げ）から搬入出/);
+  checkVan(fieldText2);
+  assert.match(fieldText2, /後方（観音開き）から搬入出/);
   assert.match(fieldText2, /左タイヤハウス/);
   assert.match(fieldText2, /2列目座席/);
   await staff.locator("[data-do='selectDispatch:0']").first().click();
@@ -245,6 +261,34 @@ try {
 
   // --- #11: Explicit failure reasons for door too small, obstacle hit, overload via slo ---
   const baseSample = JSON.parse(await readFile("docs/sample.json", "utf8"));
+  // Reproduce the two original dispatches plus eight registered vans.
+  const demo = attach(await browser.newPage());
+  demo.on("dialog",d=>d.dismiss());
+  await demo.goto(origin+"?office=1");
+  await act(demo,"page:5");
+  await demo.click("#backupTools summary");
+  const [file] = await Promise.all([demo.waitForEvent("filechooser"),act(demo,"restore")]);
+  const plates=Array.from({length:9},(_,i)=>"架空 40-0"+(i+1));
+  const sample={...baseSample,trucks:[...baseSample.trucks,{...exportedVan,plates,plate:plates[0],fleet_count:9}]};
+  await file.setFiles({name:"demo-vans.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(sample))});
+  await demo.waitForSelector(".cover-board");
+  await act(demo,"page:10");
+  await demo.click(".pick-fleet summary");
+  await fleetCount(2,demo);
+  await demo.locator(".pick-car input:checked").first().click();
+  await fleetCount(2,demo); // dismiss the loaded-vehicle removal confirmation
+  const vans=demo.locator(".pick-car").filter({hasText:"架空 40-"});
+  for(let i=0;i<8;i++)await vans.nth(i).locator("input").check();
+  await fleetCount(10,demo);
+  assert(await vans.nth(8).locator("input").isDisabled());
+  await vans.nth(3).locator("input").uncheck();
+  await fleetCount(9,demo);
+  await act(demo,"openPendingModal");
+  await act(demo,"commitPendingDispatch");
+  await fleetCount(10,demo);
+  const rows=await demo.innerText(".dispatch-order-box");
+  for(const i of [0,1,2,4,5,6,7])assert(rows.includes(plates[i]));
+  await demo.close();
   const smallDoorTruck = { ...baseSample.trucks[0], high: 500 }; // SP is 1040mm high -> DOOR fail
   const doorOut = JSON.parse(
     execFileSync("./target/release/slo", [], {
@@ -382,6 +426,35 @@ try {
   assert.match(await sp.innerText("#pickTruckCount"), /10 \/ 10 台/);
   assert.match(await sp.innerText("#fleetLimitNote"), /上限（10台）に達しました/);
   assert(await sp.isDisabled("[name=car10]"), "11th vehicle must be disabled at input time");
+  async function fleetCount(n, page=sp) {
+    assert.equal(await page.locator(".dispatch-order-row").count(),n);
+    assert.equal(await page.locator(".pick-car input:checked").count(),n);
+    assert.equal(await page.locator(".pick-car .pass").count(),n);
+    assert.equal(await page.innerText("#pickTruckCount"),n+" / 10 台");
+  }
+  await fleetCount(10);
+  await sp.uncheck("[name=car9]");
+  await fleetCount(9);
+  const before=await sp.locator(".dispatch-order-row").allInnerTexts();
+  await act(sp,"openPendingModal");
+  await act(sp,"commitPendingDispatch");
+  await fleetCount(10);
+  for(const [i,row] of before.entries()) {
+    assert.equal((await sp.locator(".dispatch-order-row").nth(i).innerText()).split("↑")[0],row.split("↑")[0]);
+  }
+  assert.match(await sp.locator(".dispatch-order-row").last().innerText(),/車番未定/);
+  await act(sp,"dispatchUp:9");
+  await fleetCount(10);
+  await sp.locator(".pick-car").filter({hasText:"車番未定"}).locator("input").click();
+  await fleetCount(9);
+  await act(sp,"openRentalModal");
+  await act(sp,"rentalPreset:3");
+  await sp.fill("[name=rentName]","一時車両テスト");
+  await sp.fill("[name=rentPlate]","架空 99-99");
+  await act(sp,"commitRentalDispatch");
+  await fleetCount(10);
+  assert.match(await sp.locator(".dispatch-order-row").last().innerText(),/99-99/);
+  assert.equal(await sp.inputValue("[name=qty0]"),"10");
   await act(sp, "stageSelection");
   await sp.waitForSelector(".setup-list li");
   await act(sp, "page:8");
@@ -394,6 +467,19 @@ try {
   // Quick-jump selector appears for 6+ vehicles
   await act(sp, "page:1");
   assert.equal(await sp.locator("[name=jumpDispatch]").count(), 1);
+  await act(sp,"save");
+  await sp.waitForSelector(".pill:text-is('保存2回目')");
+  await sp.reload();
+  await act(sp,"page:5");
+  await act(sp,"open:0");
+  await act(sp,"page:8");
+  assert.equal(await sp.locator(".tier-truck").count(),10);
+  assert.match(await sp.innerText(".cover-board"),/99-99/);
+  await act(sp,"page:11");
+  assert.equal(await sp.locator(".flow-load").count(),10);
+  await act(sp,"page:10");
+  await sp.click(".pick-fleet summary");
+  await fleetCount(10);
   await scaleCtx.close();
 
   // --- #8: manual.html vehicle guide & limits verification ---
