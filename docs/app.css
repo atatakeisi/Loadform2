@@ -194,7 +194,7 @@ section {
   border-bottom: 1px solid var(--line);
 }
 .load-head {
-  padding: 12px 16px;
+  padding: 9px 16px;
   gap: 10px;
 }
 .metrics, .flow-info {
@@ -1232,7 +1232,7 @@ nav button {
   color: #087569;
 }
 .field-list.locked .check-cards {
-  opacity: 0.55;
+  opacity: 1;
 }
 .cover-board {
   background: #ffffff;
@@ -2158,3 +2158,112 @@ main:has(.inventory-intro) { padding-top:0; }
   header .flow-brand { font-size:14px; padding:5px 8px; gap:5px; }
   #sheet th, #sheet td { padding:8px; }
 }
+
+/* Role bands stay separate from action and warning colors. */
+body,[data-kind=office]{--role:#13233e}
+body[data-role=field],[data-kind=field]{--role:#593483}
+body[data-role=staff],[data-kind=staff]{--role:#086568}
+body:has(.catalog-nav){--role:#105340}
+#roleBar,#fieldBar,body[data-role] header,#handover h2{background:var(--role);color:white}
+#handover h2,.operation-done,#pending:not(:empty),.freshness,#freshResult:not(:empty){padding:14px;border-radius:8px}
+.role-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,335px),1fr));grid-auto-rows:1fr}
+#handover .role-cards button{background:white;color:var(--role);border:2px solid;border-top-width:10px;padding:20px;white-space:pre-line;text-align:left}
+#handover summary,body button:is(.viewer-help-btn,.tactile-help-btn),#handover button{background:white;color:#26364a;border:1px solid #94a3b8;border-radius:8px}
+#handover summary{display:inline-block}
+body button.primary,#handover button.primary,#handover .review-transfer button,#handover details[open] .offer-button,.freshness button{background:#2256cf;color:white;border-color:#2256cf}
+.operation-done,#freshResult:not(:empty),.date-ok{background:#dff7e7;color:#105531;font-weight:bold}
+#pending:not(:empty),.freshness,.changed-plan,.unissued,#changes.dirty{background:#fff0ce;color:#783900;border-left:6px solid #dc7800}
+#freshness:not(:empty){position:sticky;top:0;z-index:45}
+.freshness button{min-height:52px;font-size:18px}
+body:has(.freshness) main:after{content:"未確認";position:fixed;top:47%;left:50%;transform:translateX(-50%) rotate(-30deg);font-size:15vw;color:#87450020;pointer-events:none;z-index:25}
+body:has(.freshness) #syncStatus button{display:none}
+body:has(.freshness) main button.primary,body button:disabled,#handover button:disabled{background:#e4e8ed!important;color:#465367!important;opacity:1!important;border-color:#bcc4ce!important}
+dialog .edition-banner{display:block;white-space:pre-line;background:#fff0eb;border:3px solid #ad271b;color:#871810;padding:20px}
+.prototype,body footer{color:#a72019;font-weight:bold}
+#issued strong{user-select:all}
+#handover #changes label:has([type=checkbox]){display:flex;align-items:center;gap:6px}
+#handover #changes input[type=checkbox]{width:24px;height:24px;min-height:24px}
+#changes small{display:block}
+#handover #changes button:enabled{background:#2256cf;color:white}
+input[aria-invalid=true]{border:2px solid #b31d19;background:#fff1ee}
+button.tier-truck{background:white;color:#1c3149;border:2px solid var(--truck,#607281)}
+button.tier-truck[aria-pressed=true]{border-width:5px;background:#edf3f7}
+button.tier-truck .tier-truck-head,button.tier-truck .tier-truck-body{background:transparent;color:inherit}
+button.tier-truck .tier-label,button.tier-truck .truck-jump{color:#18334f}
+body #handover.awaiting .offer-button{background:white;color:#26364a}
+body button.dispatch-btn,body button.dispatch-btn:hover{border:2px solid var(--truck);background:white;color:var(--truck)}
+body button.dispatch-btn.on,body button.tier-truck[aria-pressed=true]{border:4px solid var(--truck);background:var(--tint);color:var(--truck)}
+button.tier-truck .tier-no{background:var(--truck);color:white}
+.diagram-key{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;padding:6px 12px}
+.diagram-key .dot{display:inline-block;width:12px;height:12px}
+#roleBar[data-issued=no]{box-shadow:inset 0 -3px #ffa629;color:#ffe3ac}
+#workspace[inert] [data-do=save],#workspace[inert] button.primary{background:#e5e7eb;color:#475569}
+body .field-check-row:disabled *,body .field-check-row:not(.checked) .check-state{color:#465367;opacity:1}
+body .pill.prototype{color:#991f17;background:#ffebe6}
+body[data-role=field] header nav button,body[data-role=staff] header nav button{background:transparent;color:white}
+body[data-role] header nav button.viewer-help-btn{background:white;color:#25374c}
+body[data-role=field] header nav button.on,body[data-role=staff] header nav button.on{border-bottom:4px solid white}
+#handover .role-cards button small{display:block;color:inherit;margin-top:6px}
+#freshResult:not(:empty){position:sticky;top:32px;z-index:40}
+.catalog-origin-bar, .entry-catalog-origin {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1.5px solid #96cbb8;
+  border-left: 6px solid #105340;
+  background: #effaf5;
+  color: #103d30;
+  font-size: 13px;
+}
+.entry-catalog-origin strong { display: block; color: #0c4534; font-size: 14px; }
+.entry-catalog-origin small { display: block; color: #2b594a; margin-top: 4px; }
+.prep-key-note {
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid #e6b868;
+  border-left: 6px solid #dc7800;
+  background: #fff6e3;
+  color: #6b3b00;
+  font-size: 13px;
+}
+.transfer-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.transfer-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd7ea;
+  background: #f6f9fe;
+  font-size: 13px;
+}
+.transfer-card.transfer-in {
+  border-color: #8cc9b3;
+  background: #effaf5;
+}
+.transfer-card b { display: block; margin-bottom: 4px; color: #122645; }
+.diff-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 13px;
+  color: #162844;
+  cursor: pointer;
+}
+.diff-pick input[type=radio] { width: 18px; height: 18px; margin: 2px 0 0; flex: none; }
+.changed-truck {
+  box-shadow: 0 0 0 3px #dc780055 !important;
+  outline: 2px solid #dc7800;
+}
+#handover .review-transfer button.secondary-inline {
+  background: white;
+  color: #26364a;
+  border: 1px solid #94a3b8;
+  margin-left: 8px;
+}
+#handover .operation-done{margin-bottom:12px}
+body button.primary:not(:disabled){background:#2256cf;color:#fff}
+body:has(.freshness) main button.primary:not(:disabled){background:white;color:#334155}

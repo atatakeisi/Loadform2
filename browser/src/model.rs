@@ -1336,6 +1336,223 @@ pub fn load_catalog(mut c: V) -> R<V> {
     normalize_masters(&mut c)?;
     Ok(catalog(&c))
 }
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub struct CatalogMeta {
+    pub edition: u32,
+    pub updated_at: String,
+    pub device_id: String,
+    pub device_name: String,
+    pub lineage_id: String,
+    pub content_hash: String,
+    pub ancestors: Vec<String>,
+}
+pub fn catalog_fingerprint(c: &V) -> String {
+    let canonical = catalog(c).to_string();
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in canonical.as_bytes() {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
+pub fn extract_catalog_meta(raw: &V, base: &V) -> CatalogMeta {
+    let edition = raw
+        .get("edition")
+        .map(n)
+        .filter(|&e| (1..=u32::MAX as i64).contains(&e))
+        .unwrap_or(1) as u32;
+    let hash = catalog_fingerprint(base);
+    let ancestors = arr(&raw["ancestors"])
+        .iter()
+        .filter_map(|v| v.as_str())
+        .filter(|s| s.len() <= 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .take(64)
+        .map(str::to_owned)
+        .collect();
+    CatalogMeta {
+        edition,
+        updated_at: txt(&raw["updated_at"]),
+        device_id: txt(&raw["device_id"]),
+        device_name: txt(&raw["device_name"]),
+        lineage_id: txt(&raw["lineage_id"]),
+        content_hash: hash,
+        ancestors,
+    }
+}
+pub fn attach_catalog_meta(base: &V, meta: &CatalogMeta) -> V {
+    let mut rec = catalog(base);
+    rec["edition"] = json!(meta.edition);
+    if !meta.updated_at.is_empty() {
+        rec["updated_at"] = json!(meta.updated_at);
+    }
+    if !meta.device_id.is_empty() {
+        rec["device_id"] = json!(meta.device_id);
+    }
+    if !meta.device_name.is_empty() {
+        rec["device_name"] = json!(meta.device_name);
+    }
+    if !meta.lineage_id.is_empty() {
+        rec["lineage_id"] = json!(meta.lineage_id);
+    }
+    rec["content_hash"] = json!(catalog_fingerprint(base));
+    if !meta.ancestors.is_empty() {
+        let kept: Vec<&String> = meta
+            .ancestors
+            .iter()
+            .rev()
+            .take(64)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        rec["ancestors"] = json!(kept);
+    }
+    rec
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CatalogRelation {
+    Initial,
+    Identical,
+    FastForward,
+    Behind,
+    Conflict,
+}
+pub fn classify_catalog_transfer(
+    local: Option<(&V, &CatalogMeta)>,
+    incoming: &V,
+    incoming_meta: &CatalogMeta,
+) -> CatalogRelation {
+    let Some((loc, loc_meta)) = local else {
+        return CatalogRelation::Initial;
+    };
+    let lh = catalog_fingerprint(loc);
+    let ih = catalog_fingerprint(incoming);
+    if lh == ih {
+        return CatalogRelation::Identical;
+    }
+    if incoming_meta.ancestors.iter().any(|h| h == &lh) {
+        return CatalogRelation::FastForward;
+    }
+    if loc_meta.ancestors.iter().any(|h| h == &ih) {
+        return CatalogRelation::Behind;
+    }
+    CatalogRelation::Conflict
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogDiffRow {
+    pub kind: &'static str,
+    pub id: String,
+    pub name: String,
+    pub local_summary: String,
+    pub incoming_summary: String,
+}
+fn unit_summary(u: &V) -> String {
+    format!(
+        "保有 {} 点・{}×{}×{} mm・{} kg",
+        n(&u["stock"]),
+        n(&u["w"]),
+        n(&u["d"]),
+        n(&u["h"]),
+        kg(n(&u["g"]))
+    )
+}
+fn truck_summary(tr: &V) -> String {
+    let plates: Vec<&str> = registered(tr).collect();
+    let plate_str = if plates.is_empty() {
+        "車番未登録".into()
+    } else {
+        plates.join("／")
+    };
+    format!(
+        "保管 {} 台・{}・最大 {} kg",
+        n(&tr["fleet_count"]),
+        plate_str,
+        kg(n(&tr["max"]))
+    )
+}
+pub fn diff_catalogs(local: &V, incoming: &V) -> Vec<CatalogDiffRow> {
+    let mut rows = vec![];
+    for (kind, key) in [("unit", "units"), ("truck", "trucks")] {
+        let loc_list = arr(&local[key]);
+        let inc_list = arr(&incoming[key]);
+        let mut seen = HashSet::new();
+        for item in loc_list.iter().chain(inc_list.iter()) {
+            let id_str = txt(&item["id"]);
+            if !seen.insert(id_str.clone()) {
+                continue;
+            }
+            let a = loc_list.iter().find(|x| t(&x["id"]) == id_str);
+            let b = inc_list.iter().find(|x| t(&x["id"]) == id_str);
+            if a == b {
+                continue;
+            }
+            let name = b
+                .or(a)
+                .map(|x| txt(&x["name"]))
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| id_str.clone());
+            let summarize = |opt: Option<&V>| match opt {
+                None => "未登録".to_string(),
+                Some(v) => {
+                    if kind == "unit" {
+                        unit_summary(v)
+                    } else {
+                        truck_summary(v)
+                    }
+                }
+            };
+            rows.push(CatalogDiffRow {
+                kind,
+                id: id_str,
+                name,
+                local_summary: summarize(a),
+                incoming_summary: summarize(b),
+            });
+        }
+    }
+    rows
+}
+pub fn merge_catalog_choices(
+    local: &V,
+    incoming: &V,
+    pick_incoming: &HashSet<(String, String)>,
+) -> R<V> {
+    let mut merged = json!({"schema": "loadform-catalog-v1", "trucks": [], "units": []});
+    for (kind, key) in [("unit", "units"), ("truck", "trucks")] {
+        let loc_list = arr(&local[key]);
+        let inc_list = arr(&incoming[key]);
+        let mut seen = HashSet::new();
+        let mut out = vec![];
+        for item in loc_list.iter().chain(inc_list.iter()) {
+            let id_str = txt(&item["id"]);
+            if !seen.insert(id_str.clone()) {
+                continue;
+            }
+            let a = loc_list.iter().find(|x| t(&x["id"]) == id_str);
+            let b = inc_list.iter().find(|x| t(&x["id"]) == id_str);
+            let chosen = if pick_incoming.contains(&(kind.to_string(), id_str)) {
+                b
+            } else {
+                a
+            };
+            if let Some(v) = chosen {
+                out.push(v.clone());
+            }
+        }
+        merged[key] = json!(out);
+    }
+    let validated = load_catalog(merged)?;
+    let mut seen_plates = HashSet::new();
+    for tr in arr(&validated["trucks"]) {
+        for p in registered(tr) {
+            need(
+                seen_plates.insert(plate_key(p)),
+                &format!("車番 {p} が重複しています。どちらの車両を採用するか見直してください"),
+            )?;
+        }
+    }
+    Ok(validated)
+}
 pub fn incorporate(mut s: V, c: V) -> R<V> {
     sync_active_dispatch(&mut s);
     let mut next = c["units"].clone();
@@ -1865,5 +2082,81 @@ mod tests {
         assert!(arr(&ret["venue_layout"]["items"])
             .iter()
             .any(|it| t(&it["dispatch_id"]) == ret_d0));
+    }
+    #[test]
+    fn catalog_transfer_fast_forward_conflict_and_merge() {
+        let s = valid(parse(SAMPLE).unwrap()).unwrap();
+        let v1 = load_catalog(catalog(&s)).unwrap();
+        let h1 = catalog_fingerprint(&v1);
+        let m1 = CatalogMeta {
+            edition: 1,
+            updated_at: "2026-12-22T10:00:00+09:00".into(),
+            device_id: "pc01".into(),
+            device_name: "事務所PC".into(),
+            lineage_id: "lin01".into(),
+            content_hash: h1.clone(),
+            ancestors: vec![],
+        };
+        assert_eq!(
+            classify_catalog_transfer(None, &v1, &m1),
+            CatalogRelation::Initial
+        );
+        assert_eq!(
+            classify_catalog_transfer(Some((&v1, &m1)), &v1, &m1),
+            CatalogRelation::Identical
+        );
+        // iPad advances v1 -> v2 (fast-forward on PC)
+        let mut v2_ipad = v1.clone();
+        v2_ipad["units"][0]["stock"] = json!(15);
+        let h2_ipad = catalog_fingerprint(&v2_ipad);
+        let m2_ipad = CatalogMeta {
+            edition: 2,
+            updated_at: "2026-12-22T11:00:00+09:00".into(),
+            device_id: "ipad01".into(),
+            device_name: "指揮者iPad".into(),
+            lineage_id: "lin01".into(),
+            content_hash: h2_ipad.clone(),
+            ancestors: vec![h1.clone()],
+        };
+        assert_eq!(
+            classify_catalog_transfer(Some((&v1, &m1)), &v2_ipad, &m2_ipad),
+            CatalogRelation::FastForward
+        );
+        assert_eq!(
+            classify_catalog_transfer(Some((&v2_ipad, &m2_ipad)), &v1, &m1),
+            CatalogRelation::Behind
+        );
+        // PC ALSO edits v1 -> v2_pc separately -> CONFLICT!
+        let mut v2_pc = v1.clone();
+        v2_pc["units"][2]["stock"] = json!(18);
+        let h2_pc = catalog_fingerprint(&v2_pc);
+        let m2_pc = CatalogMeta {
+            edition: 2,
+            updated_at: "2026-12-22T11:05:00+09:00".into(),
+            device_id: "pc01".into(),
+            device_name: "事務所PC".into(),
+            lineage_id: "lin01".into(),
+            content_hash: h2_pc.clone(),
+            ancestors: vec![h1.clone()],
+        };
+        assert_eq!(
+            classify_catalog_transfer(Some((&v2_pc, &m2_pc)), &v2_ipad, &m2_ipad),
+            CatalogRelation::Conflict
+        );
+        let diffs = diff_catalogs(&v2_pc, &v2_ipad);
+        assert_eq!(diffs.len(), 2);
+        // Pick iPad's SP (15) while keeping PC's AMP (18)
+        let mut picks = HashSet::new();
+        picks.insert(("unit".into(), "SP".into()));
+        let merged = merge_catalog_choices(&v2_pc, &v2_ipad, &picks).unwrap();
+        assert_eq!(merged["units"][0]["stock"], 15);
+        assert_eq!(merged["units"][2]["stock"], 18);
+        // Round-trip metadata attachment keeps load_catalog happy
+        let packed = attach_catalog_meta(&merged, &m2_pc);
+        let loaded = load_catalog(packed.clone()).unwrap();
+        assert_eq!(loaded, merged);
+        let meta_back = extract_catalog_meta(&packed, &loaded);
+        assert_eq!(meta_back.device_name, "事務所PC");
+        assert_eq!(meta_back.ancestors, vec![h1]);
     }
 }

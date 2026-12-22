@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub struct FieldState {
+    pub date_ok: String,
     pub staff: String,
     pub gate_id: String,
     pub photo_url: String,
@@ -314,6 +315,18 @@ impl App {
         download(&fname, &serde_json::to_string_pretty(&payload).unwrap())
     }
 
+    pub fn work_date(&self) -> String {
+        if self.relay.server_date.is_empty() {
+            now_parts().0
+        } else {
+            self.relay.server_date.clone()
+        }
+    }
+    pub fn date_pending(&self) -> bool {
+        let today = self.work_date();
+        self.field.date_ok != today
+            && normalized_date(t(&self.s["date"])).is_some_and(|d| d != today)
+    }
     pub fn field_view(&self) -> String {
         let s = &self.s;
         let v = truck(s);
@@ -342,8 +355,9 @@ impl App {
         let date_warn = normalized_date(date_str)
             .filter(|d| *d != today)
             .map(|d| {
+                if !self.date_pending(){return "<p class='date-ok'>✓ 日付の確認完了（指揮者に確認済み）</p>".into()}
                 format!(
-                    "<div class='field-alert' role='alert'><b>⚠ 操作日と予定日が異なります</b><br>予定日：{d} ／ 本日（{date_source}）：{today}。日付・案件の取り違えがないか確認してください。</div>"
+                    "<div class='field-alert' role='alert'><b>⚠ 操作日と予定日が異なります</b><br>予定日：{d} ／ 本日（{date_source}）：{today}。日付が違います。指揮者に確認してから進んでください。<br>{}</div>",btn("fieldDateConfirm","指揮者に確認しました","primary")
                 )
             })
             .unwrap_or_default();
@@ -372,6 +386,16 @@ impl App {
             (true, false) => time_str.to_string(),
             (false, false) => format!("{date_str}　{time_str}"),
         };
+        let plate_changed = self.staff_session()
+            && self
+                .relay
+                .changed_trucks
+                .contains(&dispatch_id(&self.s).to_owned());
+        let plate_changed_badge = if plate_changed {
+            format!(" <span class='notice'>第{}版で変更</span>", self.relay.edition)
+        } else {
+            String::new()
+        };
         let mut out = format!(
             "{date_warn}<section class='pad field-header'>\
             <div class='field-meta-grid'>\
@@ -379,19 +403,27 @@ impl App {
               <div><small>フェス名称</small><b>{}</b></div>\
               <div><small>会場名称・住所</small><b>{}</b></div>\
               <div><small>運搬チーム名（作業指揮者）</small><b>{}</b></div>\
-              <div class='field-plate-box'><small>運搬用トラック車番（フル表記）</small><div class='plate-hero'>{}</div><small>{} · {}搬入出</small></div>\
+              <div class='field-plate-box {}'><small>運搬用トラック車番（フル表記）{plate_changed_badge}</small><div class='plate-hero'>{}</div><small>{} · {}搬入出</small></div>\
             </div>\
             </section>",
             esc(&datetime_label),
             e(&s["name"]),
             esc(&place_text),
             esc(&team_label),
+            if plate_changed { "changed-truck" } else { "" },
             format_plate_html(active_plate(&self.s)),
             e(&v["name"]),
             e(&s["entry"])
         );
 
+        if self.field_master {
+            out+="<p class='hint-box'>指揮者は画面上部でスタッフの進捗を確認できます。作業の記録にはスタッフ用の現場リンクを使ってください。</p>";
+            return out;
+        }
         out += &self.sync_status();
+        if self.staff_session() {
+            out+="<p class='hint-box'>チェックは1点ずつ自動送信されます。間違えたらもう一度押して取り消せます。最後に全数を確認し、漏れがあれば一覧を表示、揃っていれば完了を送信します。</p>";
+        }
         // Step 1: Staff + Plate Photo Verification Gate
         out += "<section class='pad field-gate'>";
         if self.field.plate_verified {
@@ -515,15 +547,16 @@ impl App {
                 continue;
             }
             let u = &a[idx];
-            let bx = planning::box_for(self.current(), idx);
+
             let meta = self.field.checked_meta[phase]
                 .get(&idx)
-                .map(|(st, tm)| format!("済（{st}・{tm}）"))
+                .map(|(st, tm)| format!("済（{st}・{}）", tm.get(11..16).unwrap_or(tm)))
                 .unwrap_or_else(|| "未チェック".into());
-            out += &format!(
+            out +=
+                &format!(
                 "<button type='button' data-do='fieldToggle:{idx}' class='field-check-row {}' {}>\
                   <span class='check-mark'>{}</span>\
-                  <span class='check-body'><b>{}. {}　{}</b><small>X {} / Y {} mm・{}°・{} kg {}</small></span>\
+                  <span class='check-body'><b>{}. {}　{}</b><small>{} kg {}</small></span>\
                   <span class='check-state'>{}</span>\
                 </button>",
                 if done { "checked" } else { "" },
@@ -532,9 +565,6 @@ impl App {
                 pos + 1,
                 e(&u["key"]),
                 e(&u["name"]),
-                bx["x"],
-                bx["y"],
-                90 * n(&bx["r"]),
                 kg(n(&u["g"])),
                 e(&u["notes"]),
                 esc(&meta)
@@ -546,12 +576,26 @@ impl App {
             "<div class='apply-bar'>\
               {}\
               {}\
-              <small>チェック記録 {} 件</small>\
             </div>\
             </section>",
-            btn("fieldComplete", "完了確認（載せ忘れチェック）", "primary"),
-            b("fieldExport", "進捗 JSON を出力"),
-            self.field.events.len()
+            btn(
+                "fieldComplete",
+                if self.staff_session() {
+                    "全数を確認して完了を送信"
+                } else {
+                    "全数を確認する"
+                },
+                if self.field.plate_verified && remaining == 0 && !self.field.completed[phase] {
+                    "primary"
+                } else {
+                    ""
+                }
+            ),
+            if self.viewer_only {
+                String::new()
+            } else {
+                b("fieldExport", "進捗を出力")
+            }
         );
 
         out

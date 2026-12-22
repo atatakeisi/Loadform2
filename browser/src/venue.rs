@@ -6,10 +6,10 @@ use web_sys::PointerEvent;
 const TRUCK_COLORS: [(&str, &str); 6] = [
     ("#146346", "#e6f7ef"),
     ("#1d4ed8", "#e8f0fe"),
-    ("#b45309", "#fef3dc"),
-    ("#7c3aed", "#f1eafe"),
+    ("#66518c", "#f3ecfa"),
+    ("#526117", "#f4f8dc"),
     ("#0e7490", "#e6f7fa"),
-    ("#be123c", "#ffe8ee"),
+    ("#475569", "#eff3f7"),
 ];
 
 const ZONE_PRESETS: [(&str, &str, i64, i64, i64); 7] = [
@@ -69,7 +69,7 @@ impl Default for VenueState {
     }
 }
 
-fn truck_color(idx: usize) -> (&'static str, &'static str) {
+pub(crate) fn truck_color(idx: usize) -> (&'static str, &'static str) {
     TRUCK_COLORS[idx % TRUCK_COLORS.len()]
 }
 

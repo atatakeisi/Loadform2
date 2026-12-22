@@ -337,12 +337,17 @@ impl App {
         } else {
             ""
         };
+        let web_key_note = if !is_master_app() {
+            "<div class='prep-key-note'><strong>発行前の準備（Web版 PC・iPad）：</strong>この端末から初めてスタッフへ指示を送る（発行する）には、管理者から受け取った「発行キーファイル」または発行キーの貼り付けが必要です。事前にこの端末へ用意しておいてください（LINE 等では送らないでください）。</div>"
+        } else {
+            ""
+        };
         format!("<section class='pad'><div class='bar'><h2>フェスの基本情報 <small class='pick-required'>全項目必須</small></h2><div class='tools'>{}{}</div></div><div class='form pick-info'>{form}</div></section>
         <section class='pick-stock'><details class='pick-list'><summary>在庫から機材を選ぶ <span id='pickCount'></span></summary><div class='bar pad'><p>使う機材をオンにして、在庫内で必要数を指定します。</p><input name='pickFilter' type='search' placeholder='機材名・ID で絞り込み' aria-label='機材を絞り込む'></div>
         {}</details><div class='pick-chosen' id='chosenGear'></div></section>
         <section class='pick-stock'><details class='pick-fleet'><summary>トラックを選ぶ <span id='pickTruckCount'></span></summary><div class='pad'><p>登録車番を選びます。追加の機材は点数の少ない号車から仮配分し、手順4で積載を検証します。</p><div class='pick-cars'>{cars}</div></div></details><div class='pick-chosen' id='chosenCars'></div></section>
         <div class='bar pick-source'><span>{}　{updates}</span>{}</div>
-        <div class='pick-action'><div aria-live='polite'><strong id='pickTotal'></strong><div id='pickHint'></div></div>{}</div>",
+        <div class='pick-action'><div aria-live='polite'><strong id='pickTotal'></strong><div id='pickHint'></div></div>{}</div>{web_key_note}",
         b("festival","新しいフェス"),b("duplicate","複製"),table("使用|機材名・登録寸法|保有在庫|必要数|在庫残",rows),
         if let Some(v)=s["catalog_edition"].as_u64(){format!("案件で使用中の元表　第{v}版")}else{"案件に保存された元表".into()},
         if self.confirmed_catalog.is_some() && !updates.is_empty(){b("catalogImport","確定済みの元表を取り込む")}else{String::new()},btn("stageSelection","選出を確定して会場設置へ →","primary"))
@@ -684,7 +689,7 @@ impl App {
                     format!("<button data-do='page:{page}' {state}>{title}</button>")
                 })
                 .collect::<String>();
-            return format!("{home}<nav class='catalog-nav' aria-label='元表の切り替え'>{tabs}</nav><a class='help-link' href='manual.html#catalog-guide' target='_blank' rel='noopener'>元表の使い方 ↗</a>");
+            return format!("{home}<strong>① 元表管理</strong><nav class='catalog-nav' aria-label='元表の切り替え'>{tabs}</nav><a class='help-link' href='manual.html#catalog-guide' target='_blank' rel='noopener'>元表の使い方 ↗</a>");
         }
         let current = match self.page {
             10 => 2,

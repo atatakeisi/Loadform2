@@ -1,59 +1,59 @@
 <section class="pad storage-guide">
-  <h2>保存の仕組みとケース別の使い分け</h2>
-  <p class="storage-lead">案件の保存先はブラウザ内（IndexedDB）です。Mac アプリはローカルフォルダにも記録します。現場への発行・改訂反映では中継に案件が送信されますが、通常の保存だけでは<strong>端末やブラウザをまたぐ自動同期はできません</strong>。</p>
+  <h2>保存の仕組みと端末ごとの使い分け</h2>
+  <p class="storage-lead">案件と元表の保存先は、この端末のブラウザ内です（Mac アプリは「書類 / Loadform2」フォルダにも記録します）。スタッフへ指示を送るときだけ中継へ届きますが、通常の保存だけでは<strong>別の端末や別ブラウザへ自動同期されません</strong>。</p>
   <figure class="storage-diagram">
-    <svg viewBox="0 0 680 190" role="img" aria-label="保存の仕組みの図解。今の端末のブラウザ内 IndexedDB に案件・マスター・配置が一斉保存され、サーバーへ外部送信も他端末への自動同期もされません。別端末へ移すときは完全 JSON 出力と JSON 復元を使います。">
+    <svg viewBox="0 0 680 190" role="img" aria-label="保存の仕組みの図解。今の端末のブラウザ内に案件・元表・配置が一斉保存され、外部サーバーへ自動同期されません。別端末へ移すときは元表の移行や案件バックアップを使います。">
       <rect x="12" y="16" width="212" height="158" rx="10" fill="#eef5ff" stroke="#8fb3e8" stroke-width="1.5"/>
-      <rect x="24" y="28" width="188" height="28" rx="6" fill="#2259a1"/>
+      <rect x="24" y="28" width="188" height="28" rx="6" fill="#13233e"/>
       <text x="118" y="47" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="700">今の端末・ブラウザ</text>
       <text x="118" y="72" text-anchor="middle" fill="#425470" font-size="11">例：PC の Chrome</text>
       <rect x="26" y="82" width="184" height="56" rx="7" fill="#ffffff" stroke="#a6c1ea" stroke-width="1.2"/>
-      <text x="118" y="103" text-anchor="middle" fill="#183b7a" font-size="11.5" font-weight="700">ブラウザ内保存 (IndexedDB)</text>
-      <text x="118" y="123" text-anchor="middle" fill="#425470" font-size="10.5">案件＋マスター＋配置を一斉保存</text>
+      <text x="118" y="103" text-anchor="middle" fill="#13233e" font-size="11.5" font-weight="700">このブラウザ内に保存</text>
+      <text x="118" y="123" text-anchor="middle" fill="#425470" font-size="10.5">案件＋元表＋配置をまとめて記録</text>
       <rect x="44" y="146" width="148" height="20" rx="10" fill="#dff5ef"/>
-      <text x="118" y="160" text-anchor="middle" fill="#087569" font-size="10.5" font-weight="700">サーバーへ外部送信なし</text>
+      <text x="118" y="160" text-anchor="middle" fill="#105340" font-size="10.5" font-weight="700">保存だけでは外部送信なし</text>
 
-      <path d="M234 52 H446" stroke="#c53636" stroke-width="2" stroke-dasharray="6 5"/>
+      <path d="M234 52 H446" stroke="#ba2628" stroke-width="2" stroke-dasharray="6 5"/>
       <rect x="264" y="38" width="152" height="26" rx="13" fill="#ffe9e7" stroke="#e39a95" stroke-width="1.2"/>
-      <text x="340" y="55" text-anchor="middle" fill="#b72a30" font-size="12" font-weight="700">✕ 自動同期されない</text>
-      <text x="340" y="80" text-anchor="middle" fill="#7a3338" font-size="10.5">同じアカウントでも引き継ぎ不可</text>
+      <text x="340" y="55" text-anchor="middle" fill="#ba2628" font-size="12" font-weight="700">✕ 自動同期されない</text>
+      <text x="340" y="80" text-anchor="middle" fill="#7a3338" font-size="10.5">同じアカウントでも自動移行不可</text>
 
-      <path d="M234 134 H442 m-8 -6 8 6 -8 6" fill="none" stroke="#087569" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-      <rect x="258" y="104" width="164" height="24" rx="6" fill="#087569"/>
-      <text x="340" y="120" text-anchor="middle" fill="#ffffff" font-size="11.5" font-weight="700">完全 JSON 出力 → 復元</text>
-      <text x="340" y="155" text-anchor="middle" fill="#0b5e54" font-size="10.5">AirDrop・Drive 等で受け渡し</text>
+      <path d="M234 134 H442 m-8 -6 8 6 -8 6" fill="none" stroke="#105340" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="252" y="104" width="176" height="24" rx="6" fill="#105340"/>
+      <text x="340" y="120" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">元表を移す ／ 案件バックアップ</text>
+      <text x="340" y="155" text-anchor="middle" fill="#105340" font-size="10.5">AirDrop・ファイル等で受け渡し</text>
 
       <rect x="456" y="16" width="212" height="158" rx="10" fill="#f5f7fb" stroke="#bcc7d9" stroke-width="1.5"/>
       <rect x="468" y="28" width="188" height="28" rx="6" fill="#485c78"/>
       <text x="562" y="47" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="700">別の端末・別ブラウザ</text>
-      <text x="562" y="72" text-anchor="middle" fill="#425470" font-size="11">例：iPad / Safari / 他人の PC</text>
+      <text x="562" y="72" text-anchor="middle" fill="#425470" font-size="11">例：iPad / Safari / 別の PC</text>
       <rect x="470" y="82" width="184" height="56" rx="7" fill="#ffffff" stroke="#ccd6e4" stroke-width="1.2"/>
-      <text x="562" y="103" text-anchor="middle" fill="#2d3f59" font-size="12" font-weight="700">初期状態は架空デモのみ</text>
-      <text x="562" y="123" text-anchor="middle" fill="#425470" font-size="10.5">JSON 復元で同じ案を再現</text>
+      <text x="562" y="103" text-anchor="middle" fill="#2d3f59" font-size="12" font-weight="700">初期状態は架空の見本のみ</text>
+      <text x="562" y="123" text-anchor="middle" fill="#425470" font-size="10.5">受け取り操作で同じ内容を再現</text>
       <rect x="480" y="146" width="164" height="20" rx="10" fill="#e9eff8"/>
       <text x="562" y="160" text-anchor="middle" fill="#38527a" font-size="10.5" font-weight="700">別端末には自動で残らない</text>
     </svg>
   </figure>
   <div class="storage-cases">
     <div class="case-local">
-      <h3>① 自分の PC で続けて使う</h3>
-      <p>同じ端末・同じブラウザ（例：PC の Chrome）なら「保存」で履歴が残り、「保存・履歴」から過去版を開き直せます。再読込直後は初期デモが開きます。</p>
-      <small>同じ PC でも別ブラウザ（Chrome ⇔ Safari）や別プロファイルとは履歴が分かれます。</small>
+      <h3>① 同じ PC・iPad で続けて使う</h3>
+      <p>同じ端末・同じブラウザ（例：PC の Chrome）なら「保存」で履歴が残り、「保存・履歴」から過去版を開き直せます。</p>
+      <small>同じ端末でも別ブラウザ（Chrome ⇔ Safari）や別プロファイルとは履歴が分かれます。</small>
     </div>
     <div class="case-move">
-      <h3>② iPad・別端末へ移す／他の人へ渡す</h3>
-      <p>同じ Google / Apple アカウントで開いても自動同期はされません。送る側で<strong>「完全 JSON 出力」</strong>し、AirDrop やクラウド等で渡して受ける側で<strong>「JSON 復元」</strong>を使います。</p>
-      <small>CSV 出力だけでは案件条件や配置・取っ手設定を完全復元できません。</small>
+      <h3>② PC と iPad を切り替える・別端末へ移す</h3>
+      <p>同じアカウントで開いても自動同期はされません。元表を移すときは「① 元表管理」の<strong>「元表を別の端末へ移す」→「別の端末の元表を受け取る」</strong>を使います。案件の指揮権を現場へ移すときは「現場へ引き継ぐ」コードを使ってください。</p>
+      <small>案件データの控えを残すときは下の「管理者用バックアップ・復旧」を使います。</small>
     </div>
     <div class="case-shared">
-      <h3>③ 共用 PC・他の人が使う場合</h3>
-      <p>別の人の端末やブラウザからはあなたの保存データは一切見えません。ただし<strong>同じ PC の同じブラウザを複数人で共用</strong>すると、保存履歴がそのまま残って見えます。</p>
-      <small>共用 PC では終了時に「この版を削除」するか、最初からシークレットウィンドウをご利用ください。</small>
+      <h3>③ 共用 PC で使う場合</h3>
+      <p>別の人の端末やブラウザからはあなたの保存データは見えません。ただし<strong>同じ PC の同じブラウザを複数人で共用</strong>すると、保存履歴がそのまま残って見えます。</p>
+      <small>共用 PC では終了時に「この版を削除」するか、シークレットウィンドウをご利用ください。</small>
     </div>
     <div class="case-caution">
-      <h3>④ iPad 保管・データ消去・旧版共有</h3>
-      <p>iPad のブラウザ（WebKit）は長期間アクセスがないと OS の仕様で保存データが自動消去されることがあります。大切な案件・マスターは<strong>「完全 JSON 出力」</strong>でファイル保管してください。</p>
-      <small>同じホスト上の旧版と保存履歴は共通です。片方で削除するともう片方からも消えます。</small>
+      <h3>④ iPad での長期保管の注意</h3>
+      <p>iPad のブラウザは長期間アクセスがないと OS の仕様で保存データが消えることがあります。大切な元表や案件は、ファイルへ書き出して保管しておいてください。</p>
+      <small>同じアドレスの旧版と保存履歴は共通です。片方で削除するともう片方からも消えます。</small>
     </div>
   </div>
 </section>

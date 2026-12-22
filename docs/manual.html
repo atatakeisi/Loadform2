@@ -4,223 +4,281 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Loadform 2 全体運用マニュアル（1枚説明書）</title>
+<title>Loadform 2 スタートガイド｜MacがなくてもWebで始められます</title>
 <style>
 :root {
   --ink: #14223a;
-  --muted: #52637c;
-  --bg: #f3f6fb;
+  --muted: #4b5d76;
+  --bg: #f4f7fb;
   --card: #ffffff;
-  --line: #d8e2ef;
-  --navy: #112038;
-  --blue: #1f54d8;
-  --blue-bg: #eef4ff;
-  --green: #116649;
-  --green-bg: #e9f9f2;
-  --amber: #a85506;
-  --amber-bg: #fff6e5;
-  --purple: #6436b0;
-  --purple-bg: #f5f0ff;
-  --teal: #0c6b78;
-  --teal-bg: #e9f7f9;
-  --red: #b5262b;
-  --red-bg: #fff0f0;
+  --line: #d4dfed;
+  /* App role colors */
+  --role-catalog: #105340;
+  --role-catalog-bg: #eef8f4;
+  --role-office: #13233e;
+  --role-office-bg: #eef3fb;
+  --role-field: #593483;
+  --role-field-bg: #f5effc;
+  --role-staff: #086568;
+  --role-staff-bg: #edf8f8;
+  /* App state colors */
+  --act-blue: #2256cf;
+  --act-blue-dark: #1844ad;
+  --state-ok: #116649;
+  --state-ok-bg: #eaf8f1;
+  --state-warn: #b65805;
+  --state-warn-bg: #fff6e6;
+  --state-danger: #ba2628;
+  --state-danger-bg: #fff1f1;
+  --state-muted: #526175;
 }
 * { box-sizing: border-box; }
+html { scroll-padding-top: 16px; }
 body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 14.5px/1.7 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+  font: 14.5px/1.68 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
 }
-a { color: var(--blue); text-decoration: none; }
+a { color: var(--act-blue); text-decoration: none; }
 a:hover { text-decoration: underline; }
 .wrap {
   max-width: 1120px;
   margin: 0 auto;
-  padding: 20px clamp(14px, 3vw, 28px) 44px;
+  padding: 16px clamp(14px, 3vw, 26px) 44px;
+  overflow-wrap: anywhere;
 }
 
-/* Hero */
+/* First-screen onboarding hero */
 .hero {
-  background: linear-gradient(135deg, #0f1e36 0%, #1a3560 100%);
+  background: linear-gradient(135deg, #13233e 0%, #1d3966 100%);
   color: #ffffff;
-  border-radius: 18px;
-  padding: 24px 26px;
-  box-shadow: 0 8px 24px #0f1e3624;
+  border-radius: 16px;
+  padding: 20px 24px 18px;
+  box-shadow: 0 8px 24px #13233e24;
 }
-.hero-top {
+.hero-kicker {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px 18px;
+  gap: 8px 14px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  color: #d6e4fa;
+}
+.hero-kicker strong {
+  color: #ffffff;
+  font-size: 13.5px;
+  letter-spacing: 0.01em;
+}
+.hero-kicker-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.hero-kicker-links a {
+  color: #dce8ff;
+  font-weight: 700;
+  font-size: 12.5px;
 }
 .hero h1 {
   margin: 0;
-  font-size: clamp(22px, 3.2vw, 30px);
+  font-size: clamp(22px, 3.2vw, 31px);
+  line-height: 1.28;
   letter-spacing: -0.02em;
-  line-height: 1.3;
 }
-.hero-sub {
-  margin: 6px 0 0;
-  color: #cfdcf2;
-  font-size: 13.5px;
+.hero-lead {
+  margin: 8px 0 0;
+  font-size: 15px;
+  color: #e4eefc;
+  max-width: 78ch;
 }
-.hero-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
-}
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-  background: #ffffff1f;
-  color: #f0f6ff;
-  border: 1px solid #ffffff33;
-}
-.badge-warn {
-  background: #ffb0202e;
-  color: #ffe3a8;
-  border-color: #f6b73c88;
-}
-.hero-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.hero-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  border-radius: 9px;
-  font-size: 13px;
-  font-weight: 700;
-  background: #ffffff;
-  color: #13294d;
-  border: none;
-  cursor: pointer;
-  text-decoration: none;
-}
-.hero-btn:hover { background: #e8f0ff; text-decoration: none; }
-.hero-btn-ghost {
-  background: #ffffff1a;
-  color: #ffffff;
-  border: 1px solid #ffffff44;
-}
-.hero-btn-ghost:hover { background: #ffffff2e; color: #ffffff; }
-
-/* URL Access Cards */
-.url-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 14px;
-  margin-top: 18px;
-}
-.url-card {
-  background: var(--card);
-  border: 1.5px solid var(--line);
-  border-top: 5px solid var(--tone, var(--blue));
-  border-radius: 14px;
-  padding: 16px 18px;
-  box-shadow: 0 3px 10px #14223a0a;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.url-card-mac { --tone: #1d4ed8; }
-.url-card-web { --tone: #116649; }
-.url-card h2 {
-  margin: 0;
-  font-size: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.role-tag {
-  font-size: 11px;
-  font-weight: 800;
-  padding: 3px 9px;
-  border-radius: 999px;
-  color: var(--tone);
-  background: color-mix(in srgb, var(--tone) 12%, white);
-}
-.url-box {
+.hero-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 9px 12px;
-  background: #f5f8fd;
-  border: 1px solid #d5e0f0;
-  border-radius: 9px;
-  font-size: 13px;
-  word-break: break-all;
+  gap: 10px 12px;
+  margin-top: 15px;
 }
-.url-box a {
-  font-weight: 700;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12.5px;
-}
-.url-note {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-.url-sublinks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-.dl-btn {
+.cta-primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 11px 16px;
+  padding: 12px 22px;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: 15.5px;
   font-weight: 800;
   color: #ffffff;
-  background: linear-gradient(180deg, #275ee8 0%, #1947bd 100%);
-  border: 1px solid #163fa8;
-  border-bottom: 3px solid #102e7d;
-  box-shadow: 0 3px 8px #1947bd2b;
+  background: var(--act-blue);
+  border: 2px solid #4e7df0;
+  box-shadow: 0 4px 14px #0b1c4844;
   text-decoration: none;
 }
-.dl-btn:hover {
-  background: linear-gradient(180deg, #1f53d6 0%, #133ba3 100%);
+.cta-primary:hover {
+  background: var(--act-blue-dark);
   color: #ffffff;
   text-decoration: none;
 }
-.dl-btn-web {
-  background: linear-gradient(180deg, #17805c 0%, #0f5f43 100%);
-  border-color: #0d523a;
-  border-bottom-color: #083b29;
-  box-shadow: 0 3px 8px #0f5f432b;
+.cta-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 11px 18px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  background: #ffffff;
+  border: 1.5px solid #cbd7e8;
+  text-decoration: none;
 }
-.dl-btn-web:hover {
-  background: linear-gradient(180deg, #136f4f 0%, #0b4d36 100%);
+.cta-secondary:hover {
+  background: #eef3fb;
+  color: var(--ink);
+  text-decoration: none;
 }
+.try-strip {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #ffffff17;
+  border: 1px solid #ffffff2e;
+  font-size: 12.5px;
+  color: #eef4ff;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.try-strip b { color: #ffffff; }
+.try-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #ffffff22;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 12px;
+}
+.proto-bar {
+  margin-top: 12px;
+  padding: 9px 13px;
+  border-radius: 10px;
+  background: var(--state-danger-bg);
+  border: 1.5px solid #e6a2a3;
+  border-left: 6px solid var(--state-danger);
+  color: #7d191b;
+  font-size: 13px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+}
+.proto-bar strong { color: var(--state-danger); }
+.proto-bar a { color: #8c191b; font-weight: 700; text-decoration: underline; }
 
-/* Section container */
+/* Role cards — exact app role colors */
+.roles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.role-card {
+  background: var(--card);
+  border: 1.5px solid color-mix(in srgb, var(--tone) 32%, white);
+  border-top: 6px solid var(--tone);
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  box-shadow: 0 2px 8px #13233e0a;
+}
+.role-office { --tone: var(--role-office); --wash: var(--role-office-bg); }
+.role-field  { --tone: var(--role-field);  --wash: var(--role-field-bg); }
+.role-staff  { --tone: var(--role-staff);  --wash: var(--role-staff-bg); }
+.role-pill {
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #ffffff;
+  background: var(--tone);
+}
+.role-card h2 {
+  margin: 0;
+  font-size: 16.5px;
+  line-height: 1.32;
+  color: var(--tone);
+}
+.role-card p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.role-meta {
+  margin-top: auto;
+  padding-top: 6px;
+  border-top: 1px dashed #dce4f0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.role-meta a { font-weight: 700; color: var(--tone); }
+
+/* 3 things to know before starting */
+.prep-sec {
+  margin-top: 16px;
+  background: var(--card);
+  border: 1.5px solid #e7c797;
+  border-left: 6px solid var(--state-warn);
+  border-radius: 14px;
+  padding: 16px 20px;
+}
+.prep-sec h2 {
+  margin: 0 0 10px;
+  font-size: 17px;
+  color: #824004;
+}
+.prep-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.prep-item {
+  background: var(--state-warn-bg);
+  border: 1px solid #efd3a6;
+  border-radius: 10px;
+  padding: 11px 13px;
+  font-size: 13px;
+}
+.prep-item-danger {
+  background: var(--state-danger-bg);
+  border-color: #e9b2b3;
+}
+.prep-item b {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13.5px;
+  color: #7c3b03;
+}
+.prep-item-danger b { color: var(--state-danger); }
+.prep-item p { margin: 0; color: var(--ink); }
+
+/* Generic sections */
 .sec {
-  margin-top: 20px;
+  margin-top: 18px;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 16px;
-  padding: 20px 22px;
-  box-shadow: 0 2px 8px #14223a07;
+  padding: 18px 22px;
+  box-shadow: 0 2px 8px #13233e08;
 }
 .sec-head {
   display: flex;
@@ -235,29 +293,14 @@ a:hover { text-decoration: underline; }
 .sec-head h2 {
   margin: 0;
   font-size: 18px;
-  color: var(--navy);
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-.sec-num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--navy);
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 800;
+  color: var(--role-office);
 }
 .sec-lead {
   font-size: 12.5px;
   color: var(--muted);
 }
 
-/* Diagram */
+/* Diagram box */
 .diagram-box {
   background: #f8fbff;
   border: 1px solid #dce6f5;
@@ -273,64 +316,74 @@ a:hover { text-decoration: underline; }
   font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
 }
 
-/* 5-step Master flow */
-.steps {
+/* Day-in-the-field timeline cards */
+.day-stages {
   display: grid;
-  gap: 12px;
+  gap: 10px;
+  margin-top: 14px;
 }
-.step {
-  display: grid;
-  grid-template-columns: 170px minmax(0, 1fr);
-  gap: 14px;
-  border: 1.5px solid color-mix(in srgb, var(--tone) 26%, white);
-  border-left: 7px solid var(--tone);
+.stage {
+  border: 1.5px solid color-mix(in srgb, var(--tone) 28%, white);
+  border-left: 6px solid var(--tone);
   background: var(--wash);
   border-radius: 12px;
-  padding: 14px 16px;
+  padding: 13px 16px;
   break-inside: avoid;
 }
-.step-1 { --tone: #1d4ed8; --wash: #f4f8ff; }
-.step-2 { --tone: #0c6b78; --wash: #f1fbfc; }
-.step-3 { --tone: #6436b0; --wash: #f8f5ff; }
-.step-4 { --tone: #116649; --wash: #f1fbf6; }
-.step-5 { --tone: #a85506; --wash: #fffaf0; }
-.step-left {
+.stage-office  { --tone: var(--role-office);  --wash: #f5f8fd; }
+.stage-catalog { --tone: var(--role-catalog); --wash: #f2faf6; }
+.stage-staff   { --tone: var(--role-staff);   --wash: #f1fafa; }
+.stage-field   { --tone: var(--role-field);   --wash: #f8f4fd; }
+.stage-head {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 6px;
 }
-.step-no {
-  font-size: 11.5px;
-  font-weight: 800;
-  color: var(--tone);
-  letter-spacing: 0.04em;
-}
-.step-name {
-  font-size: 16px;
-  font-weight: 800;
-  color: var(--navy);
-  line-height: 1.3;
-}
-.step-tab {
-  display: inline-block;
-  align-self: flex-start;
-  margin-top: 4px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 11.5px;
-  font-weight: 700;
+.stage-num {
+  padding: 2px 9px;
+  border-radius: 999px;
   background: var(--tone);
   color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 800;
 }
-.step-body ul {
+.stage-who {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--tone);
+}
+.stage h3 {
   margin: 0;
-  padding-left: 18px;
+  font-size: 16px;
+  color: var(--ink);
 }
-.step-body li {
-  margin-bottom: 5px;
+.stage > p {
+  margin: 4px 0 8px;
   font-size: 13.5px;
 }
-.step-body li:last-child { margin-bottom: 0; }
+.stage-detail {
+  margin-top: 8px;
+  background: #ffffff;
+  border: 1px solid color-mix(in srgb, var(--tone) 26%, #d9e2ef);
+  border-radius: 9px;
+  padding: 8px 12px;
+}
+.stage-detail summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--tone);
+}
+.stage-detail[open] summary { margin-bottom: 8px; }
+.stage-detail ol, .stage-detail ul {
+  margin: 0;
+  padding-left: 1.4em;
+  font-size: 13px;
+}
+.stage-detail li { margin-bottom: 5px; }
+.stage-detail p { margin: 6px 0; font-size: 13px; }
 .btn-chip {
   display: inline-block;
   padding: 1px 7px;
@@ -338,99 +391,94 @@ a:hover { text-decoration: underline; }
   font-size: 12px;
   font-weight: 700;
   background: #ffffff;
-  border: 1px solid color-mix(in srgb, var(--tone) 45%, #cbd5e1);
-  color: var(--navy);
+  border: 1px solid #bac8dc;
+  color: var(--ink);
   white-space: nowrap;
 }
-.sub-steps {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-  gap: 8px;
-  margin-top: 8px;
+
+/* Catalog guide section (green role color) */
+.sec-catalog {
+  border-top: 5px solid var(--role-catalog);
 }
-.sub-card {
-  background: #ffffff;
-  border: 1px solid #e7d7be;
+.sec-catalog .sec-head h2 { color: var(--role-catalog); }
+.example {
+  background: var(--role-catalog-bg);
+  border-left: 4px solid var(--role-catalog);
+  border-radius: 6px;
+  padding: 10px 14px;
+  margin: 10px 0 12px;
+  font-size: 13.5px;
+}
+.catalog-shots {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 12px 0;
+}
+.catalog-shots figure { margin: 0; min-width: 0; break-inside: avoid; }
+.catalog-shots img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid #b3d3c9;
   border-radius: 8px;
-  padding: 8px 10px;
+}
+.catalog-shots figcaption {
+  font-size: 12px;
+  margin-top: 4px;
+  color: #27554a;
+}
+
+/* Color legend */
+.color-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: #f8fafd;
+  border: 1px solid var(--line);
+  border-radius: 10px;
   font-size: 12.5px;
 }
-.sub-card b {
-  display: block;
-  color: #8f4700;
-  font-size: 12px;
-  margin-bottom: 2px;
+.swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+}
+.dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  display: inline-block;
+  flex: none;
 }
 
-/* Viewer flow */
-.viewer-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
+/* Collapsible optional / technical sections */
+details.fold {
+  margin-top: 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px 18px;
 }
-.v-card {
-  background: #f4fbf8;
-  border: 1.5px solid #bfe4d5;
-  border-top: 4px solid #116649;
-  border-radius: 12px;
-  padding: 13px 14px;
-  break-inside: avoid;
+details.fold summary {
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--role-office);
 }
-.v-card b {
-  display: block;
-  color: #0d523a;
-  font-size: 14px;
-  margin-bottom: 5px;
+details.fold[open] summary {
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid #e5ecf5;
 }
-.v-card p {
-  margin: 0;
-  font-size: 13px;
-  color: #264038;
-}
-.lock-note {
-  margin-top: 12px;
-  padding: 10px 14px;
-  border-radius: 9px;
-  background: #eef4ff;
-  border-left: 5px solid var(--blue);
-  font-size: 13px;
-  color: #1b3668;
-}
-
-/* Master control 3-col */
-.ctl-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-  gap: 14px;
-}
-.ctl-card {
-  border: 1.5px solid var(--line);
-  border-top: 5px solid var(--tone);
-  background: #fafcff;
-  border-radius: 12px;
-  padding: 14px 16px;
-  break-inside: avoid;
-}
-.ctl-card h3 {
-  margin: 0 0 8px;
-  font-size: 15px;
-  color: var(--tone);
-}
-.ctl-card ol, .ctl-card ul {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 13px;
-}
-.ctl-card li { margin-bottom: 5px; }
-.ctl-update { --tone: #1d4ed8; }
-.ctl-sync { --tone: #116649; }
-.ctl-return { --tone: #6436b0; }
-
-/* Storage & Security table */
 .info-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: 14px;
+  margin-top: 12px;
 }
 table {
   width: 100%;
@@ -447,7 +495,6 @@ th {
   background: #f5f8fc;
   color: #465872;
   font-size: 12px;
-  white-space: nowrap;
 }
 code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -457,393 +504,442 @@ code {
   border-radius: 4px;
   color: #163366;
 }
-.caution {
-  margin-top: 14px;
+.mac-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
   padding: 12px 14px;
+  background: #f5f8fd;
+  border: 1px solid #d2dff2;
   border-radius: 10px;
-  border: 1px solid #efc68c;
-  border-left: 5px solid #bc6800;
-  background: #fff8eb;
-  font-size: 12.5px;
-  color: #5e3b05;
+  margin-bottom: 10px;
 }
-.caution b { color: #8c4c00; }
-
+.old-note {
+  padding: 10px 13px;
+  background: var(--state-warn-bg);
+  border: 1px solid #ecc992;
+  border-left: 5px solid var(--state-warn);
+  border-radius: 8px;
+  font-size: 13px;
+  color: #6b3804;
+}
 footer {
-  margin-top: 20px;
+  margin-top: 22px;
   text-align: center;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted);
 }
 
-@media (max-width: 720px) {
-  .step { grid-template-columns: 1fr; gap: 8px; }
-  .hero { padding: 18px; }
+@media (max-width: 820px) {
+  .roles, .prep-grid, .catalog-shots { grid-template-columns: minmax(0, 1fr); }
+  .hero { padding: 16px 16px 14px; }
   .sec { padding: 15px; }
 }
 @media print {
   body { background: #ffffff; font-size: 11px; line-height: 1.5; }
   .wrap { max-width: none; padding: 0; }
-  .hero-tools { display: none; }
-  .hero { box-shadow: none; padding: 14px 16px; border-radius: 10px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .sec, .url-card { box-shadow: none; margin-top: 12px; padding: 12px 14px; break-inside: avoid; }
+  .hero { box-shadow: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .sec, .role-card, .prep-sec { box-shadow: none; break-inside: avoid; }
   .diagram-box svg { min-width: 0; }
-  a[href]::after { content: ""; }
 }
 </style>
 </head>
 <body>
 <div class="wrap">
 
-  <!-- HERO -->
+  <!-- FIRST SCREEN: ONBOARDING HERO -->
   <header class="hero">
-    <div class="hero-top">
-      <div>
-        <h1>Loadform 2 全体運用マニュアル（1枚説明書）</h1>
-        <p class="hero-sub">Mac マスターアプリによる初期データ登録 → フェス搬入計画 → Web 子機への指示書送信 → 当日の改訂・進捗・撤収コントロール</p>
-        <div class="hero-badges">
-          <span class="badge">Mac マスター版 v0.4.2 対応</span>
-          <span class="badge">Web 子機（iPad / スマホ・閲覧＆チェック専用）</span>
-          <span class="badge">オンデマンド同期・同 URL 改訂対応</span>
-          <span class="badge badge-warn">△ 試作・実運搬不可（机上シミュレーション用）</span>
-        </div>
+    <div class="hero-kicker">
+      <strong>Loadform 2 スタートガイド</strong>
+      <div class="hero-kicker-links">
+        <a href="#day-flow">現場の一日</a>
+        <a href="#catalog-guide">機材・車両の登録</a>
+        <a href="#mac-app">Macアプリ</a>
+        <a href="guide.html#terms">利用条件・免責事項 ↗</a>
       </div>
-      <div class="hero-tools">
-        <a class="hero-btn" href="guide.html">詳細ガイド・免責事項 ↗</a>
-        <a class="hero-btn hero-btn-ghost" href="https://atatakeisi.github.io/Loadform2/" target="_blank" rel="noopener">Web 版を開く ↗</a>
-      </div>
+    </div>
+    <h1>Macがなくても、指揮者はWebで始められます</h1>
+    <p class="hero-lead">
+      PC でも iPad でも、ブラウザだけで「会社で持っている機材と車両の一覧（元表）」の登録、案件の作成、3D 積載確認、スタッフへ指示を送る（発行する）操作まで進められます。
+    </p>
+    <div class="hero-actions">
+      <a class="cta-primary" href="https://atatakeisi.github.io/Loadform2/?office=1" target="_blank" rel="noopener">まず見本で試す →</a>
+      <a class="cta-secondary" href="https://atatakeisi.github.io/Loadform2/" target="_blank" rel="noopener">自分の機材で始める</a>
+    </div>
+    <div class="try-strip" aria-label="最初の一周の流れ">
+      <b>最初の一周（説明を全部読まずに試せます）：</b>
+      <span class="try-chip">1. 見本を開く</span>→
+      <span class="try-chip">2. 機材を3種類登録</span>→
+      <span class="try-chip">3. 架空案件を作る</span>→
+      <span class="try-chip">4. スタッフへ指示を送る</span>→
+      <span class="try-chip">5. 別端末でチェック</span>
     </div>
   </header>
 
-  <!-- ACCESS & DOWNLOAD LINKS -->
-  <section class="url-grid" aria-label="ダウンロードとアクセス URL">
-    <div class="url-card url-card-mac">
-      <h2>Mac 版マスターアプリ（ダウンロード）<span class="role-tag">指揮者用・編集可</span></h2>
-      <a class="dl-btn" href="https://github.com/atatakeisi/Loadform2/releases/download/v0.4.2/Loadform-2-Master-0.4.2-macOS-arm64.zip">⬇ Mac 版マスターアプリ v0.4.2 をダウンロード（.zip）</a>
-      <div class="url-box">
-        <span>直リンク：</span>
-        <a href="https://github.com/atatakeisi/Loadform2/releases/download/v0.4.2/Loadform-2-Master-0.4.2-macOS-arm64.zip">https://github.com/atatakeisi/Loadform2/releases/download/v0.4.2/Loadform-2-Master-0.4.2-macOS-arm64.zip</a>
+  <!-- CONCISE PROTOTYPE & LEGAL NOTICE -->
+  <div class="proto-bar" role="note">
+    <span><strong>△ 試作・実運搬不可：</strong>床置き・直進経路のみの机上シミュレータです。軸重・偏荷重・固縛・法令適合（100kg以上機材の作業指揮者選任等）は判定しません。実運搬の最終判断には使わないでください。</span>
+    <a href="guide.html#terms">法令・免責の詳細を見る ↗</a>
+  </div>
+
+  <!-- 3 ROLE CARDS IN EXACT APP COLORS -->
+  <section class="roles" aria-label="3つの役割">
+    <article class="role-card role-office">
+      <span class="role-pill">濃紺（元表は深緑）</span>
+      <h2>計画を作る指揮者<br><small>（事務所マスター）</small></h2>
+      <p>PC・iPad で会社で持っている機材と車両の一覧（元表）を登録し、案件を作って、スタッフへ指示を出します（発行します）。</p>
+      <div class="role-meta">入口で「事務所で計画を作る」を選びます。 <a href="#case-guide">手順へ ↓</a></div>
+    </article>
+
+    <article class="role-card role-field">
+      <span class="role-pill">紫</span>
+      <h2>現場で受け取る指揮者<br><small>（現場マスター）</small></h2>
+      <p>事務所から指揮を引き継ぎ、当日の車番変更と改訂版の発行を行います。数量・配置は変えません。終わったら事務所へ戻します。</p>
+      <div class="role-meta">入口で「現場指揮者として引き継ぐ」を選びます。 <a href="#handover-guide">手順へ ↓</a></div>
+    </article>
+
+    <article class="role-card role-staff">
+      <span class="role-pill">青緑</span>
+      <h2>スタッフ<br><small>（スタッフ用画面・子機）</small></h2>
+      <p>届いたリンクを開き、車番を確認して 1 点ずつチェックします。閲覧とチェック専用で、計画は変更できません。</p>
+      <div class="role-meta">届いたリンクと確認コードで開きます。 <a href="#staff-guide">手順へ ↓</a></div>
+    </article>
+  </section>
+
+  <!-- 3 THINGS TO KNOW BEFORE STARTING -->
+  <section class="prep-sec" id="before-start" aria-label="始める前に知っておく3つのこと">
+    <h2>始める前に知っておく 3 つのこと</h2>
+    <div class="prep-grid">
+      <div class="prep-item">
+        <b>1. 元表の大元は 1 台に決める</b>
+        <p>PC でも iPad でも「会社で持っている機材と車両の一覧（元表）」を入力できますが、元表は端末ごとに保存され自動で移りません。交互に編集すると分かれるため、大元を 1 台に決め、移すときは「元表を別の端末へ移す」を使ってください。</p>
       </div>
-      <p class="url-note">
-        <strong>対象：</strong>macOS（Apple Silicon / arm64）向け <code>Loadform 2 Master.app</code>（v0.4.2）。解凍後、<code>アプリケーション</code> フォルダへ移して起動します。<br>
-        <strong>初回起動メモ：</strong>未公証の試作アプリのため警告が出た場合は、アプリを右クリック→「開く」（または「システム設定 → プライバシーとセキュリティ → このまま開く」）で起動してください。
-      </p>
-      <div class="url-sublinks">
-        <a href="https://github.com/atatakeisi/Loadform2/releases/tag/v0.4.2" target="_blank" rel="noopener">リリース詳細（v0.4.2） ↗</a>
-        <a href="https://github.com/atatakeisi/Loadform2" target="_blank" rel="noopener">GitHub リポジトリ ↗</a>
-        <span>保存先：<code>~/Documents/Loadform2/</code></span>
+      <div class="prep-item">
+        <b>2. Web版でスタッフへ指示を送るには「発行キー」の準備が必要</b>
+        <p>PC・iPad の Web 版から初めてスタッフへ指示を送る（発行する）には、管理者から受け取った発行キーファイルまたは発行キーの貼り付けが必要です。案件を作る前に端末へ用意しておいてください（LINE 等では送らないでください）。</p>
+      </div>
+      <div class="prep-item prep-item-danger">
+        <b>3. 試作であり、実運搬の最終判断には使わない</b>
+        <p>軸重・偏荷重・固縛・荷崩れ・法令適合は判定しません。架空案件や机上の事前検討に使い、実際の運搬・積卸しは現場の安全基準と関係法令に従って判断してください。</p>
       </div>
     </div>
-
-    <div class="url-card url-card-web">
-      <h2>Web 版 子機（現場スタッフ用 URL）<span class="role-tag">閲覧・チェック専用</span></h2>
-      <a class="dl-btn dl-btn-web" href="https://atatakeisi.github.io/Loadform2/?mode=viewer" target="_blank" rel="noopener">📱 Web 版 子機画面を開く（デモ・閲覧専用） ↗</a>
-      <div class="url-box">
-        <span>公開 URL：</span>
-        <a href="https://atatakeisi.github.io/Loadform2/" target="_blank" rel="noopener">https://atatakeisi.github.io/Loadform2/</a>
-      </div>
-      <div class="url-box">
-        <span>子機デモ（変更不可）：</span>
-        <a href="https://atatakeisi.github.io/Loadform2/?mode=viewer" target="_blank" rel="noopener">https://atatakeisi.github.io/Loadform2/?mode=viewer</a>
-      </div>
-      <p class="url-note">
-        <strong>現場本番の開き方：</strong>マスターから LINE 等で届く <code>?session=（32桁ID）</code> 付き URL を iPad / スマホ（4G・5G）で開き、<strong>別経路で受け取った確認コード</strong>を入力します。インストール不要です。
-      </p>
+    <div class="color-legend" aria-label="画面の色の約束">
+      <span class="swatch"><span class="dot" style="background:#2256cf"></span>青ボタン：次に押す主操作（1画面に1つ）</span>
+      <span class="swatch"><span class="dot" style="background:#116649"></span>緑：完了・最新</span>
+      <span class="swatch"><span class="dot" style="background:#b65805"></span>橙：注意・受諾待ち・未発行</span>
+      <span class="swatch"><span class="dot" style="background:#ba2628"></span>赤：危険・不一致・実運搬不可</span>
+      <span class="swatch"><span class="dot" style="background:#526175"></span>灰：未実施・操作不可</span>
     </div>
   </section>
 
-  <!-- SECTION 0: SYSTEM ARCHITECTURE DIAGRAM -->
-  <section class="sec">
+  <!-- DAY IN THE FIELD: VISUAL FLOW + INLINE DETAILS -->
+  <section class="sec" id="day-flow">
     <div class="sec-head">
-      <h2><span class="sec-num">0</span>全体像（マスター × 中継サーバー × Web 子機の関係）</h2>
-      <span class="sec-lead">案件ごとに指示を出すマスターは1台です。スタッフは子機で閲覧とチェックを行います。</span>
+      <h2>現場の一日（計画から撤収便まで）</h2>
+      <span class="sec-lead">いつも指揮権を持つ端末は案件ごとに 1 台だけです。各場面の詳しい操作は下の折り畳みから開けます。</span>
     </div>
+
     <div class="diagram-box">
-      <article id="handover-guide">
-        <h3>事務所から現場へ指揮を移す</h3>
-        <p>引き継ぎ対応版のアプリと中継で新しく発行した案件が対象です。配布中の旧版（v0.4.2）や従来のリンクには引き継ぎ機能がありません。</p>
-        <ol>
-          <li>事務所で「事務所で計画を作る」を選び、計画の確認・保存・現場リンク発行を済ませます。スタッフには現場リンクと子機用確認コードを別々に送ります。</li>
-          <li>未発行の変更を解消し、画面上部の「現場へ引き継ぐ」を開きます。現場マスター引き継ぎコードを発行し、指揮者だけに送ります。子機用確認コードと一緒に送らないでください。</li>
-          <li>受諾までは編集を一時停止します。期限は標準30分、1～120分で指定できます。現場リンクの期限が先ならそこで失効します。誤送信時はすぐに取り消してください。再発行でも旧コードは無効になります。</li>
-          <li>指揮者は通常の入口で「現場マスターとして引き継ぐ・事務所に戻す」を選びます。受け取った全文を入力し、案件名、日付、会場、指揮者、号車・車番と版を確認します。違う場合は進まず事務所へ連絡します。</li>
-          <li>通信できる場所で「この端末を現場マスターにする」を押します。「現場マスター」と版が表示されたら引き継ぎ完了です。元の端末は改訂できません。</li>
-        </ol>
-        <h3>車番の変更と事務所への返却</h3>
-        <p>現場では車番を変更できます。未発行の変更はそのブラウザに残ります。再接続しても自動では送られません。変更前後と版を確認してから改訂版を発行します。スタッフは同じリンクと確認コードで「最新を確認」し、全号車のチェックを最初からやり直してください。未送信のチェックは進捗に含まれません。</p>
-        <p>数量・配置・順番や元表の修正、撤収便の作成は事務所で行います。「事務所へ戻す」で戻し用コードを発行し、事務所の担当者だけに送ります。受け側は通常の入口で案件を確認し、「この端末をマスターに戻す」を押します。</p>
-        <p>受諾の結果を確認できない場合や画面を閉じた場合は、通信回復後に同じブラウザの「再開する」から開きます。受諾が成立していなければ、指揮者に確認してから有効なコードでやり直します。通信できない間は画面を閉じず、ブラウザのデータを消さないでください。保存領域を失うとこの端末から再開できません。</p>
-      </article>
-      <svg viewBox="0 0 980 250" role="img" aria-label="Mac マスターアプリ、Cloudflare Workers 中継サーバー、Web 版子機の連携図">
+      <svg viewBox="0 0 980 185" role="img" aria-label="現場の一日の流れ。1前日までに計画を作る、2出発前にスタッフへ送る、3現場で車番照合とチェック、4変更時は指揮者だけが改訂版を出す、5終わったら事務所へ戻して撤収便を作る。">
         <defs>
-          <marker id="arrB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-            <path d="M0 1L9 5L0 9Z" fill="#1f54d8"/>
-          </marker>
-          <marker id="arrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-            <path d="M0 1L9 5L0 9Z" fill="#116649"/>
+          <marker id="dayArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0 1L9 5L0 9Z" fill="#3a5275"/>
           </marker>
         </defs>
+        <!-- Stage 1 -->
+        <rect x="8" y="14" width="174" height="156" rx="12" fill="#eef3fb" stroke="#13233e" stroke-width="2"/>
+        <rect x="8" y="14" width="174" height="32" rx="10" fill="#13233e"/>
+        <text x="95" y="35" text-anchor="middle" fill="#ffffff" font-size="12.5" font-weight="800">① 前日までに計画</text>
+        <text x="95" y="66" text-anchor="middle" fill="#105340" font-size="11.5" font-weight="800">計画を作る指揮者</text>
+        <text x="95" y="88" text-anchor="middle" fill="#14223a" font-size="11.5">機材・車両の一覧登録</text>
+        <text x="95" y="108" text-anchor="middle" fill="#14223a" font-size="11.5">案件作成・設置順</text>
+        <text x="95" y="128" text-anchor="middle" fill="#14223a" font-size="11.5">3D 積載を確認・保存</text>
+        <text x="95" y="154" text-anchor="middle" fill="#4b5d76" font-size="10.5">（PC / iPad / Mac）</text>
 
-        <!-- Master Box -->
-        <rect x="14" y="16" width="305" height="218" rx="14" fill="#eef4ff" stroke="#1f54d8" stroke-width="2.2"/>
-        <rect x="14" y="16" width="305" height="36" rx="12" fill="#1f54d8"/>
-        <text x="166" y="39" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="800">Mac マスターアプリ（作業指揮者）</text>
-        <text x="30" y="74" fill="#14223a" font-size="12.5" font-weight="700">① 保有データ元表（機材・在庫・車番）</text>
-        <text x="30" y="95" fill="#3a4e6b" font-size="11.5">→ 版管理してロック（catalog.json / v2…）</text>
-        <text x="30" y="120" fill="#14223a" font-size="12.5" font-weight="700">② フェス選出 → ③ 会場設置 → ④ 3D 積載検証</text>
-        <text x="30" y="141" fill="#3a4e6b" font-size="11.5">→ 全号車の配置を独立検証・ローカル保存</text>
-        <text x="30" y="166" fill="#14223a" font-size="12.5" font-weight="700">⑤ 現場リンク発行 ＆ 同 URL で第 N 版改訂</text>
-        <text x="30" y="187" fill="#3a4e6b" font-size="11.5">→ PUBLISH_KEY.txt 自動読込・4段階ロック</text>
-        <rect x="28" y="199" width="277" height="24" rx="6" fill="#dce8ff"/>
-        <text x="166" y="215" text-anchor="middle" fill="#163b8a" font-size="11.5" font-weight="700">保存先：~/Documents/Loadform2/</text>
+        <path d="M184 92 H204" stroke="#3a5275" stroke-width="2.2" marker-end="url(#dayArr)"/>
 
-        <!-- Relay Box -->
-        <rect x="380" y="34" width="220" height="182" rx="14" fill="#fff8eb" stroke="#c77708" stroke-width="2.2"/>
-        <rect x="380" y="34" width="220" height="34" rx="12" fill="#c77708"/>
-        <text x="490" y="56" text-anchor="middle" fill="#ffffff" font-size="13.5" font-weight="800">中継サーバー（Cloudflare）</text>
-        <text x="490" y="92" text-anchor="middle" fill="#5e3a04" font-size="12" font-weight="700">Durable Objects (SQLite)</text>
-        <text x="490" y="114" text-anchor="middle" fill="#5e3a04" font-size="11.5">・1 リンク ＝ 1 セッション隔離</text>
-        <text x="490" y="134" text-anchor="middle" fill="#5e3a04" font-size="11.5">・有効期限（JST）で自動失効＆消去</text>
-        <text x="490" y="154" text-anchor="middle" fill="#5e3a04" font-size="11.5">・同一 URL のまま第 N 版へ更新</text>
-        <text x="490" y="174" text-anchor="middle" fill="#5e3a04" font-size="11.5">・常時ポーリング無し（省通信）</text>
-        <text x="490" y="198" text-anchor="middle" fill="#8f4f00" font-size="10.5" font-weight="700">指揮権は案件ごとに1台のみ</text>
+        <!-- Stage 2 -->
+        <rect x="206" y="14" width="174" height="156" rx="12" fill="#eef3fb" stroke="#13233e" stroke-width="2"/>
+        <rect x="206" y="14" width="174" height="32" rx="10" fill="#13233e"/>
+        <text x="293" y="35" text-anchor="middle" fill="#ffffff" font-size="12.5" font-weight="800">② 出発前に送る</text>
+        <text x="293" y="66" text-anchor="middle" fill="#13233e" font-size="11.5" font-weight="800">計画を作る指揮者</text>
+        <text x="293" y="88" text-anchor="middle" fill="#14223a" font-size="11.5">スタッフへ指示を送る</text>
+        <text x="293" y="108" text-anchor="middle" fill="#14223a" font-size="11.5">リンクと確認コードは</text>
+        <text x="293" y="126" text-anchor="middle" fill="#14223a" font-size="11.5">別々の経路で共有</text>
+        <text x="293" y="154" text-anchor="middle" fill="#593483" font-size="10.5" font-weight="700">必要なら現場へ引き継ぐ</text>
 
-        <!-- Viewer Box -->
-        <rect x="661" y="16" width="305" height="218" rx="14" fill="#e9f9f2" stroke="#116649" stroke-width="2.2"/>
-        <rect x="661" y="16" width="305" height="36" rx="12" fill="#116649"/>
-        <text x="813" y="39" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="800">Web 版 子機（現場スタッフ iPad / スマホ）</text>
-        <text x="677" y="74" fill="#0d3d2c" font-size="12.5" font-weight="700">閲覧・実行チェック専用（変更不可ロック）</text>
-        <text x="677" y="97" fill="#234d3d" font-size="11.5">・表紙（日付・フェス・会場・フル車番）</text>
-        <text x="677" y="117" fill="#234d3d" font-size="11.5">・設置順 ／ 会場見取り図（運び先を確認）</text>
-        <text x="677" y="137" fill="#234d3d" font-size="11.5">・3D 積載図（連続再生・号車切替）</text>
-        <text x="677" y="157" fill="#234d3d" font-size="11.5">・作業手順書 ＆ 現場チェック（車番照合）</text>
-        <text x="677" y="182" fill="#0d523a" font-size="12" font-weight="700">「🔄 最新を確認」で第 N 版を即取得</text>
-        <rect x="675" y="199" width="277" height="24" rx="6" fill="#d0f2e4"/>
-        <text x="813" y="215" text-anchor="middle" fill="#0c4d36" font-size="11.5" font-weight="700">URL：?session=… ＋ 別経路の確認コード</text>
+        <path d="M382 92 H402" stroke="#3a5275" stroke-width="2.2" marker-end="url(#dayArr)"/>
 
-        <!-- Arrows -->
-        <path d="M320 92 H374" stroke="#1f54d8" stroke-width="2.5" marker-end="url(#arrB)"/>
-        <text x="347" y="84" text-anchor="middle" fill="#1f54d8" font-size="10.5" font-weight="700">発行/改訂</text>
+        <!-- Stage 3 -->
+        <rect x="404" y="14" width="174" height="156" rx="12" fill="#edf8f8" stroke="#086568" stroke-width="2"/>
+        <rect x="404" y="14" width="174" height="32" rx="10" fill="#086568"/>
+        <text x="491" y="35" text-anchor="middle" fill="#ffffff" font-size="12.5" font-weight="800">③ 現場で照合・確認</text>
+        <text x="491" y="66" text-anchor="middle" fill="#086568" font-size="11.5" font-weight="800">スタッフ（閲覧・チェック）</text>
+        <text x="491" y="88" text-anchor="middle" fill="#14223a" font-size="11.5">実車の車番を照合</text>
+        <text x="491" y="108" text-anchor="middle" fill="#14223a" font-size="11.5">1点ずつチェック</text>
+        <text x="491" y="128" text-anchor="middle" fill="#14223a" font-size="11.5">載せ忘れ確認して完了</text>
+        <text x="491" y="154" text-anchor="middle" fill="#4b5d76" font-size="10.5">3分後は「最新を確認」</text>
 
-        <path d="M378 162 H324" stroke="#116649" stroke-width="2.2" stroke-dasharray="5 3" marker-end="url(#arrG)"/>
-        <text x="351" y="180" text-anchor="middle" fill="#116649" font-size="10.5" font-weight="700">進捗取得</text>
+        <path d="M580 92 H600" stroke="#3a5275" stroke-width="2.2" marker-end="url(#dayArr)"/>
 
-        <path d="M602 92 H655" stroke="#1f54d8" stroke-width="2.5" marker-end="url(#arrB)"/>
-        <text x="628" y="84" text-anchor="middle" fill="#1f54d8" font-size="10.5" font-weight="700">指示書配信</text>
+        <!-- Stage 4 -->
+        <rect x="602" y="14" width="174" height="156" rx="12" fill="#f5effc" stroke="#593483" stroke-width="2"/>
+        <rect x="602" y="14" width="174" height="32" rx="10" fill="#593483"/>
+        <text x="689" y="35" text-anchor="middle" fill="#ffffff" font-size="12.5" font-weight="800">④ 変更時は改訂版</text>
+        <text x="689" y="66" text-anchor="middle" fill="#593483" font-size="11.5" font-weight="800">現場で受け取る指揮者</text>
+        <text x="689" y="88" text-anchor="middle" fill="#14223a" font-size="11.5">車番が変わったら</text>
+        <text x="689" y="108" text-anchor="middle" fill="#14223a" font-size="11.5">同じURLへ第2版を配信</text>
+        <text x="689" y="128" text-anchor="middle" fill="#14223a" font-size="11.5">スタッフの進捗も確認</text>
+        <text x="689" y="154" text-anchor="middle" fill="#4b5d76" font-size="10.5">数量変更は事務所へ連絡</text>
 
-        <path d="M659 162 H606" stroke="#116649" stroke-width="2.2" marker-end="url(#arrG)"/>
-        <text x="632" y="180" text-anchor="middle" fill="#116649" font-size="10.5" font-weight="700">実行チェック</text>
+        <path d="M778 92 H798" stroke="#3a5275" stroke-width="2.2" marker-end="url(#dayArr)"/>
+
+        <!-- Stage 5 -->
+        <rect x="800" y="14" width="172" height="156" rx="12" fill="#eef3fb" stroke="#13233e" stroke-width="2"/>
+        <rect x="800" y="14" width="172" height="32" rx="10" fill="#13233e"/>
+        <text x="886" y="35" text-anchor="middle" fill="#ffffff" font-size="12.5" font-weight="800">⑤ 戻して撤収便</text>
+        <text x="886" y="66" text-anchor="middle" fill="#13233e" font-size="11.5" font-weight="800">現場 → 事務所へ戻す</text>
+        <text x="886" y="88" text-anchor="middle" fill="#14223a" font-size="11.5">戻しコードで返却</text>
+        <text x="886" y="108" text-anchor="middle" fill="#14223a" font-size="11.5">事務所で撤収便を作成</text>
+        <text x="886" y="128" text-anchor="middle" fill="#14223a" font-size="11.5">積卸し順を自動反転</text>
+        <text x="886" y="154" text-anchor="middle" fill="#116649" font-size="10.5" font-weight="700">完了したら閉じてOK</text>
       </svg>
     </div>
-  </section>
 
-  <!-- SECTION 1: MASTER 5-STEP WORKFLOW -->
-  <section class="sec">
-    <div class="sec-head">
-      <h2><span class="sec-num">1</span>マスターアプリ（Mac 版）の 5 ステップ運用手順</h2>
-      <span class="sec-lead">上部ナビの「1 データ → 2 フェス・機材選出 → 3 会場設置 → 4 積載検証 → 5 保存・子機URL」に沿って左から順に進みます</span>
-    </div>
-
-    <div class="steps">
-      <article class="step step-1">
-        <div class="step-left">
-          <span class="step-no">STEP 01</span>
-          <span class="step-name">初期機材・車両の基本入力（元表）</span>
-          <span class="step-tab">1 元表管理</span>
+    <div class="day-stages">
+      <!-- Stage 1 -->
+      <article class="stage stage-office" id="case-guide">
+        <div class="stage-head">
+          <span class="stage-num">1</span>
+          <h3>前日までに計画を作る</h3>
+          <span class="stage-who">計画を作る指揮者（事務所マスター）</span>
         </div>
-        <div class="step-body">
-          <ul>
-            <li id="catalog-guide"><strong>機材・在庫の登録：</strong>「① 元表管理」→「機材・保有総数」の一覧で、各機材の「保有総数」に会社全体の数量を直接入力します。「格納済み」と表示されている場合は「変更する・新版を作る」を押してから入力します。案件の必要数は「フェス・機材選出」で指定します。左上の「表紙へ」で案件画面に戻れます。「詳細」または「新規登録」（Excel からの CSV 取込可）で、ケース・車輪込みの外寸（幅・奥行・高さ mm）、総重量（kg）、<strong>保有総数（在庫）</strong>、標準設置場所、回転許可、取っ手位置を入力します。</li>
-            <li><strong>トラック・車番の登録：</strong><span class="btn-chip">次はトラック・車番を確認 →</span> へ進み、荷室内寸、後部／左右ウイング開口寸法、最大積載量、柱などの障害物、事務所保管台数と<strong>登録車番（1 行 1 台・傭車用は空欄可）</strong>を登録します。</li>
-            <li><strong>確定保存して格納：</strong><span class="btn-chip">データを確定保存して格納 →</span> を押し、確認画面で版と機材・在庫・登録車番の件数、保存先を確認します。「確定保存して格納」を押し、「第1版・格納済み」と表示されたら完了です。キャンセルした場合は保存されません。エラーが出たら画面を閉じずに内容を確認してください。以後の在庫・寸法変更は <span class="btn-chip">変更する・新版を作る</span> から第 2 版以降（<code>catalog-v2.json</code>…）へ記録するため、過去の案件を壊しません。</li>
-          </ul>
-        </div>
+        <p>画面上部の手順 1〜4 に沿って、会社で持っている機材と車両の一覧（元表）を登録し、今回の案件で使う機材とトラックを選んで 3D 積載を確認します。</p>
+        <details class="stage-detail">
+          <summary>詳しい手順を見る（案件作成・会場設置・3D積載検証）</summary>
+          <ol>
+            <li><strong>① 元表管理：</strong>会社の保有総数と登録車番を入力し、確定保存します（詳しい手順は下の「<a href="#catalog-guide">機材と車両の一覧（元表）の登録</a>」へ）。</li>
+            <li><strong>② フェス・機材選出：</strong><span class="btn-chip">新しいフェス</span> を押し、基本情報 7 項目（フェス名・開催日・時刻・会場名・会場住所・運搬チーム・作業指揮者）を入力します。使う機材を ON にして在庫内で必要数を入れ、当日使うトラックを選びます。</li>
+            <li><strong>③ 会場設置：</strong>先に降ろして設置したい機材ほど上になるようドラッグまたは <span class="btn-chip">↑</span> <span class="btn-chip">↓</span> で並べ替えます。必要なら <span class="btn-chip">見取り図を使う（任意）</span> で 2D 図面上に配置できます。</li>
+            <li><strong>④ 積載検証：</strong>号車ごとに <span class="btn-chip">自動計算</span> を押し、3D 図の連続再生（積み込み・荷降ろし）と検証結果の合格を確認します。微調整やドラッグ配置も可能です。</li>
+          </ol>
+        </details>
       </article>
 
-      <article class="step step-2">
-        <div class="step-left">
-          <span class="step-no">STEP 02</span>
-          <span class="step-name">フェス基本情報 ＆ 機材・トラック選出</span>
-          <span class="step-tab">2 フェス・機材選出</span>
+      <!-- Stage 2 -->
+      <article class="stage stage-office">
+        <div class="stage-head">
+          <span class="stage-num">2</span>
+          <h3>出発前にスタッフへ指示を送る（発行する）</h3>
+          <span class="stage-who">計画を作る指揮者（事務所マスター）</span>
         </div>
-        <div class="step-body">
-          <ul>
-            <li><strong>基本情報（全 7 項目必須）：</strong><span class="btn-chip">新しいフェス</span> を押し、フェス名称・開催日・時刻・会場名・会場住所・運搬チーム・作業指揮者を入力します。</li>
-            <li><strong>在庫から機材を選ぶ：</strong>リストを開いて使う機材を ON にし、保有在庫の範囲内で必要数を入力します（残数は自動計算・在庫超過はブロック）。</li>
-            <li><strong>トラックを選ぶ：</strong>当日使う登録車番を 1〜10 台 ON にします。選んだ機材は点数の少ない号車から仮配分されます。完了したら <span class="btn-chip">選出を確定して会場設置へ →</span> を押します。</li>
-          </ul>
-        </div>
+        <p><strong>5 保存・子機URL</strong> で表紙の内容を最終確認して保存し、スタッフ用リンクを発行します。現場リンクと確認コードは別々の経路（LINE と口頭・別メッセージ等）で送ります。</p>
+        <details class="stage-detail">
+          <summary>詳しい手順を見る（4段階の確認・発行キー・現場への引き継ぎ）</summary>
+          <ol>
+            <li><strong>最終確認 → 確定保存：</strong>開催日・フェス名・会場・全台の車番・指揮者を大文字で確認し、保存します。</li>
+            <li><strong>スタッフへ指示を送る（発行する）：</strong>有効期限（日本時間）を確認して発行します。Web 版（PC・iPad）で初めて発行するときは、「初回発行の設定・復旧」を開き、事前に用意した発行キーファイルを読み込むか貼り付けます（Mac 版は自動読込）。</li>
+            <li><strong>別経路で共有：</strong>「LINE 用テキスト」には確認コードを含めません。32 桁の確認コードは別メッセージや口頭・無線等で伝えてください。</li>
+            <li><strong>現場の指揮者へ渡す場合：</strong>発行後、画面上部の「現場へ引き継ぐ」から引き継ぎコードを発行して指揮者だけに送ります（確認コードとは別送）。</li>
+          </ol>
+        </details>
       </article>
 
-      <article class="step step-3">
-        <div class="step-left">
-          <span class="step-no">STEP 03</span>
-          <span class="step-name">会場での設置順 ＆ 見取り図（任意）</span>
-          <span class="step-tab">3 会場設置</span>
+      <!-- Stage 3 -->
+      <article class="stage stage-staff" id="staff-guide">
+        <div class="stage-head">
+          <span class="stage-num">3</span>
+          <h3>現場で車番を照合し、1点ずつチェックする</h3>
+          <span class="stage-who">スタッフ（スタッフ用画面・子機）</span>
         </div>
-        <div class="step-body">
-          <ul>
-            <li><strong>設置順の決定：</strong>会場で先に降ろして設置したい機材ほど上になるよう、行を<strong>ドラッグ</strong>または <span class="btn-chip">↑</span> <span class="btn-chip">↓</span> で並べ替えます（同じ種類の機材は全号車でまとめて移動）。これがトラックの<strong>荷降ろし希望順</strong>に自動反映されます。</li>
-            <li><strong>2D 見取り図（必要な現場のみ）：</strong><span class="btn-chip">見取り図を使う（任意）</span> を開くと、ステージ・FOH・モニター袖・搬入口などのゾーン配置、会場図面画像（JPG/PNG・自動軽量圧縮）の背景重ね、パレットからのドラッグ配置で号車・設置場所を視覚的に指示できます。</li>
-            <li>確認後、<span class="btn-chip">設置順を確定して積載検証へ →</span> を押します。</li>
-          </ul>
-        </div>
+        <p>iPad やスマートフォンのブラウザで届いたリンクを開き、確認コードを入れます。表紙で内容を確認したら青い <span class="btn-chip">現場チェックへ →</span> を押し、実車の車番を確認して 1 点ずつチェックします。</p>
+        <details class="stage-detail">
+          <summary>詳しい手順を見る（車番照合・自動送信・3分経過や電波不良のとき）</summary>
+          <ol>
+            <li><strong>確認コードを入力：</strong>指揮者から別経路で受け取った確認コードを入れます（表示切替ボタンで確認できます）。</li>
+            <li><strong>表紙と 3D 図の確認：</strong>日付・会場・フル車番を確認し、号車カードを押すとその号車の 3D 積載図を見られます。作業を始めるには「現場チェックへ →」を押します。</li>
+            <li><strong>車番照合 → 1 点ずつタップ：</strong>担当者名を入力して実車の車番と一致を確認します（日付が違う警告が出たら指揮者に確認してから進みます）。チェックは押すたびに自動送信され、もう一度押すと取り消せます。</li>
+            <li><strong>3 分経過・通信できないとき：</strong>最後の確認から 3 分過ぎると橙の帯が出て記録が止まります（閲覧は続けられます）。通信できる場所で青い <span class="btn-chip">最新を確認する</span> を押してください。電波が悪い間は未確認のまま閲覧できますが、記録を再開する前に必ず最新を確認し、指揮者にも連絡してください。</li>
+            <li><strong>全数確認して完了：</strong>すべてチェックしたら <span class="btn-chip">全数を確認して完了を送信</span> を押します。変更が必要なときは電話・無線等で指揮者へ連絡してください。</li>
+          </ol>
+        </details>
       </article>
 
-      <article class="step step-4">
-        <div class="step-left">
-          <span class="step-no">STEP 04</span>
-          <span class="step-name">全号車の 3D 積載検証 ＆ 手順確認</span>
-          <span class="step-tab">4 積載検証</span>
+      <!-- Stage 4 -->
+      <article class="stage stage-field" id="revision-guide">
+        <div class="stage-head">
+          <span class="stage-num">4</span>
+          <h3>変更時は指揮者だけが改訂版を出す・進捗を確認する</h3>
+          <span class="stage-who">現場で受け取る指揮者（現場マスター）／計画を作る指揮者</span>
         </div>
-        <div class="step-body">
-          <ul>
-            <li><strong>号車ごとに自動計算：</strong>号車一覧で車番・搬入口（後方／左・右ウイング）を確認し、<span class="btn-chip">自動計算</span>（または右上の青いガイドボタン <span class="btn-chip">次は ○号車を自動計算 →</span>）を押して全号車を計算します。</li>
-            <li><strong>3D 確認と微調整：</strong>3D 積載図で <strong>▶ 連続再生</strong>（積み込み・荷降ろしの両方向）を確認。必要に応じてドラッグ移動・回転（<code>R</code> キー）・<strong>保有機材パレット</strong>からの仮置き、および 3 つの再配置ボタン（<span class="btn-chip">先積みを優先</span> / <span class="btn-chip">並びを保って詰める</span> / <span class="btn-chip">全体を自動配置</span>）で仕上げます。積み残しがある場合は <span class="btn-chip">配車・条件</span> や <span class="btn-chip">未積載を次の号車へ移す</span> で調整します。</li>
-            <li><strong>検証レポート ＆ 作業手順書：</strong>全号車の必須条件 PASS・欠品ゼロを確認し、必要なら紙・PDF 用に <span class="btn-chip">印刷 / PDF保存</span> や <span class="btn-chip">順序 CSV</span> も出力できます。全台完了で <span class="btn-chip">次は保存・子機URLへ →</span> へ進みます。</li>
-          </ul>
-        </div>
-      </article>
-
-      <article class="step step-5">
-        <div class="step-left">
-          <span class="step-no">STEP 05</span>
-          <span class="step-name">確定保存 ＆ 子機 Web 版への指示書送信</span>
-          <span class="step-tab">5 保存・子機URL</span>
-        </div>
-        <div class="step-body">
-          <ul>
-            <li>誤送信・取り違えを防ぐため、上から 1 つずつ完了しないと次がロックされる <strong>4 段階ステップ</strong> で発行します。</li>
-          </ul>
-          <div class="sub-steps">
-            <div class="sub-card">
-              <b>① 最終確認ポップアップ</b>
-              開催日→フェス名→会場→全台車番→指揮者を表紙順に大文字確認し確定。
-            </div>
-            <div class="sub-card">
-              <b>② マスターへ確定保存</b>
-              ブラウザ履歴と Mac フォルダ（<code>cases/</code>）の両方に v 版を記録。
-            </div>
-            <div class="sub-card">
-              <b>③ 鍵読込 ＆ リンク発行</b>
-              有効期限（JST）を確認。<code>PUBLISH_KEY.txt</code> 自動読込後に発行。
-            </div>
-            <div class="sub-card">
-              <b>④ LINE 配布 ＆ 別経路コード</b>
-              「LINE 用テキスト」を送信。<strong>確認コードは必ず別メッセージや口頭で共有</strong>。
-            </div>
+        <p>急な代車などで車番が変わったときは、現場指揮者が新しい車番を入力し、<strong>同じスタッフ用リンク・同じ確認コードのまま</strong>第 2 版を配信します。スタッフは「最新を確認」で変更点を確認し、チェックをやり直します。</p>
+        <details class="stage-detail">
+          <summary>詳しい手順を見る（現場指揮者の引き継ぎ・車番変更と改訂版・進捗確認）</summary>
+          <div id="handover-guide">
+            <p><strong>現場指揮者として引き継ぐ手順：</strong></p>
+            <ol>
+              <li>事務所から「引き継ぎコード」を受け取ったら、入口の紫カード <span class="btn-chip">現場指揮者として引き継ぐ</span> を開きます。</li>
+              <li>コードを貼り付けて青い <span class="btn-chip">案件を確認する</span> を押し、案件名・日付・会場・車番・版が合っているか確認します（違えば進まず事務所へ連絡）。</li>
+              <li>通信できる場所で青い <span class="btn-chip">この端末を現場マスターにする</span> を押します。緑の完了画面が出たら引き継ぎ完了です。元の事務所端末は編集不可になります。</li>
+            </ol>
+            <p><strong>車番変更と改訂版の発行：</strong></p>
+            <ul>
+              <li>現場マスターで変更できるのは<strong>車番のみ</strong>です。数量・順番・配置・元表を直したいときは事務所へ戻すか事務所担当者へ連絡してください。</li>
+              <li>車番を書き換えると橙で「未発行」と表示されます。確認欄にチェックを入れて発行すると、同じ URL のまま第 2 版・第 3 版が配信されます。スタッフ側では前面に差分が表示され、担当者名と車番照合からやり直しになります。</li>
+            </ul>
+            <p><strong>進捗の確認：</strong></p>
+            <ul>
+              <li>現場マスター画面の上部（事務所マスターは「5 保存・子機URL」）に、号車ごとの車番確認数・チェック済み点数（例：<code>20/39点</code>）と確認時刻が表示されます。<span class="btn-chip">進捗を確認する</span> で最新を取り込めます。</li>
+              <li>通信が切れた端末のチェックは未受信の可能性があるため、再接続後にスタッフへ「最新を確認」を押してもらってください。</li>
+            </ul>
           </div>
+        </details>
+      </article>
+
+      <!-- Stage 5 -->
+      <article class="stage stage-office">
+        <div class="stage-head">
+          <span class="stage-num">5</span>
+          <h3>終わったら事務所へ戻して、撤収便を作る</h3>
+          <span class="stage-who">現場で受け取る指揮者 → 計画を作る指揮者（事務所マスター）</span>
         </div>
+        <p>搬入が終わったら、現場指揮者が「戻しコード」を発行して事務所の担当者へ送ります。事務所で受け取ると編集権が戻り、往路の配置を反転した「撤収便（帰り）」を 1 ボタンで作れます。</p>
+        <details class="stage-detail">
+          <summary>詳しい手順を見る（事務所へ戻す手順・撤収便の作り方）</summary>
+          <ol>
+            <li><strong>現場から戻す：</strong>現場マスターで <span class="btn-chip">事務所へ戻す</span> を開き、戻しコードを発行して<strong>事務所の担当者へ</strong>送ります（受諾まで現場側の編集は一時停止します。やめる場合は「コードを取り消して編集に戻る」を押します）。</li>
+            <li><strong>事務所で受け取る：</strong>入口の濃紺カード <span class="btn-chip">事務所として受け取る</span> を開き、戻しコードで案件を確認してから <span class="btn-chip">この端末をマスターに戻す</span> を押します。現場側にも緑の「事務所へ戻りました」画面が出ます。</li>
+            <li><strong>撤収便（帰り）を作る：</strong>事務所マスターの表紙または「案件・条件」から <span class="btn-chip">↩ 撤収便（帰り）を作成</span> を押すと、往路を残したまま積込順・荷降順・設置順を自動反転した別案件を作ります。帰りの車種が違う場合は切り替え後に再計算し、別案件として保存・発行してください。</li>
+          </ol>
+        </details>
       </article>
     </div>
   </section>
 
-  <!-- SECTION 2: VIEWER (WEB) OPERATION -->
-  <section class="sec">
+  <!-- CATALOG GUIDE (GREEN ROLE COLOR — DIRECT ANCHOR TARGET FROM APP) -->
+  <section class="sec sec-catalog" id="catalog-guide">
     <div class="sec-head">
-      <h2><span class="sec-num">2</span>子機（Web 版・現場スタッフ）の閲覧 ＆ 実行チェック手順</h2>
-      <span class="sec-lead">iPad / スマホの 4G・5G 回線でそのまま利用可能（アプリ不要・改変不可）</span>
+      <h2>会社で持っている機材と車両の一覧（元表）の登録と管理</h2>
+      <span class="sec-lead">緑の画面「① 元表管理」で会社全体の保有総数と車番を管理します。</span>
     </div>
-    <div class="viewer-grid">
-      <div class="v-card">
-        <b>① リンクを開き確認コード入力</b>
-        <p>LINE 等で届いた <code>?session=…</code> URL を開き、指揮者から別経路で受け取った 32 桁の<strong>確認コード</strong>を入力して現場データを開きます。</p>
-      </div>
-      <div class="v-card">
-        <b>② 表紙・設置順・3D 図を確認</b>
-        <p><strong>表紙</strong>で日付・会場・フル車番（地域名＋下4桁）を確認。複数台ある場合は上部の<strong>号車切替ボタン</strong>で切り替え、<strong>設置順（または見取り図）</strong>と <strong>3D 連続再生</strong>で作業順を把握します。</p>
-      </div>
-      <div class="v-card">
-        <b>③ 車番照合 → 1 点ずつチェック</b>
-        <p><strong>現場チェック</strong>タブで担当者名を入力し、実車ナンバーと一致を確認して開始（参考写真撮影も任意で可）。積み卸し順に 1 点ずつタップし、「同期済み」を確認します。</p>
-      </div>
-      <div class="v-card">
-        <b>④ 載せ忘れ確認 ＆ 最新版の受信</b>
-        <p>最後に<strong>完了確認（載せ忘れチェック）</strong>で未チェックゼロを確認。指揮者から計画変更の連絡があれば、画面上部の <strong>🔄 最新を確認</strong> を押して新しい版へ切り替えます。</p>
-      </div>
-    </div>
-    <div class="lock-note">
-      <strong>🔒 子機モードの安全設計：</strong>子機からは数量・配置・車番・順番の変更は一切できません。現場で変更が必要になった場合は、電話・無線等で作業指揮者へ連絡し、マスター側で一括変更してから反映します（操作に迷ったら右上の <strong>？ 操作方法</strong> をタップ）。
+    <p>案件ごとの必要数ではなく、<strong>会社・倉庫で保有している全体の数</strong>をここに登録します。一覧の緑色の列へ直接入力でき、確定保存すると閲覧専用の版として残ります。</p>
+    <p class="example"><strong>例：アンプを 18 点持っていて、今回のフェスで 6 点使う場合</strong><br>
+      この「① 元表管理」の保有総数には <b>18</b> を入力します。次に「② フェス・機材選出」で必要数に <b>6</b> を入れると、在庫残は <b>12 点</b> と計算されます。</p>
+    <ol>
+      <li><strong>保有総数を入力する：</strong>初回は架空の見本が入っています。各機材の保有数を 0〜100000 の整数で入力します。寸法・重量・標準設置場所を変えるときは「詳細」または「新規登録」を使います。</li>
+      <li><strong>トラックと登録車番を確認する：</strong>「トラック・車番」へ切り替え、「詳細」で保管台数・登録車番（1 行に 1 台）・荷室寸法・開口・最大積載量を確認します。</li>
+      <li><strong>確定保存して格納する：</strong><span class="btn-chip">データを確定保存して格納</span> を押し、版・件数・保存先を確認して確定します。上部に「第1版・格納済み（閲覧専用）」と表示されたら完了です。</li>
+      <li><strong>あとから保有数を変えるとき：</strong>右上の <span class="btn-chip">変更する・新版を作る</span> を押して修正し、再び確定保存すると第 2 版になります。既存の案件には自動反映されません（必要なときだけ「現在の案件へ取り込む」を使います）。</li>
+      <li><strong>PC と iPad を切り替えるとき（元表の大元移動）：</strong>元表はこの端末内にだけ保存され、<strong>引き継ぎコードでは移りません</strong>。元表画面の上部に表示されている端末名・版・更新日時を確認し、<span class="btn-chip">元表を別の端末へ移す</span> でファイル保存 → 受け側で <span class="btn-chip">別の端末の元表を受け取る</span> を押します。現在の元表と受け取る元表を見比べてから新しい版として格納でき、両方で別々に変更されていた場合は自動で混ぜずに止まり、機材ごとに採用する側を選べます。</li>
+    </ol>
+    <div class="catalog-shots">
+      <figure><a href="catalog-edit-052.png" target="_blank" rel="noopener"><img src="catalog-edit-052.png" width="1360" height="880" alt="編集中の元表。機材一覧の緑色の列にアンプの保有総数18点を入力した例"></a><figcaption>編集中：緑の列に保有総数を直接入力できます（クリックで拡大 ↗）</figcaption></figure>
+      <figure><a href="catalog-saved-052.png" target="_blank" rel="noopener"><img src="catalog-saved-052.png" width="1360" height="880" alt="第1版の格納後。同じ列に18点と表示され、右上に変更する・新版を作るボタンがある例"></a><figcaption>確定後：閲覧専用になり、右上のボタンから新版を作れます（クリックで拡大 ↗）</figcaption></figure>
     </div>
   </section>
 
-  <!-- SECTION 3: MASTER DAY-OF CONTROLS -->
-  <section class="sec">
-    <div class="sec-head">
-      <h2><span class="sec-num">3</span>マスター側の現場コントロール（変更反映・進捗確認・撤収便）</h2>
-      <span class="sec-lead">当日の変更はすべて指揮者が一括管理し、安全に子機へ届けます</span>
-    </div>
-    <div class="ctl-grid">
-      <div class="ctl-card ctl-update">
-        <h3>① 計画変更を「同じ URL のまま」第 N 版へ反映</h3>
-        <ol>
-          <li>マスターで車番・車両・配置・設置順を修正します（<strong>下書き中は子機に一切漏れません</strong>）。</li>
-          <li><strong>5 保存・子機URL</strong> を開くと「配信中の第 1 版から変更があります」と案内が出ます。</li>
-          <li>STEP 1（最終確認）→ STEP 2（保存）→ STEP 3（<span class="btn-chip">第 2 版を同じ現場リンクへ反映する</span>）を実行。</li>
-          <li><strong>URL も確認コードもそのまま</strong>更新されます。子機側で「🔄 最新を確認」を押してもらうと更新バナーが表示され、旧版のチェック状態は安全にリセットされます。</li>
-        </ol>
+  <!-- MAC APP SECTION (MOVED OUT OF TOP HERO) -->
+  <details class="fold" id="mac-app">
+    <summary>Mac アプリを使いたい方へ（任意・Web版だけでも全機能使えます）</summary>
+    <div class="mac-box">
+      <div>
+        <strong>Loadform 2 Master（Mac 版 v0.5.3）</strong><br>
+        <small>Mac の「書類 / Loadform2」フォルダへ案件と元表を自動保存し、発行キーファイルも自動読み込みできます。Web 版と元表は自動で共有されないため、大元にする端末をどちらか 1 台に決めてください。</small>
       </div>
-
-      <div class="ctl-card ctl-sync">
-        <h3>② 現場の進捗確認（省通信オンデマンド同期）</h3>
-        <ul>
-          <li>5 秒おきの常時通信は行わないため、通信量やサーバー無料枠を圧迫しません。</li>
-          <li>進捗を見たい時に STEP 4 の <span class="btn-chip">🔄 最新の進捗を確認</span> を押すと、選択号車の車番照合者・全号車のチェック数・最新ログ 5 件を取得します。</li>
-          <li>オフラインだった子機のチェックは、再接続後の「最新を確認」または再オープン時に自動で送り切ります。</li>
-          <li>設定した有効期限（JST）を過ぎると、中継サーバーが自動的にアクセスを拒否しデータを消去します。</li>
-        </ul>
-      </div>
-
-      <div class="ctl-card ctl-return">
-        <h3>③ 撤収便（帰り便）のワンクリック作成</h3>
-        <ul>
-          <li>表紙または「案件・条件」から <span class="btn-chip">↩ 撤収便（帰り）を作成</span> を押すと、往路を残したまま別案件 <code>（撤収便）</code> を自動生成します。</li>
-          <li>往路の 3D 荷室配置を活かしつつ、<strong>積込順＝往路の荷降順の完全逆順</strong>／<strong>荷降順＝往路の積込順の完全逆順</strong>（設置順・見取り図優先順も自動反転）で独立検証を通過させます。</li>
-          <li>同型トラックならそのまま使用でき、帰りだけ別車種になる場合も車種切替→再計算で即対応できます。</li>
-        </ul>
-      </div>
+      <a class="cta-secondary" href="https://github.com/atatakeisi/Loadform2/releases" target="_blank" rel="noopener">Mac 版の配布ページを開く ↗</a>
     </div>
-  </section>
-
-  <!-- SECTION 4: STORAGE, KEYS & SAFETY -->
-  <section class="sec">
-    <div class="sec-head">
-      <h2><span class="sec-num">4</span>Mac ローカル保存・鍵の管理・安全上の注意</h2>
-      <span class="sec-lead">データの保管場所と運用時の注意事項</span>
+    <div class="old-note">
+      <strong>Mac 旧版（v0.4.2 等）をお使いの方へ：</strong>旧版では現在の元表画面・引き継ぎ・改訂機能を利用できません。ウインドウ上部の版番号が <code>v0.5.3</code> になっているか確認してください。最新版が手元にない場合は、上の Web 版からそのまま始められます。
     </div>
+  </details>
+
+  <!-- TECHNICAL ARCHITECTURE & STORAGE DETAILS (MOVED TO COLLAPSIBLE SECTION) -->
+  <details class="fold" id="architecture">
+    <summary>仕組みを知りたい人へ（全体像・中継サーバー・保存先・鍵の管理）</summary>
+    <p>通常操作では意識する必要はありません。運用担当者や管理者がデータの流れ・保存場所・鍵の扱いを確認するための資料です。</p>
+    <div class="diagram-box">
+      <svg viewBox="0 0 980 242" role="img" aria-label="マスター、中継サーバー、スタッフ用画面の連携図">
+        <defs>
+          <marker id="arrB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0 1L9 5L0 9Z" fill="#2256cf"/>
+          </marker>
+          <marker id="arrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0 1L9 5L0 9Z" fill="#086568"/>
+          </marker>
+        </defs>
+        <rect x="14" y="14" width="305" height="214" rx="14" fill="#eef3fb" stroke="#13233e" stroke-width="2"/>
+        <rect x="14" y="14" width="305" height="36" rx="12" fill="#13233e"/>
+        <text x="166" y="37" text-anchor="middle" fill="#ffffff" font-size="13.5" font-weight="800">指揮者の端末（PC・iPad Web / Mac）</text>
+        <text x="30" y="72" fill="#14223a" font-size="12" font-weight="700">① 元表（会社全体の保有数と車番）</text>
+        <text x="30" y="93" fill="#4b5d76" font-size="11.5">→ 端末内に保存・版ごとに履歴を保持</text>
+        <text x="30" y="118" fill="#14223a" font-size="12" font-weight="700">② 案件作成・設置順・3D 積載検証</text>
+        <text x="30" y="139" fill="#4b5d76" font-size="11.5">→ 全号車の配置を独立検証して保存</text>
+        <text x="30" y="164" fill="#14223a" font-size="12" font-weight="700">③ スタッフへ指示を送信・同 URL で改訂</text>
+        <text x="30" y="185" fill="#4b5d76" font-size="11.5">→ 指揮権は 1 回限りのコードで移譲</text>
+        <rect x="28" y="196" width="277" height="22" rx="6" fill="#dce6f7"/>
+        <text x="166" y="211" text-anchor="middle" fill="#13233e" font-size="11" font-weight="700">案件ごとの指揮権は常に 1 台のみ</text>
+
+        <rect x="380" y="32" width="220" height="178" rx="14" fill="#fff6e6" stroke="#b65805" stroke-width="2"/>
+        <rect x="380" y="32" width="220" height="34" rx="12" fill="#b65805"/>
+        <text x="490" y="54" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="800">中継サーバー（Cloudflare）</text>
+        <text x="490" y="88" text-anchor="middle" fill="#5e3a04" font-size="11.5" font-weight="700">案件ごとに隔離して一時保管</text>
+        <text x="490" y="110" text-anchor="middle" fill="#5e3a04" font-size="11.5">・有効期限（日本時間）で自動失効</text>
+        <text x="490" y="130" text-anchor="middle" fill="#5e3a04" font-size="11.5">・同一リンクのまま第 N 版へ更新</text>
+        <text x="490" y="150" text-anchor="middle" fill="#5e3a04" font-size="11.5">・受諾と同時に旧指揮権を停止</text>
+        <text x="490" y="170" text-anchor="middle" fill="#5e3a04" font-size="11.5">・手動確認方式で常時通信しない</text>
+        <text x="490" y="194" text-anchor="middle" fill="#8f4f00" font-size="10.5" font-weight="700">写真本体や元表は中継へ送らない</text>
+
+        <rect x="661" y="14" width="305" height="214" rx="14" fill="#edf8f8" stroke="#086568" stroke-width="2"/>
+        <rect x="661" y="14" width="305" height="36" rx="12" fill="#086568"/>
+        <text x="813" y="37" text-anchor="middle" fill="#ffffff" font-size="13.5" font-weight="800">スタッフ用画面（iPad / スマホ Web）</text>
+        <text x="677" y="72" fill="#0c4749" font-size="12" font-weight="700">閲覧・実行チェック専用（変更不可）</text>
+        <text x="677" y="95" fill="#234d4f" font-size="11.5">・表紙（日付・会場・フル車番）</text>
+        <text x="677" y="115" fill="#234d4f" font-size="11.5">・設置順 ／ 会場見取り図</text>
+        <text x="677" y="135" fill="#234d4f" font-size="11.5">・3D 積載図（連続再生・号車切替）</text>
+        <text x="677" y="155" fill="#234d4f" font-size="11.5">・作業手順書 ＆ 現場チェック</text>
+        <text x="677" y="179" fill="#086568" font-size="11.5" font-weight="700">「最新を確認」で第 N 版を取得</text>
+        <rect x="675" y="196" width="277" height="22" rx="6" fill="#d2f0f0"/>
+        <text x="813" y="211" text-anchor="middle" fill="#085355" font-size="11" font-weight="700">現場リンク ＋ 別経路の確認コード</text>
+
+        <path d="M320 90 H374" stroke="#2256cf" stroke-width="2.4" marker-end="url(#arrB)"/>
+        <text x="347" y="82" text-anchor="middle" fill="#2256cf" font-size="10.5" font-weight="700">発行/改訂</text>
+        <path d="M378 158 H324" stroke="#086568" stroke-width="2.2" stroke-dasharray="5 3" marker-end="url(#arrG)"/>
+        <text x="351" y="176" text-anchor="middle" fill="#086568" font-size="10.5" font-weight="700">進捗取得</text>
+        <path d="M602 90 H655" stroke="#2256cf" stroke-width="2.4" marker-end="url(#arrB)"/>
+        <text x="628" y="82" text-anchor="middle" fill="#2256cf" font-size="10.5" font-weight="700">指示配信</text>
+        <path d="M659 158 H606" stroke="#086568" stroke-width="2.2" stroke-dasharray="5 3" marker-end="url(#arrG)"/>
+        <text x="632" y="176" text-anchor="middle" fill="#086568" font-size="10.5" font-weight="700">チェック送信</text>
+      </svg>
+    </div>
+
     <div class="info-grid">
       <div>
         <table>
-          <thead><tr><th>Mac 内のファイル／フォルダ</th><th>役割</th></tr></thead>
+          <thead><tr><th>保存場所</th><th>保管されるもの</th></tr></thead>
           <tbody>
-            <tr><td><code>~/Documents/Loadform2/catalog.json</code><br><code>catalog-v2.json</code> …</td><td>確定格納した機材・トラック元表（版ごとに別ファイル保管・上書き不可）</td></tr>
-            <tr><td><code>~/Documents/Loadform2/cases/</code></td><td>「保存」で自動記録される案件 JSON（日付・案件名・ID・版番号付き）</td></tr>
-            <tr><td><code>~/Documents/Loadform2/photos/</code></td><td>Mac マスター側で撮影したナンバープレート参考写真（中継送信しない）</td></tr>
-            <tr><td><code>~/Documents/Loadform2/PUBLISH_KEY.txt</code></td><td>現場リンクの初回発行用の秘密鍵（Mac 版は自動読込・外部共有厳禁）</td></tr>
+            <tr><td><strong>Web 版（PC・iPad）</strong></td><td>ブラウザ内に元表と案件の履歴を保存します。別端末や別ブラウザへは自動で同期されません。</td></tr>
+            <tr><td><strong>Mac アプリ</strong><br><code>~/Documents/Loadform2/</code></td><td><code>catalog.json</code>（元表の各版）、<code>cases/</code>（案件履歴）、<code>photos/</code>（参考写真）、<code>PUBLISH_KEY.txt</code>（初回発行キー・外部共有厳禁）</td></tr>
           </tbody>
         </table>
       </div>
       <div>
         <table>
-          <thead><tr><th>セキュリティ・同期のルール</th><th>内容</th></tr></thead>
+          <thead><tr><th>安全と運用ルール</th><th>内容</th></tr></thead>
           <tbody>
-            <tr><td><strong>指揮権の移動</strong></td><td>子機用確認コードでは指揮権を取得できません。引き継ぎ・戻し用コードは1回限りです。</td></tr>
-            <tr><td><strong>確認コードは別経路</strong></td><td>URL や LINE 送付文面に確認コードは含まれません。必ず別メッセージ・口頭・無線等で共有します。</td></tr>
-            <tr><td><strong>バックアップ</strong></td><td>「管理者用バックアップ・復旧」は保管用です。復元しても指揮権は移りません。</td></tr>
-            <tr><td><strong>写真本体の扱い</strong></td><td>ナンバープレート写真は端末内のみ保持し、中継サーバーへは送信しません。</td></tr>
+            <tr><td><strong>指揮権の移動</strong></td><td>スタッフ用確認コードでは編集できません。引き継ぎ・戻しコードは 1 回限りで、再発行すると旧コードは無効になります。</td></tr>
+            <tr><td><strong>確認コードは別経路</strong></td><td>現場リンクの案内文には確認コードを入れず、別メッセージや口頭で共有します。</td></tr>
+            <tr><td><strong>発行キーの扱い</strong></td><td>発行キーは初回発行のための管理者用キーです。LINE 等で送らず、安全な方法で端末へ配置してください。</td></tr>
+            <tr><td><strong>写真本体の扱い</strong></td><td>ナンバープレート参考写真は端末内のみに留め、中継サーバーへは送信しません。</td></tr>
           </tbody>
         </table>
       </div>
     </div>
-
-    <div class="caution">
-      <strong>△ 試作・実運搬不可 ＆ 法令参考注意：</strong>
-      本アプリは床置き・指定開口からの直進経路のみを扱う机上シミュレータです。軸重・偏荷重・固縛強度・荷崩れ・人体動作・道路交通法等の適合は判定しません。また、単体 100 kg 以上の機材の積卸し作業では、労働安全衛生規則第 151 条の 70 等により積卸し作業指揮者の選任等が必要になる場合があります。実運搬への投入は禁止されており、実務では必ず関係法令・安全衛生担当者の基準に従ってください。詳細は <a href="guide.html#terms">利用条件・免責事項</a> をご確認ください。
-    </div>
-  </section>
+  </details>
 
   <footer>
-    Loadform 2 全体運用マニュアル（v0.4.2 準拠） ｜ <a href="https://atatakeisi.github.io/Loadform2/" target="_blank" rel="noopener">Web アプリ</a> ｜ <a href="guide.html">詳細ガイド</a> ｜ <a href="https://github.com/atatakeisi/Loadform2" target="_blank" rel="noopener">GitHub</a>
+    Loadform 2 スタートガイド（v0.5.3 対応） ｜ <a href="https://atatakeisi.github.io/Loadform2/" target="_blank" rel="noopener">Web アプリを開く</a> ｜ <a href="guide.html">詳細ガイド・免責事項</a> ｜ <a href="https://github.com/atatakeisi/Loadform2" target="_blank" rel="noopener">GitHub</a>
   </footer>
 
 </div>

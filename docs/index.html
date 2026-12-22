@@ -5,25 +5,28 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: https://loadform2-relay.arutukeisi-mba.workers.dev; form-action 'none'; object-src 'none'; base-uri 'none'">
 <meta name="relay-origin" content="https://loadform2-relay.arutukeisi-mba.workers.dev">
+<meta name="check-window-minutes" content="3">
 <meta name="referrer" content="no-referrer">
 <meta property="og:title" content="Loadform 2 ｜ 現場確認">
 <meta property="og:description" content="確認コードをお手元にご用意ください。試作・実運搬不可。">
 <meta property="og:image" content="https://atatakeisi.github.io/Loadform2/guide-plan.png">
 <title>Loadform 2 ｜ 音響機材 積載プランナー</title>
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="app.css?v=0.5.2">
+<link rel="stylesheet" href="app.css?v=0.5.3">
 </head>
 <body>
 <div id="roleBar" hidden></div>
 <section id="handover" hidden></section>
 <div id="workspace">
+<div id="freshness"></div>
+<div id="freshResult" role="status"></div>
 <header></header>
 <dialog></dialog>
 <main>Loadform 2 を読み込み中…</main>
 <output hidden></output>
 <input type="file" hidden id="upload">
 </div>
-<script src="master-bridge.js?v=0.5.2"></script>
-<script type="module" src="start.js?v=0.5.2"></script>
+<script src="master-bridge.js?v=0.5.3"></script>
+<script type="module" src="start.js?v=0.5.3"></script>
 </body>
 </html>

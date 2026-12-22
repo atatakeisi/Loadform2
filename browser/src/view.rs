@@ -277,7 +277,11 @@ impl App {
         for (i, s) in self.local_failures.iter().enumerate() {
             out += &btn(
                 &format!("retryLocal:{i}"),
-                &format!("Mac 保存失敗・再試行 {} v{}", e(&s["name"]), s["version"]),
+                &format!(
+                    "Mac 保存失敗・再試行 {} 保存{}回目",
+                    e(&s["name"]),
+                    s["version"]
+                ),
                 "bad",
             );
         }
@@ -358,7 +362,18 @@ impl App {
         let a = units(&self.s);
         let seq = self.seq();
         let active = self.active();
-        let mut s=format!("<div class='layout'><section><div class='head bar load-head'><div class='row'><h2>積載図</h2><span class='pill'>試作・実運搬不可</span></div>{}{}</div><div class='stage'><div id='scene' style='width:100%;height:100%'></div><div class='float tools'>{}{}{}",self.metrics(&a),tabs("view",self.view,&VIEWS),if self.flow{""}else{status(c)},btn("axes","XYZ 図解","compact"),btn("labels",if self.labels{"IDを隠す"}else{"IDを表示"},"compact"));
+        let mut seen = std::collections::HashSet::new();
+        let mut legend = String::new();
+        for u in &a {
+            let color = graphics::color(u);
+            if seen.insert((color, t(&u["name"]))) {
+                legend += &format!(
+                    "<span><i class='dot' style='background:#{color:06x}'></i> {}</span>",
+                    e(&u["name"])
+                );
+            }
+        }
+        let mut s=format!("<div class='layout'><section><div class='head bar load-head'><div class='row'><h2>積載図</h2><span class='pill prototype'>試作・実運搬不可</span></div>{}{}</div><div class='stage'><div id='scene' style='width:100%;height:100%'></div><div class='float tools'>{}{}{}",self.metrics(&a),tabs("view",self.view,&VIEWS),if self.flow{""}else{status(c)},btn("axes","XYZ 図解","compact"),btn("labels",if self.labels{"IDを隠す"}else{"IDを表示"},"compact"));
         if !self.viewer_only {
             if let Some(i) = active.filter(|_| self.step.is_none()) {
                 let step =
@@ -411,7 +426,7 @@ impl App {
                 esc(&self.last_action)
             )
         }
-        s += "<small class='pad'>";
+        s += &format!("<div class='diagram-key'>機材の色　{legend}</div><small class='pad'>");
         s += if self.viewer_only {
             "閲覧専用。背景をドラッグして視点を回転"
         } else if self.step.is_none() {
@@ -544,6 +559,10 @@ impl App {
         s
     }
     pub fn render(&mut self) {
+        html("#freshness", &self.freshness_banner());
+        if self.stale() {
+            text("#freshResult", "");
+        }
         if let Some(bar) = find("#roleBar") {
             let role = if self.viewer_only {
                 "スタッフ用"
@@ -553,14 +572,34 @@ impl App {
             let edition = if self.relay.edition > 0 {
                 format!("第{}版", self.relay.edition)
             } else {
-                "未発行・見本含む".into()
+                if self.initial_demo() {
+                    "見本（未発行）"
+                } else {
+                    "未発行"
+                }
+                .into()
             };
             let label = if !self.viewer_only && matches!(self.page, 2 | 3) {
                 format!("{role}｜元表管理｜{}", self.catalog_status())
             } else {
                 format!("{role}｜{}｜{edition}", t(&self.s["name"]))
             };
+            let label = if !self.relay.blocked.is_empty() {
+                "スタッフ用｜現場リンク".to_owned()
+            } else if self.staff_session() {
+                format!("{label}｜{}に確認済み", self.confirmed_time())
+            } else {
+                label
+            };
             text("#roleBar", &label);
+            let _ = bar.set_attribute(
+                "data-issued",
+                if !self.viewer_only && self.relay.edition == 0 && !matches!(self.page, 2 | 3) {
+                    "no"
+                } else {
+                    "yes"
+                },
+            );
             let _ = bar.set_attribute("data-case", t(&self.s["case_id"]));
             let _ = bar.set_attribute("data-session", &self.relay.token);
         }
@@ -569,10 +608,12 @@ impl App {
         }
         if !self.relay.blocked.is_empty() {
             html("header", "<strong>Loadform 2 子機</strong>");
+            let invalid =
+                self.relay.blocked.contains("開けません") || self.relay.blocked.contains("空欄");
             let form = if self.relay.token.is_empty() || self.relay.busy {
                 String::new()
             } else {
-                format!("<label>確認コード<input type='password' autocomplete='off' name='sessionCode'></label>{}",btn("sessionOpen","現場データを開く","primary"))
+                format!("<label>確認コード<input type='password' autocomplete='off' name='sessionCode' aria-invalid='{invalid}'></label><button type='button' id='revealCode'>確認コードを表示</button>{}",btn("sessionOpen","現場データを開く","primary"))
             };
             html("main",&format!("<section class='pad'><h2>現場リンク</h2><p role='alert'>{}</p>{form}</section>",esc(&self.relay.blocked)));
             return;
@@ -671,21 +712,21 @@ impl App {
                 };
                 let (_, main_no) = plate_parts(dispatch_plate(s, d));
                 let mark = if idx == active_idx { "● " } else { "○ " };
-                btns += &btn(
-                    &format!("selectDispatch:{idx}"),
-                    &format!("{mark}{}（{}）", esc(&lbl), esc(main_no)),
-                    if idx == active_idx {
-                        "dispatch-btn on"
-                    } else {
-                        "dispatch-btn"
-                    },
-                );
+                let (stroke, fill) = venue::truck_color(idx);
+                let selected = idx == active_idx;
+                let on = if selected { "on" } else { "" };
+                btns += &format!("<button data-do='selectDispatch:{idx}' aria-pressed='{selected}' class='dispatch-btn {on}' style='--truck:{stroke};--tint:{fill}'>{mark}{}（{}）</button>",esc(&lbl),esc(main_no));
             }
             format!("<div class='dispatch-switcher'><span>号車切替：</span><div class='dispatch-buttons'>{btns}</div></div>")
         } else {
             String::new()
         };
-        let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'>{team_tag}<h1>{}</h1>{dispatch_tag}<span class='truck-tag'>{} · {}</span><span class='pill'>v{}</span>{}</div><div class='muted'>{}{addr_tag}　{}　{}搬入出　{} × {} × {} mm</div>{dispatch_bar}</div><div class='case-actions'>{}</div></div>",e(&s["name"]),field::format_plate_html(active_plate(s)),e(&v["id"]),s["version"],if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),e(&s["entry"]),v["w"],v["d"],v["h"],self.controls());
+        let saved = if self.viewer_only {
+            String::new()
+        } else {
+            format!("<span class='pill'>保存{}回目</span>", s["version"])
+        };
+        let title=format!("<div class='case-bar'><div class='case-info'><div class='row title'>{team_tag}<h1>{}</h1>{dispatch_tag}<span class='truck-tag'>{} · {}</span>{saved}{}</div><div class='muted'>{}{addr_tag}　{}　{}搬入出　{} × {} × {} mm</div>{dispatch_bar}</div><div class='case-actions'>{}</div></div>",e(&s["name"]),field::format_plate_html(active_plate(s)),e(&v["name"]),if self.dirty{"<span class='notice'>ブラウザ内に未保存</span>"}else{""},e(&s["date"]),e(&s["venue"]),e(&s["entry"]),v["w"],v["d"],v["h"],self.controls());
         let (links, workflow) = if self.viewer_only {
             (String::new(), String::new())
         } else {
@@ -696,7 +737,7 @@ impl App {
         } else if !self.viewer_only
             && (matches!(self.page, 8 | 10 | 11 | 5) || (self.page == 9 && !self.venue.map_open))
         {
-            format!("<div class='case-bar'><div class='title row'><h1>{}</h1><span class='pill'>v{}</span>{}{}</div>{}</div>",e(&s["name"]),s["version"],if self.dirty {"<span class='notice'>未保存</span>"}else if s["case_id"]==self.demo_id && s["version"]==1 {"<span class='notice'>架空のデモ</span>"}else{""},if self.relay_needs_update() {"<span class='notice'>子機へ未反映</span>"}else{""},if self.page==5 {format!("<div class='tools'>{}{}</div>",b("showHistory","保存履歴へ ↓"),self.controls())}else{self.controls()})
+            format!("<div class='case-bar'><div class='title row'><h1>{}</h1><span class='pill'>保存{}回目</span>{}{}</div>{}</div>",e(&s["name"]),s["version"],if self.dirty {"<span class='notice'>未保存</span>"}else if s["case_id"]==self.demo_id && s["version"]==1 {"<span class='notice'>架空のデモ</span>"}else{""},if self.relay_needs_update() {"<span class='notice'>子機へ未反映</span>"}else{""},if self.page==5 {format!("<div class='tools'>{}{}</div>",b("showHistory","保存履歴へ ↓"),self.controls())}else{self.controls()})
         } else {
             title
         };
@@ -713,6 +754,25 @@ impl App {
             (links.as_str(), "")
         };
         html("main",&format!("{shortcuts}{banner}{title}{workflow}<div id='body'>{body}</div>{more}<footer>△　{NOTICE}　床置き・直進限定。軸重・固定・人体動作は未評価。 <a href='guide.html#terms'>利用条件・免責事項</a></footer>"));
+        if self.page == 7 && !self.field.plate_verified {
+            if let Some(button) = find("[data-do=fieldComplete]") {
+                let _ = button.set_attribute("disabled", "");
+            }
+        }
+        if self.stale() || (self.page == 7 && self.date_pending()) {
+            let nodes = el("main")
+                .query_selector_all(
+                    ".field-gate button,.field-gate input,.field-check-row,[data-do=fieldComplete]",
+                )
+                .unwrap();
+            for i in 0..nodes.length() {
+                let _ = nodes
+                    .get(i)
+                    .unwrap()
+                    .unchecked_into::<Element>()
+                    .set_attribute("disabled", "");
+            }
+        }
         if let (Some(scroll), Some(cards)) = (scroll, find("#paletteCards")) {
             cards.set_scroll_top(scroll);
         }

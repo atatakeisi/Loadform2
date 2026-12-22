@@ -29,10 +29,10 @@ try {
   await click("page:0");
   await p.waitForSelector(".stage");
   await click("save");
-  await p.waitForSelector(".pill:text-is('v2')");
+  await p.waitForSelector(".pill:text-is('保存2回目')");
   await click("undo");
   await click("save");
-  await p.waitForSelector(".pill:text-is('v3')");
+  await p.waitForSelector(".pill:text-is('保存3回目')");
   await click("page:5");
   await p.waitForSelector('[data-do="open:1"]');
   assert.equal(await p.locator('[data-do="save"]').count(),1);
@@ -44,8 +44,8 @@ try {
   await peer.click('[data-do="open:0"]');
   await Promise.all([p.click('[data-do="save"]'),peer.click('[data-do="save"]')]);
   const versions=await Promise.all([p,peer].map(async tab=>{
-    await tab.waitForSelector(".title .pill:text-matches('v[45]')");
-    return Number((await tab.innerText(".title .pill:text-matches('v[45]')")).slice(1));
+    await tab.waitForSelector(".title .pill:text-matches('保存[45]回目')");
+    return Number((await tab.innerText(".title .pill:text-matches('保存[45]回目')")).slice(2,-2));
   }));
   await peer.close();
   assert.deepEqual(versions.sort(), [4,5]);
@@ -56,7 +56,7 @@ try {
   await click("page:1");
   await p.fill("[name=venue]", "会場変更");
   await click("save");
-  await p.waitForSelector(".pill:text-is('v6')");
+  await p.waitForSelector(".pill:text-is('保存6回目')");
   await click("page:5");
   const reopened = JSON.parse(await download("export"));
   assert.equal(reopened.venue, "会場変更");

@@ -161,7 +161,61 @@ impl App {
                 "「詳細」で保管台数・車番・荷室寸法を入力します。確定保存すると機材とトラックが一緒に格納されます。".into()
             }
         };
-        format!("<section class='pad inventory-intro'><div class='bar'><div><h1>{title}</h1><span id='catalogState' class='{}'>{status}</span></div><div class='tools'>{actions}</div></div><p>{hint}</p><div class='catalog-counts'><span>機材 <b>{}</b> 種類</span><span>総保有数 <b id='stockTotal'>{total}</b> 点</span><span>登録車番 <b>{cars}</b> 台</span></div><div id='catalogError' class='error' role='alert'></div></section>",if locked{"pass"}else{"pill"},units.len())
+        let dev = history::device_name();
+        let meta_info = if self.confirmed_catalog.is_some() {
+            let upd_time = if self.catalog_meta.updated_at.is_empty() {
+                "記録なし".into()
+            } else {
+                relay::readable_jst(&self.catalog_meta.updated_at)
+            };
+            let upd_dev = if self.catalog_meta.device_name.is_empty() {
+                dev.clone()
+            } else {
+                self.catalog_meta.device_name.clone()
+            };
+            format!(
+                "<span>更新日時 <b>{}</b></span><span>更新端末 <b>{}</b></span>",
+                esc(&upd_time),
+                esc(&upd_dev)
+            )
+        } else {
+            "<span>最終更新 <b>未確定</b></span>".into()
+        };
+        let transfer_out_btn = if self.confirmed_catalog.is_some() && !self.inventory_dirty() {
+            b("catalogTransferOut", "元表を別の端末へ移す")
+        } else {
+            "<button type='button' disabled>元表を別の端末へ移す</button>".into()
+        };
+        let transfer_in_btn = if !self.inventory_dirty() && self.catalog_ready && !self.catalog_busy {
+            b("catalogTransferIn", "別の端末の元表を受け取る")
+        } else {
+            "<button type='button' disabled>別の端末の元表を受け取る</button>".into()
+        };
+        let web_key_notice = if !is_master_app() {
+            "<div class='prep-key-note'><strong>スタッフへ指示を送る前の準備（Web版 PC・iPad）：</strong>この端末から初めてスタッフ用リンクを送るには、管理者から受け取った「発行キーファイル」または発行キーの貼り付けが必要です。案件を作る前に端末の「ファイル」等へ用意しておいてください（LINE 等では送らないでください）。</div>"
+        } else {
+            ""
+        };
+        format!(
+            "<section class='pad inventory-intro'>\
+              <div class='bar'><div><h1>{title}</h1><span id='catalogState' class='{}'>{status}</span></div><div class='tools'>{actions}</div></div>\
+              <p>{hint}</p>\
+              <div class='catalog-counts'><span>機材 <b>{}</b> 種類</span><span>総保有数 <b id='stockTotal'>{total}</b> 点</span><span>登録車番 <b>{cars}</b> 台</span>{meta_info}</div>\
+              <div class='catalog-origin-bar'>\
+                <div class='bar'>\
+                  <div><b>この端末が元表の大元です</b>（端末名：<span>{}</span>）<small>元表はこの端末内にだけあります。別のPC・iPadには自動で移りません。案件の引き継ぎコードでは元表は移りません。</small></div>\
+                  <div class='tools'>{}{transfer_out_btn}{transfer_in_btn}</div>\
+                </div>\
+                <input type='file' id='catalogFileInput' accept='.json' hidden>\
+              </div>\
+              {web_key_notice}\
+              <div id='catalogError' class='error' role='alert'></div>\
+            </section>",
+            if locked { "pass" } else { "pill" },
+            units.len(),
+            esc(&dev),
+            b("catalogRenameDevice", "端末名を変更"),
+        )
     }
     pub fn stock_input(&mut self, input: &Element, index: usize) -> R {
         self.require_editor()?;

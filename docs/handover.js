@@ -14,6 +14,30 @@ function element(parent, tag, text = "") {
   parent.append(node);
   return node;
 }
+const localTime = date => new Intl.DateTimeFormat("ja-JP", {
+  dateStyle:"long", timeStyle:"short", timeZone:"Asia/Tokyo"
+}).format(date).replace(/(\d+):(\d+)$/, "$1時$2分");
+function role(name) { document.body.dataset.role = name; }
+function done(m,title,follow) {
+  const box = document.createElement("div");
+  box.className = "operation-done";
+  box.setAttribute("role","status");
+  element(box,"strong","✓ 完了　"+title);
+  element(box,"div",m.case_snapshot.name+"｜第"+m.edition+"版｜"+localTime(new Date())+"（日本時間・完了確認）");
+  element(box,"div",follow);
+  panel.prepend(box);
+}
+function progressText(snapshot, events) {
+  const rows = snapshot.dispatches.map(d=>{
+    const list = events.filter(e=>e.dispatch_id===d.id);
+    const total = Object.values(d.q).reduce((a,b)=>a+b,0);
+    const counts = [0,1].map(phase=>list.filter(e=>e.type==="item_check" && e.checked && e.phase===phase).length);
+    return {verified:list.some(e=>e.type==="plate_verified"),
+      line:d.label+"　積み込み "+counts[0]+"/"+total+"点　荷降ろし "+counts[1]+"/"+total+"点"};
+  });
+  return "車番確認 "+rows.filter(r=>r.verified).length+"/"+rows.length+"号車\n"+
+    rows.map(r=>r.line).join("\n")+"\n未送信のチェックは含まれません。";
+}
 function warn(message) {
   let notice = $("handoverError");
   if (!notice) {
@@ -59,6 +83,7 @@ export function setup(start, restore, unpublished) {
     workspace.hidden = bar.hidden = false;
   }
   if (params.has("session") || params.getAll("mode").includes("viewer") || params.getAll("view").includes("1")) {
+    role("staff");
     boot();
     return;
   }
@@ -67,7 +92,8 @@ export function setup(start, restore, unpublished) {
     return current;
   };
   window.officeSession = m => activate(m,false);
-  function lock(message) {
+  function lock(message, transferred = false) {
+    const m = current;
     const saved = JSON.parse(localStorage.getItem(prefix+current.token) || "null");
     if (saved?.owner === current.owner) localStorage.removeItem(prefix+current.token);
     current = null;
@@ -77,9 +103,31 @@ export function setup(start, restore, unpublished) {
     $("fieldBar")?.remove();
     panel.replaceChildren();
     panel.hidden = false;
-    element(panel,"strong",message);
+    panel.classList.remove("awaiting");
+    if (transferred) {
+      element(panel,"h2",m.role==="field"?"現場指揮者（現場マスター）":"事務所");
+      const back = m.role === "field";
+      done(m,back ? "事務所へ戻りました" : "現場指揮者へ引き継ぎました",
+        (back ? "事務所の担当者が編集できます。" : "現場指揮者が車番を変更できます。")+
+        "この端末では編集できません。再び指揮権を受け取るまでお待ちください。この画面を閉じて大丈夫です。");
+      const info = element(panel,"p","進捗を確認中…");
+      window.masterRequest("/"+m.token+"/monitor",m.monitor_key,null,null,m.edition)
+        .then(r=>{
+          if(r.status!==200) throw Error();
+          info.textContent="進捗（第"+r.data.edition+"版・"+localTime(new Date())+"確認）\n"+
+            progressText(r.data.case_snapshot || m.case_snapshot,r.data.events);
+        }).catch(()=>info.textContent="進捗を取得できませんでした。現在の指揮者に確認してください。");
+    } else element(panel,"strong",message);
     button(panel,"役割を選び直す",()=>location.assign(location.pathname));
   }
+  function countdown() {
+    if (!pending || !current || !$("pending")) return;
+    const seconds = Math.max(0,Math.ceil((Date.parse(pending)-Date.now())/1000));
+    $("pending").textContent = "受諾待ち・編集と保存は止まっています。\n"+
+      localTime(new Date(pending))+"まで（日本時間）　"+(seconds ?
+      "残り "+Math.floor(seconds/60)+"分"+seconds%60+"秒" : "期限を確認中です");
+  }
+  setInterval(countdown,1000);
   function freeze(until) {
     offerVersion++;
     pending = until;
@@ -89,7 +137,9 @@ export function setup(start, restore, unpublished) {
     }
     workspace.inert = Boolean(until);
     $("changes")?.toggleAttribute("disabled",Boolean(until));
-    $("pending").textContent = until ? "受諾待ちです。編集を一時停止しています。期限 " + until : "";
+    if (until) countdown();
+    else $("pending").textContent = "";
+    panel.classList.toggle("awaiting",Boolean(until));
     $("cancelOffer").hidden = !until;
     if (!until) $("issued").replaceChildren();
   }
@@ -115,16 +165,12 @@ export function setup(start, restore, unpublished) {
           $("connection").textContent = "進捗を取得できませんでした。前回の表示を確認し、再試行してください。";
           return;
         }
-        const events = r.data.events;
-        $("progress").textContent = "子機の進捗　"+new Date().toLocaleTimeString("ja-JP")+" 確認済み\n"+m.case_snapshot.dispatches.map(d => {
-          const rows = events.filter(e=>e.dispatch_id === d.id);
-          return d.label+"　車番確認 "+rows.filter(e=>e.type==="plate_verified").length+
-            "件　チェック済み "+rows.filter(e=>e.type==="item_check" && e.checked).length+"件";
-        }).join("\n")+"\n未送信のチェックは未受信の可能性があります。";
+        $("progress").textContent = "子機の進捗　"+new Date().toLocaleTimeString("ja-JP")+" 確認済み\n"+
+          progressText(m.case_snapshot,r.data.events);
       }
     } catch (e) {
       if (current !== m) return;
-      if ([403,410].includes(e.status)) lock(e.userMessage);
+      if ([403,410].includes(e.status)) lock(e.userMessage,e.status===403);
       else $("connection").textContent = "通信を確認できません。変更はまだスタッフへ送られていません。";
     } finally { syncing = false; }
   }
@@ -148,6 +194,7 @@ export function setup(start, restore, unpublished) {
   }).observe(bar,{attributeFilter:["data-session","data-case"]});
   function activate(m, load = true) {
     current = m;
+    role(m.role);
     const field = m.role === "field", s = m.case_snapshot;
     panel.hidden = false;
     panel.replaceChildren();
@@ -159,17 +206,19 @@ export function setup(start, restore, unpublished) {
     if (field) {
       const title = document.createElement("div");
       title.id = "fieldBar";
-      title.textContent = "現場マスター｜"+s.name+"｜第"+m.edition+"版";
+      title.textContent = "現場指揮者（現場マスター）｜"+s.name+"｜第"+m.edition+"版";
       panel.before(title);
       fieldEditor(m);
     }
     element(panel,"div").id = "connection";
     const area = element(panel,"details");
     element(area,"summary",field ? "事務所へ戻す" : "現場へ引き継ぐ");
+    element(area,"p","発行すると、相手が受け取るか取り消すまで、この端末での編集と保存が止まります。");
+    if (!field) element(area,"p","※ 引き継ぎコードで移るのはこの案件の指揮権だけです。会社で持っている機材・車両の元表は移りません。");
     const duration = element(area,"label","有効時間（分）");
     const minutes = element(duration,"input");
     Object.assign(minutes,{type:"number",min:1,max:120,value:30});
-    button(area,label(!field)+"を発行・再発行",async()=>{
+    const issue = button(area,label(!field)+"を発行・再発行",async()=>{
       if (field ? m.draft : unpublished()) {
         warn("未発行の変更があります。先に改訂版を発行するか、最新版を読み直してください。");
         return;
@@ -182,21 +231,24 @@ export function setup(start, restore, unpublished) {
       out.replaceChildren();
       const code = (m.token+data.secret).match(/.{4}/g).join("-");
       element(out,"strong",label(!field)+"\n"+code);
-      element(out,"p","指揮者だけに送ってください。子機用確認コードとは別に送ります。再発行すると前のコードは無効です。");
+      element(out,"p",(field ? "事務所の担当者へ送ってください。" : "現場指揮者だけに送ってください。")+"子機用確認コードとは別に送ります。再発行すると前のコードは無効です。");
       const copied = element(out,"div");
       copied.setAttribute("role","status");
-      button(out,label(!field)+"をコピー",async()=>{
+      const copy=button(out,label(!field)+"をコピー",async()=>{
         try {
           await navigator.clipboard.writeText(code);
+          copy.classList.remove("primary");
           copied.textContent = label(!field)+"をコピーしました。";
         } catch {
           copied.textContent = "コピーできませんでした。上のコードを選択してコピーしてください。";
         }
       });
+      copy.className="primary";
     });
+    issue.className="offer-button";
     element(area,"div").id = "issued";
     element(panel,"strong").id = "pending";
-    button(panel,"未使用の引き継ぎ・戻しを取り消す",async()=>{
+    button(panel,"コードを取り消して編集に戻る",async()=>{
       await api(m.token,m.owner,"cancel",m.edition);
       if (current === m) {
         freeze(null);
@@ -217,7 +269,7 @@ export function setup(start, restore, unpublished) {
     });
     const form = element(panel,"fieldset");
     form.id = "changes";
-    element(form,"legend","車番を変更する（数量・順番・配置の修正は事務所へ）");
+    element(form,"legend","車番を変更する（数量・順番・配置は事務所の担当者に電話で依頼してください）");
     const original = s.dispatches.map(d=>plate(s,d));
     const inputs = s.dispatches.map((d,i)=>{
       const input = element(element(form,"label",d.label),"input");
@@ -229,6 +281,8 @@ export function setup(start, restore, unpublished) {
     const details = element(form,"div");
     const checked = element(element(form,"label","変更とチェック全件リセットを確認しました"),"input");
     checked.type = "checkbox";
+    checked.parentElement.prepend(checked);
+    element(form,"small","チェックを入れると発行できます。スタッフには「最新を確認する」を押すよう伝えてください。");
     const send = button(form,"同じ現場リンクへ改訂版を発行する",async()=>{
       if (!checked.checked || !m.draft || pending) return;
       const next = structuredClone(s);
@@ -239,21 +293,28 @@ export function setup(start, restore, unpublished) {
           case_snapshot:next,edition:m.edition,valid_until:m.valid_until
         });
         if (r.status !== 200) throw {userMessage:r.data.error};
-        if (current === m) activate({...m,...r.data,case_snapshot:next,draft:null});
+        if (current === m) {
+          const latest={...m,...r.data,case_snapshot:next,draft:null};
+          activate(latest);
+          done(latest,"改訂版を発行しました","スタッフに最新の確認と全件の再チェックを依頼してください。");
+        }
       } finally { form.disabled = Boolean(pending); }
     });
     checked.onchange = ()=>send.disabled = !checked.checked;
     function review() {
       const values = inputs.map(i=>i.value.trim());
-      const changes = values.flatMap((v,i)=>v===original[i]?[]:[s.dispatches[i].label+"　"+original[i]+" → "+v]);
+      const changes = values.flatMap((v,i)=>v===original[i]?[]:[i]);
       m.draft = changes.length ? values : null;
       const ids = values.map(v=>v.replace(/\s/g,""));
       const invalid = ids.includes("") || new Set(ids).size !== ids.length;
       details.textContent = changes.length ? ["未発行。まだスタッフへ送られていません。",
-        "第"+m.edition+"版 → 第"+(m.edition+1)+"版", ...changes,
+        "第"+m.edition+"版 → 第"+(m.edition+1)+"版",
         "数量・順番・配置は変更なし。発行済みの全数配置・検証結果を維持します。",
         "全号車のチェックがリセットされます。",
         invalid ? "空欄または重複した車番を修正してください。" : "車番を確認してください。"].join("\n") : "変更なし";
+      form.classList.toggle("dirty",!!changes.length);
+      workspace.hidden = !!changes.length;
+      for(const i of changes) element(details,"small",s.dispatches[i].label+"　変更前 "+original[i]);
       checked.checked = false;
       checked.disabled = !changes.length || invalid;
       send.disabled = true;
@@ -261,18 +322,37 @@ export function setup(start, restore, unpublished) {
     }
     review();
   }
-  function receive() {
+  function receive(toField) {
+    role(toField ? "field" : "office");
     panel.replaceChildren();
-    const code = element(element(panel,"label","現場マスター引き継ぎコード、または事務所へ戻すコード"),"input");
+    element(panel,"h2",toField ? "現場指揮者（現場マスター）として受け取る" : "事務所として受け取る");
+    const entry = element(panel,"div");
+    const code = element(element(entry,"label",label(toField)),"input");
+    const reveal = element(entry,"button","コードを表示");
+    reveal.type = "button";
+    reveal.onclick = () => {
+      code.type = code.type === "password" ? "text" : "password";
+      reveal.textContent = code.type === "password" ? "コードを表示" : "コードを隠す";
+    };
+    element(entry,"p","半角英数字64桁。ハイフン付きのまま貼り付けできます。案件の確認後、もう一度ボタンを押して確定します。");
     Object.assign(code,{type:"password",autocomplete:"off",spellcheck:false});
-    const check = button(panel,"案件を確認する",async()=>{
+    const check = button(entry,"案件を確認する",async()=>{
       const value = code.value.replace(/[-\s]/g,"").toLowerCase();
-      if (!/^[a-f0-9]{64}$/.test(value)) return warn("引き継ぎ用の全文を入力してください。");
+      if (!/^[a-f0-9]{64}$/.test(value)) {
+        code.setAttribute("aria-invalid","true");
+        return warn(value ? label(toField)+"の形式が違います。半角英数字64桁の全文を確認してください。" : label(toField)+"が空欄です。コードを入力してください。");
+      }
+      code.removeAttribute("aria-invalid");
       const id = value.slice(0,32), key = value.slice(32);
       const data = await api(id,key,"preview");
       if (value !== code.value.replace(/[-\s]/g,"").toLowerCase()) return;
       preview.replaceChildren();
       const field = data.role === "field";
+      if (field !== toField) {
+        code.setAttribute("aria-invalid","true");
+        return warn("受け取り方向が違います。入口に戻り、「"+(field?"現場指揮者として引き継ぐ":"事務所として受け取る")+"」を選んでください。");
+      }
+      entry.hidden = true;
       element(preview,"strong",summary(data)+"｜第"+data.edition+"版\n"+data.vehicles.map(v=>v.join("　")).join("\n"));
       element(preview,"p","押すと、この端末が指示を出せるようになります。元の端末ではこの案件を編集できなくなります。");
       button(preview,field?"この端末を現場マスターにする":"この端末をマスターに戻す",async()=>{
@@ -286,6 +366,8 @@ export function setup(start, restore, unpublished) {
           localStorage.setItem(recovery,JSON.stringify({token:id,owner,role:data.role,name:data.name}));
           const accepted = await api(id,key,"accept",data.edition,undefined,owner);
           activate(accepted);
+          done(accepted,field ? "現場の指揮権を受け取りました" : "事務所へ戻りました",
+            field ? "この端末で車番を変更し、改訂版を発行できます。" : "この端末で案件の編集を再開できます。");
           for (const saved of Object.keys(localStorage)) {
             if (saved.startsWith("lf2:accept:"+id+":")) localStorage.removeItem(saved);
           }
@@ -296,19 +378,66 @@ export function setup(start, restore, unpublished) {
         }
         finally { check.disabled = code.disabled = false; }
       });
+      const retry = element(preview,"button","コードを入れ直す");
+      retry.type = "button";
+      retry.className = "secondary-inline";
+      retry.onclick = () => { preview.replaceChildren(); entry.hidden = false; code.focus(); };
     });
+    check.className="primary";
     const preview = element(panel,"div");
-    code.oninput = ()=>preview.replaceChildren();
+    preview.className="review-transfer";
+    code.oninput = ()=>{ code.removeAttribute("aria-invalid"); preview.replaceChildren(); };
     button(panel,"入口へ戻る",()=>location.reload());
   }
+  role("office");
   if (params.has("office") || params.has("wing")) { boot(); return; }
   workspace.hidden = true;
   panel.hidden = false;
+  role("entry");
   element(panel,"h2","Loadform 2 ｜ 役割を選んでください");
-  button(panel,"スタッフとして見る・チェックする",()=>location.search="?mode=viewer");
-  element(panel,"p","本番のスタッフは、届いた現場リンクを開いて子機用確認コードを入力してください。ここでは見本を表示します。");
-  button(panel,"現場マスターとして引き継ぐ・事務所に戻す",receive);
-  button(panel,"事務所で計画を作る",()=>{ panel.hidden = true; boot(); });
+  const cards = element(panel,"div");
+  cards.className="role-cards";
+  function card(kind,title,hint,work) {
+    const b = button(cards,title,work);
+    b.dataset.kind=kind;
+    element(b,"small",hint);
+  }
+  card("staff","スタッフとして参加する","現場リンク・子機用確認コード",()=>{
+    role("staff");
+    panel.replaceChildren();
+    element(panel,"h2","スタッフとして参加する");
+    element(panel,"p","指揮者から届いた現場リンクを開き、別に届いた子機用確認コードを入力してください。");
+    const link=element(element(panel,"label","現場リンクを貼り付け"),"input");
+    button(panel,"確認コードの入力へ進む",()=>{
+      let u;
+      try { u=new URL(link.value.trim()); } catch { return warn("届いた現場リンクを貼り付けてください。"); }
+      const token=u.searchParams.get("session");
+      if(!/^[a-f0-9]{32}$/.test(token||"")) return warn("現場リンクを指揮者に確認してください。");
+      location.search="?session="+token;
+    }).className="primary";
+    button(panel,"見本で試す",()=>location.search="?mode=viewer");
+    button(panel,"入口へ戻る",()=>location.reload());
+  });
+  card("field","現場指揮者として引き継ぐ","現場指揮者（現場マスター）｜引き継ぎコード",()=>receive(true));
+  card("office","事務所として受け取る","現場から届いた戻しコード",()=>receive(false));
+  card("office","事務所で計画を作る","元表管理・案件作成・初回発行",()=>{ role("office");panel.hidden=true;boot(); });
+  // Show local catalog master status on the entry screen (§3-6).
+  const originBox = element(panel,"div");
+  originBox.className = "entry-catalog-origin";
+  let catMeta = null;
+  try { catMeta = JSON.parse(localStorage.getItem("lf2:catalog_meta") || "null"); } catch {}
+  const devName = localStorage.getItem("lf2:device_name") ||
+    (window.loadformMaster?.active ? "このMac（アプリ）" : (/iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) ? "このiPad（ブラウザ）" : "このPC（ブラウザ）");
+  if (catMeta && catMeta.edition) {
+    const upd = catMeta.updated_at ? localTime(new Date(catMeta.updated_at)) : "更新日時なし";
+    element(originBox,"strong","この端末が元表の大元です（"+devName+"）");
+    element(originBox,"div","第"+catMeta.edition+"版｜"+upd+"｜更新端末 "+catMeta.device_name+"｜機材 "+catMeta.units_count+"種類・保有合計 "+catMeta.stock_total+"点・車番 "+catMeta.trucks_count+"台");
+  } else {
+    element(originBox,"strong","元表の大元（"+devName+"）：未確定");
+    element(originBox,"div","PC と iPad のどちらも大元にできます。最初に「事務所で計画を作る」→「① 元表管理」で保有数を登録してください。");
+  }
+  element(originBox,"small","元表はこの端末内にだけあります。別のPC・iPadには自動で移りません。引き継ぎコードでは元表は移りません。");
+  element(panel,"p","試作・実運搬不可　架空の案件でお試しください。").className="prototype";
   for (const key of Object.keys(localStorage).filter(k=>k.startsWith(prefix) || k.startsWith("lf2:accept:"))) {
     let m;
     try { m = JSON.parse(localStorage.getItem(key)); } catch { continue; }
@@ -326,7 +455,15 @@ export function setup(start, restore, unpublished) {
       }
       if (m.edition===latest.edition) latest.draft = m.draft;
       activate(latest);
+      if (key.startsWith("lf2:accept:")) done(latest,latest.role==="field"?"現場の指揮権を受け取りました":"事務所へ戻りました","この端末で編集できます。");
       if (key.startsWith("lf2:accept:")) localStorage.removeItem(key);
     });
   }
 }
+
+document.addEventListener("click",event=>{
+  if(event.target.id!=="revealCode") return;
+  const input=document.querySelector("[name=sessionCode]");
+  input.type=input.type==="password"?"text":"password";
+  event.target.textContent=input.type==="password"?"確認コードを表示":"確認コードを隠す";
+});

@@ -3,7 +3,7 @@ use planning::box_for;
 use web_sys::{HtmlCanvasElement, WebGlRenderingContext as Gl};
 type Point = [f64; 3];
 const PALETTE: [u32; 8] = [
-    0x487beb, 0x16ab9b, 0xf19742, 0x9865d9, 0xe26077, 0x3caad4, 0x64768b, 0xbd994d,
+    0x487beb, 0x16ab9b, 0x72aa60, 0x9865d9, 0x6872ad, 0x3caad4, 0x64768b, 0xa967ae,
 ];
 pub fn color(u: &V) -> u32 {
     PALETTE[id(&u["n"]) % PALETTE.len()]
@@ -223,7 +223,7 @@ impl App {
         {
             0xe54748
         } else if selected {
-            0xffb146
+            0x95e6f9
         } else {
             color(u)
         }

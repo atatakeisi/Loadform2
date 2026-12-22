@@ -84,7 +84,7 @@ async fn browser_catalog(save: Option<&str>) -> Result<Option<String>, JsValue> 
     }
     Ok(Some(JSON::stringify(&value)?.into()))
 }
-async fn catalog_io(save: Option<String>) -> R<Option<(V, u32)>> {
+async fn catalog_io(save: Option<String>) -> R<Option<(V, CatalogMeta)>> {
     let data = if is_master_app() {
         #[cfg(target_arch = "wasm32")]
         if let Some(content) = save {
@@ -106,9 +106,106 @@ async fn catalog_io(save: Option<String>) -> R<Option<(V, u32)>> {
             (1..=u32::MAX as i64).contains(&edition),
             "元表の版番号が不正です",
         )?;
-        Ok((load_catalog(data)?, edition as u32))
+        let base = load_catalog(data.clone())?;
+        let meta = extract_catalog_meta(&data, &base);
+        Ok((base, meta))
     })
     .transpose()
+}
+#[cfg(target_arch = "wasm32")]
+pub fn jst_now_iso() -> String {
+    let ms = js_sys::Date::now() + 9.0 * 3_600_000.0;
+    let d = js_sys::Date::new(&JsValue::from_f64(ms));
+    let iso = String::from(d.to_iso_string());
+    format!("{}+09:00", iso.get(..19).unwrap_or("2026-01-01T00:00:00"))
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub fn jst_now_iso() -> String {
+    "2026-01-01T00:00:00+09:00".into()
+}
+#[cfg(target_arch = "wasm32")]
+fn storage_get(key: &str) -> Option<String> {
+    let st = js_sys::Reflect::get(&win(), &"localStorage".into()).ok()?;
+    let f = js_sys::Reflect::get(&st, &"getItem".into())
+        .ok()?
+        .dyn_into::<js_sys::Function>()
+        .ok()?;
+    f.call1(&st, &key.into()).ok()?.as_string()
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn storage_get(_key: &str) -> Option<String> {
+    None
+}
+#[cfg(target_arch = "wasm32")]
+fn storage_set(key: &str, val: &str) {
+    let Ok(st) = js_sys::Reflect::get(&win(), &"localStorage".into()) else {
+        return;
+    };
+    if let Ok(f) =
+        js_sys::Reflect::get(&st, &"setItem".into()).and_then(|v| v.dyn_into::<js_sys::Function>())
+    {
+        let _ = f.call2(&st, &key.into(), &val.into());
+    }
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn storage_set(_key: &str, _val: &str) {}
+pub fn device_id() -> String {
+    if let Some(id) = storage_get("lf2:device_id").filter(|s| s.len() >= 8) {
+        return id;
+    }
+    let fresh = new_id().chars().take(16).collect::<String>();
+    storage_set("lf2:device_id", &fresh);
+    fresh
+}
+pub fn device_name() -> String {
+    if let Some(name) = storage_get("lf2:device_name").filter(|s| !s.trim().is_empty()) {
+        return name;
+    }
+    if is_master_app() {
+        return "このMac（アプリ）".into();
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Ok(nav) = js_sys::Reflect::get(&win(), &"navigator".into()) {
+            let ua = js_sys::Reflect::get(&nav, &"userAgent".into())
+                .ok()
+                .and_then(|v| v.as_string())
+                .unwrap_or_default();
+            let touch = js_sys::Reflect::get(&nav, &"maxTouchPoints".into())
+                .ok()
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0)
+                > 1.0;
+            if ua.contains("iPad") || (ua.contains("Macintosh") && touch) {
+                return "このiPad（ブラウザ）".into();
+            }
+        }
+    }
+    "このPC（ブラウザ）".into()
+}
+pub fn set_device_name(name: &str) -> R {
+    let trimmed = name.trim();
+    need(
+        !trimmed.is_empty() && trimmed.chars().count() <= 40,
+        "端末名は1〜40文字で入力してください",
+    )?;
+    storage_set("lf2:device_name", trimmed);
+    Ok(())
+}
+pub fn sync_catalog_meta_hint(base: &V, meta: &CatalogMeta) {
+    let units_count = arr(&base["units"]).len();
+    let stock_total: i64 = arr(&base["units"]).iter().map(|u| n(&u["stock"])).sum();
+    let trucks_count: usize = arr(&base["trucks"]).iter().map(|t| registered(t).count()).sum();
+    let info = json!({
+        "edition": meta.edition,
+        "updated_at": meta.updated_at,
+        "device_name": if meta.device_name.is_empty() { device_name() } else { meta.device_name.clone() },
+        "local_device": device_name(),
+        "units_count": units_count,
+        "stock_total": stock_total,
+        "trucks_count": trucks_count,
+    });
+    storage_set("lf2:catalog_meta", &info.to_string());
 }
 pub fn load_inventory() {
     spawn_local(async {
@@ -117,8 +214,10 @@ pub fn load_inventory() {
             let data = result.map_err(|e| {
                 format!("元表を読み込めません。上書きを防ぐため保存を停止しました。{e}")
             })?;
-            if let Some((base, edition)) = data {
-                app.catalog_revision = edition;
+            if let Some((base, meta)) = data {
+                app.catalog_revision = meta.edition;
+                sync_catalog_meta_hint(&base, &meta);
+                app.catalog_meta = meta;
                 app.inventory = base.clone();
                 app.confirmed_catalog = Some(base);
             }
@@ -277,7 +376,7 @@ fn start(action: Action, initial: bool) {
                         a.saving = true;
                         master_save_case(saved);
                     } else {
-                        toast(&format!("v{ver} をブラウザに保存しました"));
+                        toast(&format!("保存{ver}回目をブラウザに保存しました"));
                     }
                     start(Action::Read, false)
                 }
@@ -361,7 +460,7 @@ fn master_save_case(s: V) {
             let version = n(&s["version"]);
             match result {
                 Ok(_) => {
-                    toast(&format!("v{version} をブラウザと Mac に保存しました"));
+                    toast(&format!("保存{version}回目をブラウザと Mac に保存しました"));
                     if a.page == 5 {
                         a.refresh_history_view();
                         a.reveal_active_step();
@@ -373,7 +472,7 @@ fn master_save_case(s: V) {
                     a.local_failures.push(s);
                     a.render();
                     toast(&format!(
-                        "v{version} はブラウザのみ保存済み。Mac 保存失敗：{e}"
+                        "保存{version}回目はブラウザのみ保存済み。Mac 保存失敗：{e}"
                     ));
                 }
             }
@@ -431,12 +530,33 @@ impl App {
                 }
             }
             need(!self.catalog_locked(), "格納済みの元表は変更できません")?;
-            let mut record = load_catalog(self.inventory.clone())?;
+            let base_clean = load_catalog(self.inventory.clone())?;
             let edition = self
                 .catalog_revision
                 .checked_add(1)
                 .ok_or("元表の版番号上限です")?;
-            record["edition"] = json!(edition);
+            let mut ancestors = self.catalog_meta.ancestors.clone();
+            if let Some(prev) = &self.confirmed_catalog {
+                let prev_hash = catalog_fingerprint(prev);
+                if !ancestors.contains(&prev_hash) {
+                    ancestors.push(prev_hash);
+                }
+            }
+            let lineage = if self.catalog_meta.lineage_id.is_empty() {
+                new_id()
+            } else {
+                self.catalog_meta.lineage_id.clone()
+            };
+            let next_meta = CatalogMeta {
+                edition,
+                updated_at: jst_now_iso(),
+                device_id: device_id(),
+                device_name: device_name(),
+                lineage_id: lineage,
+                content_hash: catalog_fingerprint(&base_clean),
+                ancestors,
+            };
+            let record = attach_catalog_meta(&base_clean, &next_meta);
             let content = record.to_string();
             need(content.len() <= 8_000_000, "保有マスターは8 MBまでです")?;
             if !approved {
@@ -452,18 +572,25 @@ impl App {
                     "このブラウザ内"
                 };
                 let reviewed = self.inventory.clone();
+                let key_hint = if !is_master_app() {
+                    "\n\n※ Web版（PC・iPad）からスタッフへ指示を送る（発行する）には、管理者から受け取った「発行キーファイル」または発行キーの貼り付けが必要です（事前にこの端末へ用意しておいてください）。"
+                } else {
+                    ""
+                };
                 return self.ask_in_app(&format!("データ元表を第{edition}版として保存しますか？"),
-                    &format!("機材 {} 種類・在庫 {stock} 点・登録車番 {cars} 台\n保存先　{place}\n\n格納後はこの版を編集できません。修正するときは新版を作成します。既存の案件と以前の版は変わりません。",units.len()),
+                    &format!("機材 {} 種類・在庫 {stock} 点・登録車番 {cars} 台\n更新端末　{}\n保存先　{place}\n\n格納後はこの版を編集できません。修正するときは新版を作成します。既存の案件と以前の版は変わりません。{key_hint}",units.len(), next_meta.device_name),
                     "確定保存して格納", move |app| {
                         need(app.catalog_revision.checked_add(1) == Some(edition) && app.inventory == reviewed, "内容が変わりました。もう一度確認してください")?;
                         app.run_catalog("catalogSave", true)
                     });
             }
-            Some(content)
+            Some((content, next_meta))
         } else {
             None
         };
         let action_is_save = save.is_some();
+        let save_meta = save.as_ref().map(|(_, m)| m.clone());
+        let save_content = save.map(|(c, _)| c);
         let new_case = matches!(action, "new" | "festival");
         let guided = action == "festival";
         if new_case || action == "catalogImport" {
@@ -504,7 +631,7 @@ impl App {
             toast("保有マスターを読み込んでいます…");
         }
         spawn_local(async move {
-            let result = catalog_io(save).await;
+            let result = catalog_io(save_content).await;
             event(move |app| {
                 app.catalog_busy = false;
                 app.require_editor()?;
@@ -523,6 +650,10 @@ impl App {
                 if action_is_save {
                     app.catalog_revision += 1;
                     app.revising_catalog = false;
+                    if let Some(m) = save_meta {
+                        sync_catalog_meta_hint(&saved_catalog, &m);
+                        app.catalog_meta = m;
+                    }
                     app.confirmed_catalog = Some(saved_catalog);
                     app.inventory_edited = false;
                     if matches!(app.page, 2 | 3 | 8) && !dialog().open() {
@@ -544,9 +675,12 @@ impl App {
                     "案件が変更されました。もう一度実行してください",
                 )?;
                 if new_case {
-                    let (base, edition) =
+                    let (base, meta) =
                         c.ok_or("先に「元表管理」で機材・車両を確定保存してください")?;
+                    let edition = meta.edition;
                     app.catalog_revision = edition;
+                    sync_catalog_meta_hint(&base, &meta);
+                    app.catalog_meta = meta;
                     app.revising_catalog = false;
                     app.confirmed_catalog = Some(base.clone());
                     app.inventory = base.clone();
@@ -577,11 +711,14 @@ impl App {
                     app.render();
                     win().scroll_to_with_x_and_y(0., 0.);
                 } else {
-                    let (base, edition) = c.ok_or("保有マスターが未保存です")?;
+                    let (base, meta) = c.ok_or("保有マスターが未保存です")?;
+                    let edition = meta.edition;
                     let mut next = incorporate(snapshot, base.clone())?;
                     next["catalog_edition"] = json!(edition);
                     let adopt = move |app: &mut App| {
                         app.catalog_revision = edition;
+                        sync_catalog_meta_hint(&base, &meta);
+                        app.catalog_meta = meta;
                         app.revising_catalog = false;
                         app.confirmed_catalog = Some(base.clone());
                         app.inventory = base;
@@ -655,7 +792,7 @@ impl App {
         let key = id(&row["key"]) as u32;
         self.ask(
             &format!(
-                "{} v{} を履歴から削除しますか？元に戻せません。",
+                "{} 保存{}回目 を履歴から削除しますか？元に戻せません。",
                 t(&row["s"]["name"]),
                 row["s"]["version"]
             ),
@@ -666,13 +803,406 @@ impl App {
             },
         )
     }
+    pub fn catalog_rename_device(&self) -> R {
+        self.require_editor()?;
+        let cur = device_name();
+        modal(
+            "この端末の名前を設定",
+            format!(
+                "<p>PC と iPad を使い分けるときに、どちらの端末で更新した元表かを区別するための名前です。</p>\
+                 <label>端末名（例：事務所PC、指揮者iPad）<input name='deviceNameInput' maxlength='40' value='{}'></label>",
+                esc(&cur)
+            ),
+            b("close", "キャンセル") + &btn("catalogSaveDeviceName", "この名前にする", "primary"),
+        );
+        Ok(())
+    }
+    pub fn catalog_save_device_name(&mut self) -> R {
+        self.require_editor()?;
+        let name = input("deviceNameInput");
+        set_device_name(&name)?;
+        if let Some(base) = &self.confirmed_catalog {
+            sync_catalog_meta_hint(base, &self.catalog_meta);
+        }
+        close();
+        self.render();
+        toast(&format!("この端末の名前を「{}」に設定しました", name.trim()));
+        Ok(())
+    }
+    pub fn catalog_transfer_out(&self) -> R {
+        self.require_editor()?;
+        need(
+            self.confirmed_catalog.is_some() && !self.inventory_dirty(),
+            "先に元表を確定保存してから、別の端末へ移してください",
+        )?;
+        let base = self.confirmed_catalog.as_ref().unwrap();
+        let mut meta = self.catalog_meta.clone();
+        if meta.edition == 0 {
+            meta.edition = self.catalog_revision.max(1);
+        }
+        if meta.device_name.is_empty() {
+            meta.device_name = device_name();
+        }
+        if meta.updated_at.is_empty() {
+            meta.updated_at = jst_now_iso();
+        }
+        let packed = attach_catalog_meta(base, &meta);
+        let date = meta
+            .updated_at
+            .get(..10)
+            .unwrap_or("catalog")
+            .replace('-', "");
+        let fname = format!("loadform-moto-v{}-{date}.json", meta.edition);
+        download(&fname, &serde_json::to_string_pretty(&packed).unwrap())?;
+        modal(
+            "元表を別の端末へ移すファイルを作成しました",
+            format!(
+                "<div class='operation-done'>✓ 元表ファイル（第{}版・{}）を保存しました</div>\
+                 <p style='margin-top:10px'>1. 保存したファイル（<code>{}</code>）を AirDrop・iCloud・USB 等で別の PC や iPad へ渡します。</p>\
+                 <p>2. 受け取る側の端末で「① 元表管理」を開き、<strong>「別の端末の元表を受け取る」</strong>からこのファイルを選んでください。</p>\
+                 <p class='hint-box'>※ 案件の引き継ぎコードでは元表は移りません。PC と iPad で元表の大元を切り替えるときは、必ずこの手順を使ってください。</p>",
+                meta.edition,
+                esc(&meta.device_name),
+                esc(&fname)
+            ),
+            btn("close", "閉じる", "primary"),
+        );
+        Ok(())
+    }
+    pub fn catalog_transfer_in(&self) -> R {
+        self.require_editor()?;
+        need(
+            self.catalog_ready && !self.catalog_busy,
+            "元表の読み込み完了までお待ちください",
+        )?;
+        need(
+            !self.inventory_dirty(),
+            "編集中の元表があります。先に確定保存するか編集を取り消してから受け取ってください",
+        )?;
+        if let Some(el) = find("#catalogFileInput") {
+            let input: web_sys::HtmlInputElement = el.unchecked_into();
+            input.set_value("");
+            input.click();
+        }
+        Ok(())
+    }
+    pub fn catalog_read_transfer_file(&mut self, target: Element) -> R {
+        self.require_editor()?;
+        let input: web_sys::HtmlInputElement = target.unchecked_into();
+        let Some(file) = input.files().and_then(|f| f.get(0)) else {
+            return Ok(());
+        };
+        input.set_value("");
+        need(file.size() <= 8_000_000., "元表ファイルは 8 MB 以下です")?;
+        let gen = self.generation;
+        spawn_local(async move {
+            let result = JsFuture::from(file.text()).await;
+            event(move |a| {
+                if a.generation != gen || a.viewer_only {
+                    return Ok(());
+                }
+                let raw_text = result
+                    .map_err(js_error)?
+                    .as_string()
+                    .ok_or("元表ファイルを読み込めませんでした")?;
+                let raw = parse(&raw_text)?;
+                let base = load_catalog(raw.clone())?;
+                let inc_meta = extract_catalog_meta(&raw, &base);
+                a.open_catalog_transfer_modal(base, inc_meta)
+            });
+        });
+        Ok(())
+    }
+    fn open_catalog_transfer_modal(&mut self, incoming: V, inc_meta: CatalogMeta) -> R {
+        let local_pair = self
+            .confirmed_catalog
+            .as_ref()
+            .map(|c| (c, &self.catalog_meta));
+        let rel = classify_catalog_transfer(local_pair, &incoming, &inc_meta);
+        let next_ed = self
+            .catalog_revision
+            .checked_add(1)
+            .ok_or("元表の版番号上限です")?;
+        let stats = |c: &V| -> (usize, i64, usize) {
+            let u = arr(&c["units"]).len();
+            let st: i64 = arr(&c["units"]).iter().map(|x| n(&x["stock"])).sum();
+            let tr: usize = arr(&c["trucks"]).iter().map(|x| registered(x).count()).sum();
+            (u, st, tr)
+        };
+        let (iu, ist, itr) = stats(&incoming);
+        let inc_time = if inc_meta.updated_at.is_empty() {
+            "更新日時なし".into()
+        } else {
+            relay::readable_jst(&inc_meta.updated_at)
+        };
+        let inc_dev = if inc_meta.device_name.is_empty() {
+            "別の端末".into()
+        } else {
+            inc_meta.device_name.clone()
+        };
+        let local_card = if let Some(loc) = &self.confirmed_catalog {
+            let (lu, lst, ltr) = stats(loc);
+            let lt = if self.catalog_meta.updated_at.is_empty() {
+                "更新日時なし".into()
+            } else {
+                relay::readable_jst(&self.catalog_meta.updated_at)
+            };
+            let ld = if self.catalog_meta.device_name.is_empty() {
+                device_name()
+            } else {
+                self.catalog_meta.device_name.clone()
+            };
+            format!(
+                "<div class='transfer-card'><b>この端末の現在の元表</b><div>第{}版｜{}</div><div>更新端末：{}</div><div>機材 {lu} 種類・保有合計 {lst} 点・車番 {ltr} 台</div></div>",
+                self.catalog_revision,
+                esc(&lt),
+                esc(&ld)
+            )
+        } else {
+            "<div class='transfer-card'><b>この端末の現在の元表</b><div>未登録（初回見本のみ）</div></div>".into()
+        };
+        let inc_card = format!(
+            "<div class='transfer-card transfer-in'><b>受け取る元表</b><div>第{}版｜{}</div><div>更新端末：{}</div><div>機材 {iu} 種類・保有合計 {ist} 点・車番 {itr} 台</div></div>",
+            inc_meta.edition,
+            esc(&inc_time),
+            esc(&inc_dev)
+        );
+        let compare_grid = format!("<div class='transfer-compare'>{local_card}{inc_card}</div>");
+
+        if rel == CatalogRelation::Identical {
+            self.pending_transfer = None;
+            modal(
+                "別の端末の元表を確認",
+                format!(
+                    "{compare_grid}<div class='operation-done' style='margin-top:12px'>✓ この端末の元表と同じ内容です（差分はありません）。</div>"
+                ),
+                btn("close", "閉じる", "primary"),
+            );
+            return Ok(());
+        }
+
+        let diffs = self
+            .confirmed_catalog
+            .as_ref()
+            .map(|loc| diff_catalogs(loc, &incoming))
+            .unwrap_or_default();
+        self.pending_transfer = Some((incoming, inc_meta));
+
+        match rel {
+            CatalogRelation::Conflict => {
+                let mut rows_html = String::new();
+                for (idx, row) in diffs.iter().enumerate() {
+                    let kind_lbl = if row.kind == "unit" { "機材" } else { "車両" };
+                    rows_html += &format!(
+                        "<tr>\
+                          <td><span class='pill'>{kind_lbl}</span> <b>{}</b><small>{}</small></td>\
+                          <td><label class='diff-pick'><input type='radio' name='mergePick_{idx}' value='local' checked> {}</label></td>\
+                          <td><label class='diff-pick'><input type='radio' name='mergePick_{idx}' value='incoming'> {}</label></td>\
+                        </tr>",
+                        esc(&row.name),
+                        esc(&row.id),
+                        esc(&row.local_summary),
+                        esc(&row.incoming_summary)
+                    );
+                }
+                let diff_table = if rows_html.is_empty() {
+                    "<p class='hint-box'>詳細項目に差異があります。どちらを大元にするか選んでください。</p>".into()
+                } else {
+                    table("対象|この端末を採用|受け取る側を採用", rows_html)
+                };
+                modal(
+                    "⚠ 元表の競合：両方で変更されています",
+                    format!(
+                        "<div class='field-alert' role='alert'><strong>両方で変更されています。どちらを大元にするか選んでください。</strong><br>自動では混ぜません。このまま中止して現在の元表を残すか、下の表で採用する側を選んで新しい版（第{next_ed}版）として格納してください。</div>\
+                         {compare_grid}\
+                         <h3 style='margin:12px 0 6px'>変更がある項目（{} 件）</h3>\
+                         {diff_table}",
+                        diffs.len()
+                    ),
+                    b("close", "この端末のまま残す（中止）")
+                        + &b("catalogAcceptIncoming", "すべて受け取る側を大元にする")
+                        + &btn(
+                            "catalogMergeApply",
+                            &format!("選んだ内容で第{next_ed}版として格納"),
+                            "primary",
+                        ),
+                );
+            }
+            CatalogRelation::Behind => {
+                let diff_list = diffs
+                    .iter()
+                    .map(|r| {
+                        format!(
+                            "<li><b>{}</b>：現在「{}」→ 受け取る側「{}」</li>",
+                            esc(&r.name),
+                            esc(&r.local_summary),
+                            esc(&r.incoming_summary)
+                        )
+                    })
+                    .collect::<String>();
+                modal(
+                    "別の端末の元表を受け取る（古い版の注意）",
+                    format!(
+                        "<div class='edition-draft-note' role='alert'><strong>受け取る元表は、この端末の元表より前の版です。</strong><br>通常はキャンセルして、この端末の元表を大元としてお使いください。</div>\
+                         {compare_grid}\
+                         {}",
+                        if diff_list.is_empty() {
+                            String::new()
+                        } else {
+                            format!("<ul class='relay-log'>{diff_list}</ul>")
+                        }
+                    ),
+                    btn("close", "キャンセル（現在の元表を残す）", "primary")
+                        + &b(
+                            "catalogAcceptIncoming",
+                            &format!("それでも受け取る側を第{next_ed}版として格納"),
+                        ),
+                );
+            }
+            CatalogRelation::Initial | CatalogRelation::FastForward => {
+                let diff_list = diffs
+                    .iter()
+                    .map(|r| {
+                        format!(
+                            "<li><b>{}</b>：{} → <b>{}</b></li>",
+                            esc(&r.name),
+                            esc(&r.local_summary),
+                            esc(&r.incoming_summary)
+                        )
+                    })
+                    .collect::<String>();
+                let diff_section = if diffs.is_empty() {
+                    "<p class='hint-box'>この端末の新しい大元（第1版）として格納します。</p>".into()
+                } else {
+                    format!(
+                        "<h3 style='margin:12px 0 6px'>変更点（{} 件）</h3><ul class='relay-log'>{diff_list}</ul>",
+                        diffs.len()
+                    )
+                };
+                modal(
+                    "別の端末の元表を受け取る",
+                    format!(
+                        "<p>上書きではなく、この端末の新しい版（<strong>第{next_ed}版</strong>）として安全に格納します。</p>\
+                         {compare_grid}{diff_section}"
+                    ),
+                    b("close", "キャンセル")
+                        + &btn(
+                            "catalogAcceptIncoming",
+                            &format!("受け取る元表を第{next_ed}版として格納"),
+                            "primary",
+                        ),
+                );
+            }
+            CatalogRelation::Identical => {}
+        }
+        Ok(())
+    }
+    fn commit_transferred_catalog(&mut self, base: V, incoming_meta: CatalogMeta) -> R {
+        need(
+            self.catalog_ready && !self.catalog_busy,
+            "元表の処理中です",
+        )?;
+        let edition = self
+            .catalog_revision
+            .checked_add(1)
+            .ok_or("元表の版番号上限です")?;
+        let mut ancestors = self.catalog_meta.ancestors.clone();
+        if let Some(prev) = &self.confirmed_catalog {
+            let ph = catalog_fingerprint(prev);
+            if !ancestors.contains(&ph) {
+                ancestors.push(ph);
+            }
+        }
+        for h in &incoming_meta.ancestors {
+            if !ancestors.contains(h) {
+                ancestors.push(h.clone());
+            }
+        }
+        if !incoming_meta.content_hash.is_empty() && !ancestors.contains(&incoming_meta.content_hash)
+        {
+            ancestors.push(incoming_meta.content_hash.clone());
+        }
+        let lineage = if !incoming_meta.lineage_id.is_empty() {
+            incoming_meta.lineage_id.clone()
+        } else if !self.catalog_meta.lineage_id.is_empty() {
+            self.catalog_meta.lineage_id.clone()
+        } else {
+            new_id()
+        };
+        let next_meta = CatalogMeta {
+            edition,
+            updated_at: jst_now_iso(),
+            device_id: device_id(),
+            device_name: device_name(),
+            lineage_id: lineage,
+            content_hash: catalog_fingerprint(&base),
+            ancestors,
+        };
+        let record = attach_catalog_meta(&base, &next_meta);
+        let content = record.to_string();
+        need(content.len() <= 8_000_000, "保有マスターは8 MBまでです")?;
+        self.catalog_busy = true;
+        close();
+        toast("受け取った元表を格納しています…");
+        spawn_local(async move {
+            let res = catalog_io(Some(content)).await;
+            event(move |app| {
+                app.catalog_busy = false;
+                res.map_err(|e| format!("元表を格納できませんでした。{e}"))?;
+                app.catalog_revision = edition;
+                app.revising_catalog = false;
+                app.inventory_edited = false;
+                app.pending_transfer = None;
+                sync_catalog_meta_hint(&base, &next_meta);
+                app.catalog_meta = next_meta;
+                app.inventory = base.clone();
+                app.confirmed_catalog = Some(base);
+                app.render();
+                toast(&format!(
+                    "別の端末の元表を第{edition}版として格納しました（この端末が大元になりました）"
+                ));
+                Ok(())
+            });
+        });
+        Ok(())
+    }
+    pub fn catalog_accept_incoming(&mut self) -> R {
+        self.require_editor()?;
+        let (incoming, inc_meta) = self
+            .pending_transfer
+            .take()
+            .ok_or("受け取る元表が見つかりません")?;
+        self.commit_transferred_catalog(incoming, inc_meta)
+    }
+    pub fn catalog_merge_apply(&mut self) -> R {
+        self.require_editor()?;
+        let (incoming, inc_meta) = self
+            .pending_transfer
+            .clone()
+            .ok_or("受け取る元表が見つかりません")?;
+        let local = self
+            .confirmed_catalog
+            .as_ref()
+            .ok_or("現在の元表が見つかりません")?;
+        let diffs = diff_catalogs(local, &incoming);
+        let mut pick_incoming = std::collections::HashSet::new();
+        for (idx, row) in diffs.iter().enumerate() {
+            let sel = format!("dialog [name='mergePick_{idx}']:checked");
+            if find(&sel).is_some_and(|el| prop(&el, "value") == "incoming") {
+                pick_incoming.insert((row.kind.to_string(), row.id.clone()));
+            }
+        }
+        let merged = merge_catalog_choices(local, &incoming, &pick_incoming)?;
+        self.pending_transfer = None;
+        self.commit_transferred_catalog(merged, inc_meta)
+    }
     pub fn history(&self) -> String {
         let mut s = self.relay_panel();
         if is_master_app() {
             s += &format!(
                 "<section class='pad' id='macHistory'>\
                   <div class='bar'><h2>Mac ローカルフォルダ保存（マスター）</h2>{}</div>\
-                  <p class='hint-box'>保存先：<code>{}</code>（右上の「保存」を押すと自動的にこのフォルダにも JSON が記録されます）</p>",
+                  <p class='hint-box'>保存先：<code>{}</code>（右上の「保存」を押すと自動的にこのフォルダにも案件を保存します）</p>",
                 b("masterOpenDir", "Finder で保存フォルダを開く"),
                 esc(&self.master_dir)
             );
@@ -690,7 +1220,7 @@ impl App {
             }
             s += "</section>";
         }
-        s += &format!("<section class='pad'><h2>バックアップ・子機モード確認</h2><p>「保存」は案件・マスター・積載計画をまとめてこのブラウザ内へ記録します。発行済み案件の指揮権は引き継ぎ用コードで移します。</p><details id='backupTools'><summary>管理者用バックアップ・復旧</summary><p>復元しても発行権限は移りません。</p>{}{}</details><div class='tools'>{}<a class='link' href='?mode=viewer' target='_blank' rel='noopener'>子機モード（変更不可）で開く ↗</a></div></section><section class='pad' id='hist'><h2>保存履歴</h2>",b("export","完全 JSON 出力"),b("restore","JSON 復元"),b("sample","架空例を開く"));
+        s += &format!("<section class='pad'><h2>バックアップ・スタッフ画面の確認</h2><p>「保存」は案件・元表・積載計画をまとめてこの端末内へ記録します。発行済み案件の指揮権は引き継ぎ用コードで移します（引き継ぎコードでは元表は移りません）。</p><details id='backupTools'><summary>管理者用バックアップ・復旧</summary><p>バックアップから復元しても発行権限は移りません。元表の大元を別端末へ移す場合は「① 元表管理」の移動ボタンを使ってください。</p>{}{}</details><div class='tools'>{}<a class='link' href='?mode=viewer' target='_blank' rel='noopener'>スタッフ用画面（見本・変更不可）で開く ↗</a></div></section><section class='pad' id='hist'><h2>保存履歴</h2>",b("export","案件バックアップを保存"),b("restore","案件バックアップを開く"),b("sample","架空例を開く"));
         for (i, row) in self.hist.iter().enumerate().rev() {
             let v = &row["s"];
             let changed = v["trucks"] != self.s["trucks"]
@@ -701,7 +1231,7 @@ impl App {
                         .iter()
                         .map(|u| (&u["id"], &u["revision"])));
             s += &format!(
-                "<div class='item'>{} v{}　{} {}{}{}</div>",
+                "<div class='item'>{} 保存{}回目　{} {}{}{}</div>",
                 e(&v["name"]),
                 e(&v["version"]),
                 e(&row["time"]),

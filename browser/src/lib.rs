@@ -40,6 +40,8 @@ struct App {
     catalog_busy: bool,
     revising_catalog: bool,
     catalog_revision: u32,
+    catalog_meta: CatalogMeta,
+    pending_transfer: Option<(V, CatalogMeta)>,
     demo_id: String,
     inventory: V,
     inventory_edited: bool,
@@ -104,6 +106,8 @@ impl App {
             catalog_busy: false,
             revising_catalog: false,
             catalog_revision: 0,
+            catalog_meta: CatalogMeta::default(),
+            pending_transfer: None,
             editor: false,
             grouped: false,
             palette_open: false,
@@ -274,6 +278,17 @@ impl App {
             return Err("探索を中断してから操作してください".into());
         }
         if self.viewer_only {
+            if matches!(
+                a,
+                "fieldVerifyVisual"
+                    | "fieldVerifyPhoto"
+                    | "fieldCamera"
+                    | "fieldToggle"
+                    | "fieldComplete"
+            ) {
+                need(!self.date_pending(), "日付を指揮者に確認してください")?;
+                self.check_write_allowed()?;
+            }
             if !self.relay.blocked.is_empty() && !matches!(a, "sessionOpen" | "close") {
                 return Err("現場リンクを確認してください".into());
             }
@@ -300,6 +315,7 @@ impl App {
                 | "print"
                 | "order"
                 | "fieldCamera"
+                | "fieldDateConfirm"
                 | "fieldVerifyVisual"
                 | "fieldVerifyPhoto"
                 | "fieldResetGate"
@@ -486,12 +502,19 @@ impl App {
             }
             "export" | "order" | "csv" | "template" => return self.export(a),
             "new" | "catalogSave" | "catalogImport" => return self.catalog_action(a),
+            "catalogRenameDevice" => return self.catalog_rename_device(),
+            "catalogSaveDeviceName" => return self.catalog_save_device_name(),
+            "catalogTransferOut" => return self.catalog_transfer_out(),
+            "catalogTransferIn" => return self.catalog_transfer_in(),
+            "catalogAcceptIncoming" => return self.catalog_accept_incoming(),
+            "catalogMergeApply" => return self.catalog_merge_apply(),
             "duplicate" => {
                 let mut s = self.s.clone();
                 s["version"] = json!(1);
                 s["case_id"] = json!(new_id());
                 s["name"] = json!(format!("{} 複製", t(&s["name"])));
-                self.replace(valid(s)?, 1, true)
+                self.replace(valid(s)?, 8, true);
+                toast("案件を複製しました。表紙で案件名を確認してください")
             }
             "returnTrip" => {
                 let next = make_return_trip(&self.s)?;
@@ -759,6 +782,7 @@ impl App {
                 }
                 return Ok(());
             }
+            "fieldDateConfirm" => self.field.date_ok = self.work_date(),
             "fieldVerifyPhoto" => return self.field_verify(true),
             "fieldVerifyVisual" => return self.field_verify(false),
             "fieldResetGate" => return self.field_reset_gate(),
@@ -790,7 +814,10 @@ impl App {
                 self.poll_session(true);
                 return Ok(());
             }
-            "dismissNotice" => self.relay.update_notice.clear(),
+            "dismissNotice" => {
+                self.relay.update_notice.clear();
+                close();
+            }
             "venueSelectItem" => return self.venue_select_item(i),
             "venueSelectZone" => return self.venue_select_zone(i),
             "venueClearSel" => self.venue.sel = None,
@@ -820,8 +847,8 @@ impl App {
                     "<div class='quick-guide'>\
                       <div class='qg-step qg-1'><b>1. 表紙で日付・会場・車番を確認</b><p>まず開催日・会場・運搬用トラック車番（地域名＋下4桁）に間違いがないか確認します。</p></div>\
                       <div class='qg-step qg-2'><b>2. 設置順と3D積載図を確認</b><p>「設置順」または「会場見取り図」で機材の担当号車と設置の希望順を確認します。積み込み・荷降ろしの実際の順番は「3D積載図」や「作業手順書」で確認してください。</p></div>\
-                      <div class='qg-step qg-3'><b>3.「現場チェック」で車番確認 ＆ 実行チェック</b><p>担当者名を入力して「車番一致を確認」を押し、積んだ機材を1点ずつタップします（送信状況が「同期済み」になったことを確認してください）。</p></div>\
-                      <div class='qg-step qg-4'><b>4. 載せ忘れチェック ＆ 指揮者の更新確認</b><p>最後に「完了確認」を押して未チェックが残っていないか確認します。指揮者から計画変更の連絡があった時は、画面上部の「🔄 最新を確認」を押すと新しい版に切り替わります。</p></div>\
+                      <div class='qg-step qg-3'><b>3.「現場チェック」で車番確認 ＆ 実行チェック</b><p>日付が違う場合は指揮者に確認します。担当者名を入力して実車と車番を照合してください。現場リンクでは1点ずつ自動送信され、もう一度押すと取り消せます。</p></div>\
+                      <div class='qg-step qg-4'><b>4. 載せ忘れチェック ＆ 指揮者の更新確認</b><p>「全数を確認して完了を送信」で漏れを確認します。未確認の帯が出たら作業を止め、通信できる場所で「最新を確認する」を押してください。版が変わったら担当者名と車番の確認からやり直します。</p></div>\
                       <p class='hint-box'>※ この画面は閲覧・チェック専用（変更不可）です。配置や車両の変更が必要な場合は作業指揮者へ電話・無線等で連絡してください。</p>\
                     </div>"
                         .into(),
@@ -894,6 +921,12 @@ impl App {
                 let _ = el(&format!("[data-do='{action}']")).set_attribute("data-pending", "true");
                 return Ok(());
             }
+        }
+        if target.id() == "catalogFileInput" {
+            if change {
+                return self.catalog_read_transfer_file(target);
+            }
+            return Ok(());
         }
         if target.id() == "publishKeyFile" {
             if change {
@@ -1020,7 +1053,17 @@ pub fn start() -> Result<(), JsValue> {
     }));
     let s = valid(parse(SAMPLE)?)?;
     APP.with(|state| *state.borrow_mut() = Some(App::new(s)));
-    on(&dialog(), "cancel", |_| {
+    on(&win(), "offline", |_| {
+        event(|a| {
+            a.mark_offline();
+            Ok(())
+        })
+    });
+    on(&dialog(), "cancel", |ev| {
+        if find("dialog .edition-banner").is_some() {
+            ev.prevent_default();
+            return;
+        }
         event(|a| {
             if a.approval.take().is_some() {
                 toast("キャンセルしました。変更はありません");

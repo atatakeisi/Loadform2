@@ -1,5 +1,21 @@
 use super::*;
 
+// Manual verification window, configurable via <meta name="check-window-minutes">.
+const CHECK_WINDOW_MS: f64 = 3.0 * 60_000.0;
+fn check_window_ms() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Some(m) = find("meta[name='check-window-minutes']")
+            .and_then(|e| e.get_attribute("content"))
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|&v| v.is_finite() && (0.1..=60.0).contains(&v))
+        {
+            return m * 60_000.0;
+        }
+    }
+    CHECK_WINDOW_MS
+}
+
 #[derive(Default)]
 pub struct RelayState {
     pub token: String,
@@ -22,6 +38,10 @@ pub struct RelayState {
     status: String,
     revision: i64,
     deadline: f64,
+    verified_at: f64,
+    offline: bool,
+    stale_minute: Option<u64>,
+    pub changed_trucks: Vec<String>,
     refresh: bool,
     pub(super) confirmed_sig: String,
     copied_line: bool,
@@ -86,6 +106,18 @@ fn default_valid_until(date: &str) -> String {
     }
 }
 
+pub(crate) fn readable_jst(value: &str) -> String {
+    if value.ends_with("+09:00") && value.get(10..11) == Some("T") {
+        if let (Some(date), Some(time)) = (value.get(..10), value.get(11..16)) {
+            return format!(
+                "{}日 {}分（日本時間）",
+                date.replacen('-', "年", 1).replace('-', "月"),
+                time.replace(':', "時")
+            );
+        }
+    }
+    value.to_owned()
+}
 fn build_line_text(s: &V, share_url: &str, valid_until: &str, edition: i64) -> String {
     let mut plates = vec![];
     for (idx, d) in arr(&s["dispatches"]).iter().enumerate() {
@@ -123,7 +155,7 @@ fn build_line_text(s: &V, share_url: &str, valid_until: &str, edition: i64) -> S
         t(&s["leader"]),
         t(&s["team"]),
         plates.join("\n"),
-        valid_until,
+        readable_jst(valid_until),
         share_url
     )
 }
@@ -134,8 +166,126 @@ impl App {
             && !self.viewer_only
             && self.relay.published_sig != self.case_confirm_sig()
     }
+    pub fn staff_session(&self) -> bool {
+        self.viewer_only && !self.relay.key.is_empty()
+    }
+    fn elapsed_ms(&self) -> f64 {
+        js_sys::Date::now() - self.relay.verified_at
+    }
+    pub fn stale(&self) -> bool {
+        self.staff_session()
+            && (self.relay.offline
+                || !(0.0..check_window_ms()).contains(&self.elapsed_ms())
+                || js_sys::Date::now() >= self.relay.deadline)
+    }
+    pub fn mark_offline(&mut self) {
+        if self.staff_session() {
+            self.relay.offline = true;
+            self.relay.refresh = false;
+            self.render();
+        }
+    }
+    pub fn confirmed_time(&self) -> String {
+        self.relay
+            .last_sync
+            .get(11..16)
+            .unwrap_or("--:--")
+            .replace(':', "時")
+            + "分"
+    }
+    pub fn freshness_banner(&self) -> String {
+        if !self.stale() {
+            return String::new();
+        }
+        let mins = (self.elapsed_ms() / 60000.).max(0.) as u64;
+        let warning = if self.relay.offline && mins == 0 {
+            "通信が切れているため最新の指示を確認できません。新しい指示があるかもしれません。通信できる場所で最新を確認してください。指揮者にも連絡してください。".to_string()
+        } else if self.relay.offline {
+            format!("最後の確認から{mins}分過ぎました。通信できる場所で最新を確認してください。指揮者にも連絡してください。")
+        } else {
+            format!("最後の確認から{mins}分過ぎました。新しい指示があるかもしれません。作業を続ける前に最新を確認してください。")
+        };
+        format!(
+            "<div class='freshness' role='alert'><b>未確認のまま閲覧中</b> {} {}</div>",
+            warning,
+            btn(
+                "relayPollNow",
+                if self.relay.busy {
+                    "確認中…"
+                } else {
+                    "最新を確認する"
+                },
+                "primary"
+            )
+        )
+    }
+    pub fn check_write_allowed(&self) -> R {
+        need(
+            !self.stale() && self.relay.update_notice.is_empty(),
+            "作業を止めて最新の指示を確認してください",
+        )
+    }
+    fn revision_summary(&self, next: &V, edition: i64) -> (String, Vec<String>) {
+        let mut lines = vec![format!("第{edition}版になりました。")];
+        let mut changed = Vec::new();
+        let old = arr(&self.s["dispatches"]);
+        for d in arr(&next["dispatches"]) {
+            let label = txt(&d["label"]);
+            let mut details = Vec::new();
+            if let Some(prev) = old.iter().find(|v| v["id"] == d["id"]) {
+                let before = dispatch_plate(&self.s, prev);
+                let after = dispatch_plate(next, d);
+                if before != after {
+                    details.push(format!("車番が {before} から {after} に変わりました"));
+                }
+                if prev["vehicle"] != d["vehicle"] {
+                    details.push("車種変更".into());
+                }
+                if prev["q"] != d["q"] {
+                    details.push("機材・数量変更".into());
+                }
+                if prev["choices"][id(&prev["selected"])]["plan"]
+                    != d["choices"][id(&d["selected"])]["plan"]
+                {
+                    details.push("積載配置・手順の変更".into());
+                }
+            } else {
+                details.push("号車追加".into());
+            }
+            if !details.is_empty() {
+                changed.push(txt(&d["id"]));
+                lines.push(format!("{label}　{}", details.join("／")));
+            }
+        }
+        for prev in old {
+            if !arr(&next["dispatches"])
+                .iter()
+                .any(|v| v["id"] == prev["id"])
+            {
+                lines.push(format!("{} は今回の指示から外れました", t(&prev["label"])));
+            }
+        }
+        for (k, title) in [
+            ("date", "日付"),
+            ("time", "時刻"),
+            ("venue", "会場"),
+            ("address", "住所"),
+            ("name", "案件名"),
+            ("leader", "指揮者"),
+            ("venue_layout", "設置順・見取り図"),
+        ] {
+            if self.s[k] != next[k] {
+                lines.push(format!("{title}が変更されました。"));
+            }
+        }
+        lines.push(
+            "全号車のチェックをリセットしました。担当者名の入力と車番確認からやり直してください。"
+                .into(),
+        );
+        (lines.join("\n"), changed)
+    }
     pub fn viewer_sync_controls(&self) -> String {
-        if !self.viewer_only || self.relay.key.is_empty() {
+        if !self.staff_session() || self.stale() {
             return String::new();
         }
         let ed = self.relay.edition.max(1);
@@ -149,10 +299,11 @@ impl App {
         };
         format!(
             "<div class='viewer-sync-bar'>\
-              <span class='pill'>配信 第{ed}版</span>\
+              <span class='pill'>第{ed}版｜{}に確認済み</span>\
               {pending}\
               {}\
             </div>",
+            self.confirmed_time(),
             btn(
                 "relayPollNow",
                 if self.relay.busy {
@@ -165,16 +316,18 @@ impl App {
         )
     }
     pub fn update_banner(&self) -> String {
-        if self.relay.update_notice.is_empty() {
+        if !self.staff_session() || self.relay.changed_trucks.is_empty() {
             return String::new();
         }
+        let names = arr(&self.s["dispatches"])
+            .iter()
+            .filter(|d| self.relay.changed_trucks.contains(&txt(&d["id"])))
+            .map(|d| txt(&d["label"]))
+            .collect::<Vec<_>>();
         format!(
-            "<div class='edition-banner' role='status'>\
-              <div><b>🔄 計画が更新されました</b>　{}</div>\
-              {}\
-            </div>",
-            esc(&self.relay.update_notice),
-            b("dismissNotice", "確認しました")
+            "<div class='changed-plan'>第{}版で変更　{}　車番と作業手順を確認してください。</div>",
+            self.relay.edition,
+            esc(&names.join("・"))
         )
     }
     fn case_confirm_sig(&self) -> String {
@@ -402,9 +555,9 @@ impl App {
             btn("relayCopy", "LINE 用テキストをコピー", "primary"),
             b("relayCopyUrl", "URL だけコピー"),
             esc(&self.relay.field_code),
-            btn("relayCopyCode", "確認コードをコピー", "primary")
+            b("relayCopyCode", "確認コードをコピー")
         );
-        modal(&title, body, btn("close", "閉じる", "primary"));
+        modal(&title, body, b("close", "閉じる"));
         Ok(())
     }
     fn set_clock(&mut self, data: &V, start: f64) -> R {
@@ -412,10 +565,23 @@ impl App {
         self.relay.deadline = start + n(&data["remaining_ms"]) as f64;
         self.relay.server_date = txt(&data["server_date_jst"]);
         self.relay.last_sync = txt(&data["server_now_jst"]);
+        self.relay.verified_at = start;
+        self.relay.offline = false;
+        self.relay.stale_minute = None;
         Ok(())
     }
     pub fn open_session(&mut self) -> R {
-        let key = input("sessionCode");
+        let key = input("sessionCode").trim().to_owned();
+        if !valid_token(&key) {
+            self.relay.blocked = if key.is_empty() {
+                "確認コードが空欄です。コードを入力してください。"
+            } else {
+                "現場データを開けません。確認コードは半角英数字32桁です。指揮者に確認してください。"
+            }
+            .into();
+            self.render();
+            return Ok(());
+        }
         let token = self.relay.token.clone();
         need(
             self.viewer_only
@@ -470,7 +636,8 @@ impl App {
                     Ok(())
                 })();
                 if let Err(err) = result {
-                    a.relay.blocked = format!("現場データを開けません。{err}");
+                    a.relay.blocked =
+                        format!("現場データを開けません。{err}。指揮者に確認してください。");
                 }
                 a.render();
                 Ok(())
@@ -487,7 +654,12 @@ impl App {
             .relay
             .events
             .iter()
-            .chain(self.relay.pending.iter())
+            .chain(
+                self.relay
+                    .pending
+                    .iter()
+                    .filter(|ev| ev["edition"].as_i64().unwrap_or(1) == self.relay.edition),
+            )
             .filter(|ev| {
                 ev["session_id"] == self.relay.token
                     && ev["case_id"] == self.s["case_id"]
@@ -533,6 +705,7 @@ impl App {
         }
     }
     pub fn record_event(&mut self, mut ev: V) -> R {
+        self.check_write_allowed()?;
         ev["dispatch_id"] = json!(dispatch_id(&self.s));
         ev["vehicle_id"] = self.s["vehicle"].clone();
         ev["case_version"] = self.s["version"].clone();
@@ -581,7 +754,7 @@ impl App {
                 r.pending.len()
             )
         } else {
-            format!("第{ed}版 · 同期済み")
+            format!("第{ed}版｜{}に確認済み", self.confirmed_time())
         };
         format!(
             "<div class='bar' id='syncStatus' role='status'><b>{}</b>{}</div>",
@@ -596,6 +769,12 @@ impl App {
         let now = js_sys::Date::now();
         if self.relay.deadline > 0. && now >= self.relay.deadline {
             self.expire_session();
+        } else if self.stale() {
+            let minutes = (self.elapsed_ms() / 60000.) as u64;
+            if self.relay.stale_minute != Some(minutes) {
+                self.relay.stale_minute = Some(minutes);
+                self.render();
+            }
         } else if !self.relay.busy && self.relay.refresh {
             self.poll_session(false);
         }
@@ -657,13 +836,16 @@ impl App {
                         response["status"] == 200 && data["revision"].is_i64(),
                         "通信に失敗しました。「最新を確認」で再試行してください",
                     )?;
-                    a.set_clock(data, start)?;
                     let new_ed = n(&data["edition"]).max(1);
                     let updated_at = txt(&data["updated_at"]);
                     if viewer {
                         a.relay.pending = outbox(&token)?;
                     }
-                    if viewer && new_ed != a.relay.edition && data["case_snapshot"].is_object() {
+                    if viewer && new_ed != a.relay.edition {
+                        need(
+                            new_ed > a.relay.edition && data["case_snapshot"].is_object(),
+                            "最新版を取得できませんでした",
+                        )?;
                         let prev_dispatch = dispatch_id(&a.s).to_string();
                         let mut next = import_snapshot(data["case_snapshot"].clone())?;
                         if let Some(pos) = arr(&next["dispatches"])
@@ -672,6 +854,8 @@ impl App {
                         {
                             let _ = switch_dispatch(&mut next, pos);
                         }
+                        let (summary, changed) = a.revision_summary(&next, new_ed);
+                        a.set_clock(data, start)?;
                         a.reset_fields();
                         a.show_dispatch(next, a.page, false);
                         a.relay.edition = new_ed;
@@ -680,16 +864,13 @@ impl App {
                         a.relay.events = arr(&data["events"]).to_vec();
                         a.relay.revision = n(&data["revision"]);
                         a.relay.status.clear();
-                        a.relay.update_notice = format!(
-                            "新しい指示があります。第{new_ed}版に更新されました（{updated_at}）。最新の車番・3D積載図・手順を確認してください。"
-                        );
+                        a.relay.update_notice = summary;
+                        a.relay.changed_trucks = changed;
                         a.restore_progress();
                         edition_updated = true;
-                        toast(&format!(
-                            "計画が新しい指示があります。第{new_ed}版に更新されました"
-                        ));
                         return Ok(());
                     }
+                    a.set_clock(data, start)?;
                     a.relay.edition = new_ed;
                     if !updated_at.is_empty() {
                         a.relay.updated_at = updated_at;
@@ -708,7 +889,16 @@ impl App {
                     a.restore_progress();
                     if manual && a.relay.status.is_empty() {
                         if viewer {
-                            toast(&format!("最新です（第{}版）", a.relay.edition.max(1)));
+                            let message =
+                                format!("✓ 最新です。第{}版のままです。", a.relay.edition);
+                            text("#freshResult", &message);
+                            later(4000, move || {
+                                if find("#freshResult").and_then(|e| e.text_content()).as_ref()
+                                    == Some(&message)
+                                {
+                                    text("#freshResult", "")
+                                }
+                            });
                         } else {
                             toast("最新の進捗を確認しました");
                         }
@@ -716,6 +906,10 @@ impl App {
                     Ok(())
                 })();
                 if let Err(msg) = result {
+                    if viewer {
+                        a.relay.offline = true;
+                        a.relay.refresh = false;
+                    }
                     a.relay.status = msg;
                     if manual {
                         toast(&a.relay.status);
@@ -723,6 +917,8 @@ impl App {
                 }
                 if edition_updated || a.page == 5 || (viewer && !a.relay.key.is_empty()) {
                     if !edition_updated
+                        && !manual
+                        && !a.stale()
                         && viewer
                         && a.page == 7
                         && !a.field.plate_verified
@@ -733,6 +929,10 @@ impl App {
                         }
                     } else {
                         a.render();
+                    }
+                    if edition_updated {
+                        html("dialog",&format!("<div class='edition-banner' role='alert'><h2>新しい指示があります</h2><p>{}</p>{}</div>",esc(&a.relay.update_notice),btn("dismissNotice","変更を確認しました","primary")));
+                        dialog().show_modal().map_err(js_error)?;
                     }
                 }
                 Ok(())
@@ -1008,6 +1208,21 @@ impl App {
         } else {
             default_valid_until(t(&self.s["date"]))
         };
+        let saved = if self.saved_for_field() {
+            format!("済み（{}回目）", self.s["version"])
+        } else {
+            "未保存".into()
+        };
+        let live = if issued {
+            format!("第{cur_ed}版")
+        } else {
+            "未発行".into()
+        };
+        let draft = if !issued || needs_update || self.dirty {
+            "あり"
+        } else {
+            "なし"
+        };
         let draft_notice = if needs_update {
             format!(
                 "<div class='edition-draft-note' role='status'>\
@@ -1043,7 +1258,7 @@ impl App {
         let mut out = format!(
             "<section class='pad relay-panel'>\
               <div class='bar'><h2>子機への配布と進捗確認</h2><span class='pill'>{}</span></div>\
-              <p class='hint-box'>{guidance}</p>\
+              <p>この端末の保存：{saved}　スタッフへ配信中：{live}　まだ配信していない変更：{draft}</p><p>第{next_ed}版を発行すると、スタッフが「最新を確認する」を押したときに届きます。</p><p class='hint-box'>{guidance}</p>\
               {draft_notice}\
               <div class='wizard-steps'>",
             esc(&base)
@@ -1085,7 +1300,7 @@ impl App {
             "<span class='pill'>🔒 STEP 1 完了後に解除</span>".to_string()
         } else if step2_done || step3_done {
             format!(
-                "<span class='pass'>✓ 保存済み（v{}）</span>",
+                "<span class='pass'>✓ 保存済み（{}回目）</span>",
                 self.s["version"]
             )
         } else {
@@ -1145,12 +1360,12 @@ impl App {
             } else {
                 ""
             };
-            format!("<label>有効期限<input name='relayValidUntil' value='{}' {disabled}></label><p>全号車のチェックがリセットされます。</p><button data-do='relayUpdate' {disabled}>第{next_ed}版を同じ現場リンクへ反映する</button>", esc(&until))
+            format!("<label>有効期限<input name='relayValidUntil' value='{}' {disabled}></label><p>全号車のチェックがリセットされます。</p><button class='primary' data-do='relayUpdate' {disabled}>第{next_ed}版を同じ現場リンクへ発行する</button>", esc(&until))
         } else if step3_done {
             format!(
                 "<p>配信版：<b>第{cur_ed}版</b>　有効期限：<b>{}</b></p>\
                  <p class='hint-box'>計画を変更して保存すると、同じ URL・確認コードのまま「第{}版」として子機へ反映できます（下書き中は子機に影響しません）。</p>",
-                esc(&self.relay.valid_until),
+                esc(&readable_jst(&self.relay.valid_until)),
                 cur_ed + 1
             )
         } else {
@@ -1162,7 +1377,7 @@ impl App {
             format!(
                 "<label>有効期限（JST・366日以内）<input name='relayValidUntil' value='{}' {dis}></label>\
                 <details id='issueSetup'><summary>初回発行の設定・復旧（事務所担当者用）</summary>\
-                  <label>発行キー（PUBLISH_KEY）<input name='publishKey' type='password' autocomplete='off' {dis}></label>\
+                  <label>発行キー（管理者が設定済みなら触らなくて大丈夫です）<input name='publishKey' type='password' autocomplete='off' {dis}></label>\
                   <input type='file' id='publishKeyFile' accept='.txt' hidden {dis}>\
                   <div class='key-help'>{key_help}</div>\
                   <button data-do='relayLoadKey' {dis}>{key_action}</button>\
@@ -1199,7 +1414,13 @@ impl App {
                 .iter()
                 .rev()
                 .find(|e| e["type"] == "plate_verified" && e["dispatch_id"] == dispatch_id(&self.s))
-                .map(|e| format!("{}（{}）", t(&e["staff_name"]), t(&e["server_ts"])))
+                .map(|e| {
+                    format!(
+                        "{}（{}）",
+                        t(&e["staff_name"]),
+                        readable_jst(t(&e["server_ts"]))
+                    )
+                })
                 .unwrap_or_else(|| "未確認".into());
             let mut checked_set = std::collections::HashSet::new();
             for ev in &self.relay.events {
@@ -1242,7 +1463,7 @@ impl App {
                         "<li><b>{}</b>：{} <small style='display:inline'>({})</small></li>",
                         e(&ev["staff_name"]),
                         format_args!("{}　{}", e(&ev["vehicle_id"]), esc(&desc)),
-                        e(&ev["server_ts"])
+                        esc(&readable_jst(t(&ev["server_ts"])))
                     )
                 })
                 .collect();
@@ -1281,7 +1502,7 @@ impl App {
                     <div class='relay-status-grid'>\
                       <div><small>配信中の版数</small><b>第{cur_ed}版</b></div>\
                       <div><small>選択号車の車番確認</small><b>{}</b></div>\
-                      <div><small>全号車のチェック済み</small><b>{} 件</b></div>\
+                      <div><small>全号車のチェック済み（積み込み・荷降ろし合計）</small><b>{} 件 / {} 件</b></div>\
                       <div><small>受信イベント総数</small><b>{} 件</b></div>\
                       <div><small>最終同期</small><b>{}</b></div>\
                     </div>\
@@ -1289,9 +1510,9 @@ impl App {
                   </div>\
                 </div>",
                 if needs_update { "wizard-done" } else { "wizard-active" },
-                btn("relayCopy", line_lbl, "primary"),
+                btn("relayCopy", line_lbl, if !needs_update && !self.relay.copied_line {"primary"}else{""}),
                 b("relayCopyUrl", url_lbl),
-                btn("relayCopyCode", code_lbl, "primary"),
+                btn("relayCopyCode", code_lbl, if !needs_update && self.relay.copied_line && !self.relay.copied_code {"primary"}else{""}),
                 b("relayIssuedModal", "配布ポップアップを再表示"),
                 btn(
                     "relayPollNow",
@@ -1310,11 +1531,12 @@ impl App {
                 esc(&self.relay.status),
                 esc(&verified_who),
                 checked_set.len(),
+                arr(&self.s["dispatches"]).iter().filter_map(|d| d["q"].as_object()).flat_map(|q|q.values()).map(n).sum::<i64>()*2,
                 self.relay.revision,
                 if self.relay.last_sync.is_empty() {
                     "待機中".into()
                 } else {
-                    esc(&self.relay.last_sync)
+                    esc(&readable_jst(&self.relay.last_sync))
                 },
                 if recent.is_empty() {
                     "<p class='hint-box'>まだ現場からのチェック記録はありません（必要な時に「最新の進捗を確認」を押してください）。</p>".into()

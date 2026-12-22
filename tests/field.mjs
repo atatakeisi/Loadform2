@@ -125,7 +125,7 @@ try {
   await master.locator("dialog").screenshot({ path: "screens/publish-review.png" });
   await click(master, "relayConfirm");
   await master.locator(".wizard-step [data-do=save]").click();
-  await master.waitForSelector(".title .pill:text-is('v2')");
+  await master.waitForSelector(".title .pill:text-is('保存2回目')");
   const chooseKey = async (contents) => {
     const [picker] = await Promise.all([master.waitForEvent("filechooser"), click(master, "relayLoadKey")]);
     await picker.setFiles({ name: "PUBLISH_KEY.txt", mimeType: "text/plain", buffer: Buffer.from(contents) });
@@ -183,6 +183,10 @@ try {
     await field(p, "sessionCode").fill(key);
     await click(p, "sessionOpen");
   };
+  await unlock("");
+  await p.waitForSelector("[aria-invalid=true]");
+  await p.click("#revealCode");
+  assert.equal(await field(p,"sessionCode").getAttribute("type"),"text");
   await unlock(randomId());
   await p.waitForSelector("text=現場データを開けません");
   assert.equal(await p.locator(".cover-board").count(), 0);
@@ -197,26 +201,45 @@ try {
   await p.waitForSelector("#scene");
   await click(p, "page:7");
   const verify = async (staff) => {
+    if(await p.locator("[data-do=fieldDateConfirm]").isVisible()){
+      await click(p,"fieldDateConfirm");
+      await p.waitForSelector(".date-ok");
+    }
     await field(p, "fieldStaff").fill(staff);
     await click(p, "fieldVerifyVisual");
-    await p.waitForSelector("#syncStatus:has-text('同期済み')");
+    await p.waitForSelector("#syncStatus:has-text('確認済み')");
   };
   assert.match(await p.innerText(".field-plate-box"), /90-01/);
   await verify("担当A");
   await click(p, "fieldToggle:0");
-  await p.waitForSelector("#syncStatus:has-text('同期済み')");
+  await p.waitForSelector("#syncStatus:has-text('確認済み')");
   await click(p, "selectDispatch:1");
   assert.equal(await p.locator(".field-check-row.checked").count(), 0);
   await verify("担当B");
-  await p.context().setOffline(true);
+  let backgroundRequests=0;
+  const countRequests=req=>{if(req.url().includes("/api/sessions/")) backgroundRequests++;};
+  p.on("request",countRequests);
+  await p.evaluate(()=>{const now=Date.now; Date.now=()=>now()+181000});
+  await p.waitForSelector(".freshness");
+  assert(await p.isDisabled("[data-do='fieldToggle:0']"));
+  assert(await p.isDisabled("[data-do=fieldComplete]"));
+  await p.waitForTimeout(5100);
+  p.off("request",countRequests);
+  assert.equal(backgroundRequests,0);
+  await p.click("#freshness button");
+  await p.waitForSelector("#freshResult:has-text('最新です')");
+  await p.route("**/events",route=>route.abort(),{times:1});
   await click(p, "fieldToggle:0");
-  await p.waitForSelector("#syncStatus:has-text('未送信')");
+  await p.waitForSelector("#syncStatus:has-text('通信できません')");
+  await p.context().setOffline(true);
+  await p.waitForSelector(".freshness");
+  assert(await p.isDisabled("[data-do='fieldToggle:0']"));
   await p.context().setOffline(false);
   await p.reload();
   await unlock(code);
   await click(p, "page:7");
   await click(p, "selectDispatch:1");
-  await p.waitForSelector("#syncStatus:has-text('同期済み')");
+  await p.waitForSelector("#syncStatus:has-text('確認済み')");
   assert.equal(await p.locator(".field-check-row.checked").count(), 1);
   assert.equal(await p.locator(".field-gate .pass").count(), 0);
   await click(p, "selectDispatch:0");
@@ -233,20 +256,23 @@ try {
   await click(master, "relayReview");
   await click(master, "relayConfirm");
   await master.locator(".wizard-step [data-do=save]").click();
-  await master.waitForSelector(".title .pill:text-is('v3')");
+  await master.waitForSelector(".title .pill:text-is('保存3回目')");
   await click(master, "relayUpdate");
   await master.waitForSelector("dialog:has-text('第2版')");
   await click(master, "close");
   await master.waitForSelector(".relay-status-grid:has-text('第2版')");
   // Viewer pulls edition 2 on demand without changing URL or confirmation code.
   await click(p, "relayPollNow");
-  await p.waitForSelector(".edition-banner:has-text('第2版')");
+  await p.waitForSelector("dialog[open] .edition-banner:has-text('第2版')");
+  assert.match(await p.innerText(".edition-banner"),/90-01.*90-02/);
+  assert.match(await p.innerText(".edition-banner"),/担当者名.*車番確認/);
   assert.match(await p.innerText(".field-plate-box"), /90-02/);
   assert.equal(await p.locator(".field-check-row.checked").count(), 0);
   await click(p, "dismissNotice");
   assert.equal(await p.locator(".edition-banner").count(), 0);
   await click(master, "page:1");
   await click(master, "duplicate");
+  await master.waitForSelector(".cover-board:has-text('複製')");
   await click(master, "page:5");
   assert.equal(await master.locator(".relay-issued").count(), 0);
   await verify("担当C");
@@ -254,7 +280,7 @@ try {
   await click(p, "fieldComplete");
   await p.waitForSelector(".field-done");
   await click(p, "fieldToggle:1");
-  await p.waitForSelector("#syncStatus:has-text('同期済み')");
+  await p.waitForSelector("#syncStatus:has-text('確認済み')");
   await p.reload();
   await unlock(code);
   await click(p, "page:7");
@@ -359,16 +385,25 @@ try {
     await sender.waitForSelector("#issued strong");
     return (await sender.innerText("#issued strong")).split("\n").at(-1);
   }
-  async function preview(receiver, value) {
+  async function preview(receiver, value, fieldRole=true) {
     await receiver.goto(origin);
-    await receiver.getByText(/現場マスターとして引き継ぐ/).click();
+    await receiver.getByText(fieldRole?/現場指揮者として引き継ぐ/:/事務所として受け取る/).click();
+    assert.equal(await receiver.locator("#handover .primary:visible").count(),1);
     await receiver.fill("#handover input",value);
     await receiver.getByText("案件を確認する").click();
     await receiver.waitForSelector("#handover strong");
+    assert.equal(await receiver.locator("#handover .primary:visible").count(),0);
     assert(await receiver.locator("#workspace").isHidden());
   }
   const tablet = await page();
-  await preview(tablet, await offer(office));
+  const offerCode=await offer(office);
+  await tablet.goto(origin);
+  await tablet.getByText(/事務所として受け取る/).click();
+  await tablet.fill("#handover input",offerCode);
+  await tablet.getByText("案件を確認する").click();
+  await tablet.waitForSelector("#handoverError:has-text('方向が違います')");
+  assert.equal(await tablet.locator(".review-transfer button").count(),0);
+  await preview(tablet,offerCode);
   assert.match(await tablet.innerText("#handover strong"),/90-02/);
   const accept = tablet.getByText("この端末を現場マスターにする");
   await tablet.context().setOffline(true);
@@ -390,14 +425,20 @@ try {
   await tablet.check("#changes input[type=checkbox]");
   await tablet.click("#changes button");
   await tablet.waitForSelector("#fieldBar:has-text('第3版')");
+  await tablet.waitForSelector(".operation-done:has-text('改訂版を発行しました')");
+  assert(await tablet.isVisible("#workspace"));
   const staff = await page();
   await staff.goto(link);
   await field(staff,"sessionCode").fill(code);
   await click(staff,"sessionOpen");
   await staff.waitForSelector("#roleBar:has-text('第3版')");
+  assert.equal(await staff.locator("main .primary:visible").count(),1);
+  assert.equal(await staff.locator(".tier-truck[aria-pressed=true]").count(),1);
   assert.match(await staff.innerText("main"),/00-03/);
   assert(await staff.locator("#handover").isHidden());
-  await preview(office, await offer(tablet));
+  const returnCode=await offer(tablet);
+  assert.match(await tablet.innerText("#issued"),/事務所の担当者へ/);
+  await preview(office,returnCode,false);
   // The relay commits the transfer, but its response is lost.
   await office.route("**/master", async route => {
     const response = await route.fetch();
@@ -409,6 +450,7 @@ try {
   await office.reload();
   await office.getByText(/再開する｜/).click();
   await office.waitForSelector("#roleBar:has-text('第3版')");
+  await tablet.waitForSelector(".operation-done:has-text('事務所へ戻りました')");
   await click(office,"page:1");
   assert.equal(await field(office,"dispatchPlate").inputValue(),"架空 00-03");
   await tablet.waitForSelector("#handover:has-text('編集できません')",{timeout:9000});
