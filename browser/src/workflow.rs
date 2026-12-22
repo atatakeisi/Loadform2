@@ -671,17 +671,38 @@ impl App {
     }
 
     pub fn master_nav(&self, brand: &str) -> String {
+        let home = format!("<button class='flow-brand' data-do='page:8' title='案件の表紙を開く'><svg aria-hidden='true' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round'><path d='M3 10L12 3L21 10V21H15V14H9V21H3Z'/></svg>{brand}<span>表紙へ</span></button>");
+        if matches!(self.page, 2 | 3) {
+            let tabs = [(2, "機材・保有総数"), (3, "トラック・車番")]
+                .into_iter()
+                .map(|(page, title)| {
+                    let state = if self.page == page {
+                        "aria-current='page'"
+                    } else {
+                        ""
+                    };
+                    format!("<button data-do='page:{page}' {state}>{title}</button>")
+                })
+                .collect::<String>();
+            return format!("{home}<nav class='catalog-nav' aria-label='元表の切り替え'>{tabs}</nav><a class='help-link' href='manual.html#catalog-guide' target='_blank' rel='noopener'>元表の使い方 ↗</a>");
+        }
         let current = match self.page {
-            2 | 3 => 1,
             10 => 2,
             9 => 3,
             0 | 1 | 4 | 11 => 4,
             5..=7 => 5,
             _ => 0,
         };
-        let mut nav=format!("<button class='flow-brand' data-do='page:8'>{brand}</button><nav class='flow-nav' aria-label='作成手順'>");
+        let mut nav = format!("{home}<nav class='flow-nav' aria-label='作成手順'>");
         for (step, (p, title)) in [
-            (2, "データ"),
+            (
+                2,
+                if self.inventory_dirty() {
+                    "元表管理・未保存"
+                } else {
+                    "元表管理"
+                },
+            ),
             (10, "フェス・機材選出"),
             (9, "会場設置"),
             (11, "積載検証"),
@@ -703,8 +724,11 @@ impl App {
         nav+"</nav><a class='help-link' href='guide.html' target='_blank' rel='noopener'>ガイド ↗</a>"
     }
     pub fn shortcuts(&self) -> String {
+        if matches!(self.page, 2 | 3) {
+            return "<div class='catalog-back'><button data-do='backToGuide'>↑ 元表の先頭へ</button></div>".into();
+        }
         let mut s = String::from("<div class='workflow-links'>");
-        if matches!(self.page, 2 | 3 | 9) {
+        if self.page == 9 {
             s += &b("backToGuide", "↑ 次の操作を確認");
         }
         for i in [8, 3, 1, 0, 4, 6, 7] {
@@ -778,6 +802,9 @@ impl App {
     }
 
     pub fn workflow_panel(&self) -> String {
+        if matches!(self.page, 2 | 3) {
+            return self.catalog_intro();
+        }
         let s = &self.s;
         let dispatches = arr(&s["dispatches"]);
         let verified = dispatches
@@ -807,7 +834,7 @@ impl App {
                 let mut rows=String::new();
                 let (first,hint,label) = if self.initial_demo() {
                     if self.confirmed_catalog.is_none() || self.inventory_dirty() {
-                        (2,"下の表紙は架空のデモです。まず機材の在庫とトラックの車番を登録します。","① データを登録する →")
+                        (2,"下の表紙は架空のデモです。まず機材の在庫とトラックの車番を登録します。","① 元表で保有数を登録する →")
                     } else {
                         (10,"元表は確定済みです。新しいフェスで使用する機材とトラックを選びます。","② 新しいフェスを作る →")
                     }
@@ -821,7 +848,7 @@ impl App {
                 };
                 let detail=if s["venue_pending"]==true {"要確認"}else if arr(&s["venue_layout"]["items"]).is_empty() {"未配置"}else{"配置あり"};
                 for (i,(p,name,state)) in [
-                    (2,"機材・トラックの元表",format!("機材 {} 種類・車両 {} 種類",arr(&self.inventory["units"]).len(),arr(&self.inventory["trucks"]).len())),
+                    (2,"保有総数・車両の元表",format!("機材 {} 種類・車両 {} 種類",arr(&self.inventory["units"]).len(),arr(&self.inventory["trucks"]).len())),
                     (10,"フェス・機材選出",format!("{needed} {selected_total} 点")),
                     (9,"会場設置",if s["venue_layout"]["order_only"]==true {if s["venue_pending"]==true {"順番の確認待ち".into()}else{"順番を確定済み".into()}}else{format!("{} ゾーン・{detail}",arr(&s["venue_layout"]["zones"]).len())}),
                     (11,"積載検証",format!("{verified} / {cars} 台 検証済み")),
@@ -838,26 +865,6 @@ impl App {
                 }
                 format!("<section class='pad flow-home'><div class='bar'><div><h2>フェスの準備</h2><p>{hint}</p></div><div class='tools'>{}{}</div></div><div class='flow-cards'>{rows}</div></section>",
                     b("showHistory","履歴から開く"),btn(&format!("page:{first}"),label,"primary"))
-            }
-            2|3=>{
-                if self.catalog_locked() {
-                    let units = arr(&self.inventory["units"]);
-                    let stock:i64 = units.iter().map(|u|n(&u["stock"])).sum();
-                    let cars:usize = arr(&self.inventory["trucks"]).iter().map(|t|registered(t).count()).sum();
-                    let action = if self.initial_demo(){btn("festival","② 新しいフェスを作る →","primary")}else{btn("page:10","② 現在のフェスに戻る →","primary")};
-                    return format!("<section class='pad inventory-intro'><div class='bar'><div><h1>保有データ</h1><span class='pass'>✓ 第{}版・格納済み</span></div>{action}</div><p>機材 {} 種類・在庫 {stock} 点　／　登録車番 {cars} 台</p><p>保存先　{}</p><p>この版は変更できません。在庫の増減や寸法の訂正は新版に記録します。作成済みのフェスには自動反映されません。</p><div class='tools'>{}{}</div></section>", self.catalog_revision,units.len(),if is_master_app() {"このMacの「書類」内の Loadform2 フォルダ"} else {"このブラウザ内"},b("catalogRevise","複製して新版を作る"),b("catalogImport",if self.initial_demo() {"デモに取り込む"}else{"現在の案件へ取り込む"}))
-                }
-                let status=if !self.catalog_ready {"元表の読み込みを確認中"}else if self.revising_catalog{"新版の下書き"}else if self.inventory_dirty(){"未確定の編集あり"}else{"初回・架空サンプル"};
-                let (hint,action) = if self.page == 2 {
-                    ("「詳細」で機材の寸法・在庫数を確認します。次にトラックを確認し、両方をまとめて格納します。",btn("page:3","次はトラック・車番を確認 →","primary"))
-                } else {
-                    ("「詳細」で荷室の寸法・車番を確認します。格納後、この版は編集できません。",btn("catalogSave","データを確定保存して格納 →","primary"))
-                };
-                format!("<section class='pad inventory-intro'><div class='bar'><div><h1>データ元表</h1><span class='pill'>{status}</span></div><div class='tools'>{}{action}</div></div><div id='catalogError' class='error' role='alert'></div><p>{hint}</p><div class='tools'>{}{}{}</div></section>",
-                    if self.page==2 {b("catalogSave","データを確定保存して格納")}else{String::new()},
-                    btn("page:2","機材・在庫",if self.page==2{"inv-current"}else{""}),
-                    btn("page:3","トラック・車番",if self.page==3{"inv-current"}else{""}),
-                    if self.revising_catalog {b("catalogCancel","新版の編集を取り消す")}else{String::new()})
             }
             9=>{
                 let errors=quantity_errors(s);

@@ -59,6 +59,7 @@ try {
   await click("commit");
   // The independent vehicle catalog has no active dispatch. The case retains its own plate.
   assert.equal(await p.locator(".truck-tag").count(),0);
+  await click("page:8");
   await click("page:0");
   assert.match(await plate(),/10-01/);
   await click("page:3");

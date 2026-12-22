@@ -324,6 +324,15 @@ impl App {
             };
             need(allowed, "子機モードでは変更できません")?;
         }
+        if matches!(self.page, 2 | 3) && !dialog().open() {
+            need(!self.catalog_busy, "元表の処理が終わるまでお待ちください")?;
+            if a != "catalogCancel" {
+                if let Some(invalid) = find("[data-stock][aria-invalid=true]") {
+                    let _ = invalid.unchecked_ref::<web_sys::HtmlElement>().focus();
+                    return Err("保有総数は 0〜100000 の整数で入力してください".into());
+                }
+            }
+        }
         if a == "close" && self.approval.take().is_some() {
             close();
             toast("キャンセルしました。変更はありません");
@@ -841,6 +850,12 @@ impl App {
         {
             return Ok(());
         }
+        if let Some(index) = target.get_attribute("data-stock") {
+            return self.stock_input(
+                &target,
+                index.parse().map_err(|_| "機材を確認してください")?,
+            );
+        }
         if self.page == 10 && !self.viewer_only && !dialog().open() && !name.is_empty() {
             return self.selection_input(&target, &name);
         }
@@ -969,6 +984,10 @@ impl App {
             }
         }
         if matches!(self.page, 2 | 3) {
+            need(
+                find("[data-stock][aria-invalid=true]").is_none(),
+                "先に保有総数を修正してください",
+            )?;
             self.sort = input("sort");
             html("#sheet", &self.sheet(&val("#filter")))
         }

@@ -340,6 +340,7 @@ try {
   assert(base.units.every(u => u.q === 0));
   assert(!("dispatches" in base));
   await mac.evaluate(() => { window.testCatalog.units[0].stock = 37; });
+  await click(mac, "page:8");
   await click(mac, "page:1");
   await click(mac, "returnTrip");
   await mac.waitForSelector("h1:has-text('撤収便')");

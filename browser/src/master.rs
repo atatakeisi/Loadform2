@@ -97,13 +97,145 @@ impl App {
             "units"
         }
     }
-    pub fn master(&self) -> String {
-        if self.catalog_locked() {
-            return format!("<details class='catalog-read'><summary>機材・在庫を確認（閲覧専用）</summary>{}</details><details class='catalog-read'><summary>トラック・車番を確認（閲覧専用）</summary>{}</details><div class='tools pick-source'>{}{}</div>",self.make_sheet("",false), self.make_sheet("",true), b("csv",if self.page==3 {"車両 CSV 出力"}else{"機材 CSV 出力"}),b(if self.page==3 {"page:2"}else{"page:3"},if self.page==3 {"機材元表へ"}else{"トラック元表へ"}));
+    pub fn catalog_status(&self) -> String {
+        if !self.catalog_ready {
+            return "元表の読み込みを確認中".into();
         }
+        if self.catalog_locked() {
+            return format!("第{}版・格納済み（閲覧専用）", self.catalog_revision);
+        }
+        if self.inventory_dirty() {
+            return "編集中・未保存の変更あり".into();
+        }
+        if self.revising_catalog {
+            return format!("第{}版から作成した下書き", self.catalog_revision);
+        }
+        "初回入力・架空サンプル".into()
+    }
+    pub fn catalog_intro(&self) -> String {
+        let units = arr(&self.inventory["units"]);
+        let total: i64 = units.iter().map(|u| n(&u["stock"])).sum();
+        let cars: usize = arr(&self.inventory["trucks"])
+            .iter()
+            .map(|t| registered(t).count())
+            .sum();
+        let locked = self.catalog_locked();
+        let status = self.catalog_status();
+        let title = if self.page == 2 {
+            "機材の保有総数"
+        } else {
+            "トラックと登録車番"
+        };
+        let mut actions = String::new();
+        let hint = if locked {
+            actions += &b("catalogRevise", "変更する・新版を作る");
+            actions += &b(
+                "catalogImport",
+                if self.initial_demo() {
+                    "デモに取り込む"
+                } else {
+                    "現在の案件へ取り込む"
+                },
+            );
+            actions += &if self.initial_demo() {
+                btn("festival", "新しいフェスを作る →", "primary")
+            } else {
+                btn("page:10", "案件の機材選出へ →", "primary")
+            };
+            let place = if is_master_app() {
+                "このMacの「書類」内の Loadform2 フォルダ"
+            } else {
+                "このブラウザ内"
+            };
+            format!("保存先　{place}。変更は新版に記録します。既存の案件には自動で反映されません。")
+        } else {
+            if self.revising_catalog {
+                actions += &b("catalogCancel", "新版の編集を取り消す");
+            }
+            if self.page == 2 {
+                actions += &b("catalogSave", "データを確定保存して格納");
+                actions += &btn("page:3", "次はトラック・車番を確認 →", "primary");
+                "一覧の「保有総数」に会社で保有する全数を入力します。案件ごとの必要数は「フェス・機材選出」で指定します。".into()
+            } else {
+                actions += &btn("catalogSave", "データを確定保存して格納 →", "primary");
+                "「詳細」で保管台数・車番・荷室寸法を入力します。確定保存すると機材とトラックが一緒に格納されます。".into()
+            }
+        };
+        format!("<section class='pad inventory-intro'><div class='bar'><div><h1>{title}</h1><span id='catalogState' class='{}'>{status}</span></div><div class='tools'>{actions}</div></div><p>{hint}</p><div class='catalog-counts'><span>機材 <b>{}</b> 種類</span><span>総保有数 <b id='stockTotal'>{total}</b> 点</span><span>登録車番 <b>{cars}</b> 台</span></div><div id='catalogError' class='error' role='alert'></div></section>",if locked{"pass"}else{"pill"},units.len())
+    }
+    pub fn stock_input(&mut self, input: &Element, index: usize) -> R {
+        self.require_editor()?;
+        need(
+            self.page == 2 && self.catalog_ready && !self.catalog_locked() && !self.catalog_busy,
+            "元表を編集できません",
+        )?;
+        let raw = prop(input, "value");
+        // A single edit can produce several input events. Compare to the value
+        // originally rendered, so typing 120 does not create three revisions.
+        let original = prop(input, "defaultValue")
+            .parse::<i64>()
+            .map_err(|_| "元の保有総数が不正です")?;
+        let revision = input
+            .get_attribute("data-revision")
+            .and_then(|v| v.parse::<i64>().ok())
+            .ok_or("機材の版を確認してください")?;
+        let value = raw
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .filter(|v| (0..=100000).contains(v));
+        let _ = input.set_attribute(
+            "aria-invalid",
+            if value.is_none() { "true" } else { "false" },
+        );
+        if let Some(value) = value {
+            let u = self.inventory["units"]
+                .get_mut(index)
+                .ok_or("機材が見つかりません")?;
+            if n(&u["stock"]) != value {
+                u["stock"] = json!(value);
+                u["revision"] = json!(revision + i64::from(original != value));
+                self.inventory_edited = true;
+            }
+        }
+        let invalid = find("[data-stock][aria-invalid=true]").is_some();
+        let status = if invalid {
+            "保有総数の入力を確認してください".into()
+        } else {
+            self.catalog_status()
+        };
+        text("#catalogState", &status);
+        text("#roleBar", &format!("事務所マスター｜元表管理｜{status}"));
+        let total: i64 = arr(&self.inventory["units"])
+            .iter()
+            .map(|u| n(&u["stock"]))
+            .sum();
+        text(
+            "#stockTotal",
+            &if invalid {
+                "—".into()
+            } else {
+                total.to_string()
+            },
+        );
+        text(
+            "#catalogError",
+            if invalid {
+                "保有総数は 0〜100000 の整数で入力してください。"
+            } else {
+                ""
+            },
+        );
+        Ok(())
+    }
+    pub fn master(&self) -> String {
         let mut s = format!(
             "<section><div class='head bar'><h2>{}</h2><div class='tools'>",
-            TABS[self.page]
+            if self.page == 2 {
+                "機材一覧"
+            } else {
+                "トラック一覧"
+            }
         );
         for (k, title) in [
             ("add", "新規登録"),
@@ -111,7 +243,9 @@ impl App {
             ("importcsv", "CSV 取込"),
             ("template", "ひな形"),
         ] {
-            s += &b(k, title)
+            if !self.catalog_locked() || k == "csv" {
+                s += &b(k, title)
+            }
         }
         s+="</div></div><div class='tools pad'><input id='filter' placeholder='ID・名称・メーカー検索'>";
         s += &label(
@@ -152,10 +286,21 @@ impl App {
             {
                 continue;
             }
-            let summary = if tr {
+            let quantity = if tr {
+                format!("<b>{}</b> 台", u["fleet_count"])
+            } else if self.catalog_locked() {
+                format!("<b>{}</b> 点", u["stock"])
+            } else {
+                let disabled = if self.catalog_ready && !self.catalog_busy {
+                    ""
+                } else {
+                    "disabled"
+                };
+                format!("<input class='stock-input' data-stock='{i}' data-revision='{}' aria-label='{} {} の保有総数' inputmode='numeric' autocomplete='off' value='{}' {disabled}> 点<small>0〜100000 の整数</small>",u["revision"],e(&u["id"]),e(&u["name"]),u["stock"])
+            };
+            let specs = if tr {
                 format!(
-                    "保管 {} 台　{}<small>開口 {} × {} mm　{}</small>",
-                    u["fleet_count"],
+                    "{}<small>開口 {} × {} mm　{}</small>",
                     esc(&registered(u).collect::<Vec<_>>().join(" / ")),
                     u["door"],
                     u["high"],
@@ -163,16 +308,29 @@ impl App {
                 )
             } else {
                 format!(
-                    "保有総数（在庫）{}<small>{}　取っ手 {} / 車輪 {}</small>",
-                    u["stock"],
+                    "{}<small>取っ手 {} / 車輪 {}</small>",
                     e(&u["zone"]),
                     arr(&u["handles"]).len(),
                     arr(&u["casters"]).len()
                 )
             };
-            rows+=&format!("<tr><td>{}</td><td>{}<small>{} {}</small></td><td>{} × {} × {}</td><td>{}</td><td>{summary}</td><td>{}{}</td></tr>",e(&u["id"]),e(&u["name"]),e(&u["type"]),e(&u[if tr{"plate"}else{"variant"}]),u["w"],u["d"],u["h"],kg(n(&u[if tr{"max"}else{"g"}])),if self.catalog_locked(){String::new()}else{b(&format!("edit:{i}"),"詳細")},if self.catalog_locked(){String::new()}else{b(&format!("copy:{i}"),"複製")});
+            let actions = if self.catalog_locked() {
+                String::new()
+            } else {
+                format!(
+                    "<td>{}{}</td>",
+                    b(&format!("edit:{i}"), "詳細"),
+                    b(&format!("copy:{i}"), "複製")
+                )
+            };
+            rows += &format!("<tr><td>{}<small>{}</small></td><td class='stock-cell'>{quantity}</td><td>{}<small>{} {}</small></td><td>{} × {} × {}</td><td>{}</td><td>{specs}</td>{actions}</tr>",e(&u["id"]),e(&u["name"]),e(&u["type"]),e(&u["maker"]),e(&u[if tr{"plate"}else{"variant"}]),u["w"],u["d"],u["h"],kg(n(&u[if tr{"max"}else{"g"}])));
         }
-        table("ID|名称・型|幅 × 奥行 × 高さ mm|重量 kg|仕様|操作", rows)
+        let count = if tr { "保管台数" } else { "保有総数" };
+        let action = if self.catalog_locked() { "" } else { "|操作" };
+        table(
+            &format!("ID・名称|{count}|型・メーカー|幅 × 奥行 × 高さ mm|重量 kg|仕様{action}"),
+            rows,
+        )
     }
     pub fn edit(&mut self, mode: &str, i: usize) -> R {
         let tr = self.page == 3;
@@ -263,9 +421,9 @@ impl App {
         self.draft = u;
         modal(
             if tr {
-                "車両詳細"
+                "元表管理｜トラック・車番の詳細"
             } else {
-                "運搬単位詳細"
+                "元表管理｜機材詳細・保有総数"
             },
             s,
             btn("commit", "元表の下書きに反映", "primary"),

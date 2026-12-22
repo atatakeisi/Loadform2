@@ -47,8 +47,9 @@ try {
     const t = data.trucks.find(t => t.id === data.vehicle);
     Object.assign(t, {type, side});
     assert.deepEqual(run(data).plan, ref.plan);
+    if (await p.locator(".catalog-nav").count()) await click("page:8");
     await click("page:5");
-  await clickBackup();
+    await clickBackup();
     const [fc] = await Promise.all([p.waitForEvent("filechooser"),click("restore")]);
     await fc.setFiles({name:"vehicle.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(data))});
     await click("openDispatch:0");
@@ -79,6 +80,7 @@ try {
   await p.waitForSelector("output:has-text('保有マスターを保存')");
   await click("catalogImport");
   await p.waitForSelector("output:has-text('取り込みました')");
+  await click("page:8");
   await click("page:1");
   assert.equal(await input("extra").inputValue(),"50");
   await click("apply");

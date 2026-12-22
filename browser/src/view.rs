@@ -555,10 +555,12 @@ impl App {
             } else {
                 "未発行・見本含む".into()
             };
-            text(
-                "#roleBar",
-                &format!("{role}｜{}｜{edition}", t(&self.s["name"])),
-            );
+            let label = if !self.viewer_only && matches!(self.page, 2 | 3) {
+                format!("{role}｜元表管理｜{}", self.catalog_status())
+            } else {
+                format!("{role}｜{}｜{edition}", t(&self.s["name"]))
+            };
+            text("#roleBar", &label);
             let _ = bar.set_attribute("data-case", t(&self.s["case_id"]));
             let _ = bar.set_attribute("data-session", &self.relay.token);
         }

@@ -431,7 +431,7 @@ impl App {
                 }
             }
             need(!self.catalog_locked(), "格納済みの元表は変更できません")?;
-            let mut record = self.inventory.clone();
+            let mut record = load_catalog(self.inventory.clone())?;
             let edition = self
                 .catalog_revision
                 .checked_add(1)
@@ -469,13 +469,13 @@ impl App {
         if new_case || action == "catalogImport" {
             need(
                 !self.inventory_dirty(),
-                "データタブで編集中の元表を先に確定保存してください",
+                "「元表管理」で編集中の元表を先に確定保存してください",
             )?;
         }
         if new_case {
             need(
                 self.confirmed_catalog.is_some(),
-                "先にデータタブで元表を確定保存してください",
+                "先に「元表管理」で元表を確定保存してください",
             )?;
             if !approved && (self.dirty || self.modified || !self.relay.token.is_empty()) {
                 let action = action.to_owned();
@@ -495,6 +495,9 @@ impl App {
             if let Some(button) = find("[data-do=catalogSave]") {
                 button.set_text_content(Some("元表を保存中…"));
                 let _ = button.set_attribute("disabled", "");
+            }
+            if let Some(sheet) = find("#body") {
+                let _ = sheet.set_attribute("inert", "");
             }
             toast("機材・在庫・トラック・車番を保存中です…");
         } else {
@@ -542,7 +545,7 @@ impl App {
                 )?;
                 if new_case {
                     let (base, edition) =
-                        c.ok_or("先にデータタブで機材・車両を確定保存してください")?;
+                        c.ok_or("先に「元表管理」で機材・車両を確定保存してください")?;
                     app.catalog_revision = edition;
                     app.revising_catalog = false;
                     app.confirmed_catalog = Some(base.clone());

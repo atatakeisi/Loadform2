@@ -45,6 +45,7 @@ try {
   await click("page:3");
   await click("catalogImport");
   await p.waitForSelector("output:has-text('取り込みました')");
+  await click("page:8");
   await click("page:1");
   assert.match(await stock(), /4 \/ 5/);
   await input("dispatchPlate").fill("練馬 100 い 20-02");

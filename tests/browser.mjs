@@ -50,8 +50,9 @@ try {
   await p.getByRole("button", { name: "案件・条件を編集" }).click();
   assert.match(await p.locator("main h2").nth(1).innerText(), /案件・条件/);
   for (const page of [1, 2, 3, 4, 5, 6]) {
+    if (page === 4) await click("page:8");
     await click("page:" + page);
-    assert.deepEqual(await label("page:1"), ["案件・条件"]);
+    assert.deepEqual(await label("page:1"), [2,3].includes(page) ? [] : ["案件・条件"]);
   }
   await click("page:0");
   await shot("3d");
@@ -182,6 +183,7 @@ try {
   await p.waitForSelector("output:has-text('保有マスターを保存')");
   await click("catalogImport");
   await p.waitForSelector("output:has-text('取り込みました')");
+  await click("page:8");
   await click("page:1");
   await p.fill("[name=q0]", "260");
   await p.fill("[name=budget]", "60");
@@ -218,6 +220,7 @@ try {
   await click("edit:0");
   check("independent catalog", (await p.inputValue("dialog [name=stock]")) === "300");
   await click("close");
+  await click("page:8");
   await click("page:10");
   check("snapshot", (await p.getAttribute("[name=qty0]", "max")) === "12");
   await click("page:1");
