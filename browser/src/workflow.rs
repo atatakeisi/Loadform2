@@ -318,16 +318,120 @@ impl App {
                 toggle(&format!("unit{i}"),name,q>0,stock==0 && q==0),esc(name),e(&u["id"]),u["w"],u["d"],u["h"],esc(name),if q==0 {"disabled"}else{""},stock-q);
         }
         let mut cars = String::new();
+        let dispatches_arr = arr(&s["dispatches"]);
         for (i, (vehicle, plate, idx)) in fleet(s).iter().enumerate() {
             let tr = truck_by_id(s, vehicle);
-            let name = if plate.is_empty() {
-                "車番未登録"
+            let kind = vehicle_kind(tr);
+            let kind_badge = if kind == "未設定" {
+                String::new()
+            } else {
+                format!(" <span class='pill'>{kind}</span>")
+            };
+            let d_info = idx.and_then(|di| dispatches_arr.get(di));
+            let is_pending = plate.is_empty();
+            let plate_label = if is_pending {
+                "車番未定"
             } else {
                 plate.as_str()
             };
-            cars+=&format!("<div class='pick-car'>{}<div><b>{}</b><small>{}　{} × {} × {} mm</small></div></div>",
-                toggle(&format!("car{i}"),name,idx.is_some() && s["select_trucks"]!=true,false),esc(name),e(&tr["name"]),tr["w"],tr["d"],tr["h"]);
+            let car_num = d_info
+                .map(|d| {
+                    let lbl = t(&d["label"]);
+                    let role = t(&d["role"]);
+                    if role.is_empty() {
+                        format!("<span class='pass'>{lbl}</span> ")
+                    } else {
+                        format!("<span class='pass'>{lbl}（{}）</span> ", esc(role))
+                    }
+                })
+                .unwrap_or_default();
+            let temp_tag = if tr["temp_vehicle"] == true || d_info.is_some_and(|d| d["temp_vehicle"] == true) {
+                " <span class='notice'>レンタカー／一時追加</span>"
+            } else {
+                ""
+            };
+            let search_key = format!(
+                "{} {} {} {} {}",
+                t(&tr["name"]),
+                kind,
+                plate_label,
+                t(&tr["id"]),
+                d_info.map(|d| t(&d["role"])).unwrap_or("")
+            )
+            .to_lowercase();
+            cars += &format!(
+                "<div class='pick-car' data-car-search='{}' data-car-kind='{}'>{}<div><div>{car_num}<b>{}</b>{kind_badge}{temp_tag}</div><small>型：{}　{} × {} × {} mm　最大 {} kg</small></div></div>",
+                esc(&search_key),
+                esc(kind),
+                toggle(
+                    &format!("car{i}"),
+                    &format!("{}（{}）", plate_label, t(&tr["name"])),
+                    idx.is_some() && s["select_trucks"] != true,
+                    false
+                ),
+                esc(plate_label),
+                e(&tr["name"]),
+                tr["w"],
+                tr["d"],
+                tr["h"],
+                kg(n(&tr["max"]))
+            );
         }
+        let kind_filter_opts = std::iter::once(("".to_owned(), "すべての車種区分".to_owned()))
+            .chain(VEHICLE_KINDS.iter().map(|k| ((*k).to_owned(), (*k).to_owned())));
+        let mut order_rows = String::new();
+        if s["select_trucks"] != true && !dispatches_arr.is_empty() {
+            for (di, d) in dispatches_arr.iter().enumerate() {
+                let tr = truck_by_id(s, t(&d["vehicle"]));
+                let p_disp = dispatch_plate_display(s, d);
+                let role = t(&d["role"]);
+                let role_part = if role.is_empty() {
+                    String::new()
+                } else {
+                    format!("｜役割：{}", esc(role))
+                };
+                let up = if di > 0 {
+                    b(&format!("dispatchUp:{di}"), "↑ 上げる")
+                } else {
+                    "<button type='button' disabled>↑</button>".into()
+                };
+                let down = if di + 1 < dispatches_arr.len() {
+                    b(&format!("dispatchDown:{di}"), "↓ 下げる")
+                } else {
+                    "<button type='button' disabled>↓</button>".into()
+                };
+                let promote = if tr["temp_vehicle"] == true
+                    && arr(&self.inventory["trucks"])
+                        .iter()
+                        .all(|t0| t0["id"] != tr["id"])
+                {
+                    b(&format!("promoteRental:{di}"), "元表へ登録")
+                } else {
+                    String::new()
+                };
+                order_rows += &format!(
+                    "<div class='item dispatch-order-row'>\
+                      <span><b>{}</b>　車番：<b>{}</b>　型：{}{role_part}</span>\
+                      <span class='tools'>{up}{down}{}{promote}</span>\
+                    </div>",
+                    e(&d["label"]),
+                    esc(p_disp),
+                    esc(&truck_display_name(tr)),
+                    b(&format!("truckSetup:{di}"), "車番・役割を編集")
+                );
+            }
+        }
+        let order_block = if order_rows.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "<div class='dispatch-order-box'>\
+                  <b>号車の順番と詳細（車番を変えずに号車順だけ入れ替えできます）</b>\
+                  <small>※ 車番未定の確定・車番変更・号車順変更は、発行済み案件では改訂版としてスタッフへ届きます。</small>\
+                  {order_rows}\
+                </div>"
+            )
+        };
         let updates = if self
             .confirmed_catalog
             .as_ref()
@@ -345,10 +449,12 @@ impl App {
         format!("<section class='pad'><div class='bar'><h2>フェスの基本情報 <small class='pick-required'>全項目必須</small></h2><div class='tools'>{}{}</div></div><div class='form pick-info'>{form}</div></section>
         <section class='pick-stock'><details class='pick-list'><summary>在庫から機材を選ぶ <span id='pickCount'></span></summary><div class='bar pad'><p>使う機材をオンにして、在庫内で必要数を指定します。</p><input name='pickFilter' type='search' placeholder='機材名・ID で絞り込み' aria-label='機材を絞り込む'></div>
         {}</details><div class='pick-chosen' id='chosenGear'></div></section>
-        <section class='pick-stock'><details class='pick-fleet'><summary>トラックを選ぶ <span id='pickTruckCount'></span></summary><div class='pad'><p>登録車番を選びます。追加の機材は点数の少ない号車から仮配分し、手順4で積載を検証します。</p><div class='pick-cars'>{cars}</div></div></details><div class='pick-chosen' id='chosenCars'></div></section>
+        <section class='pick-stock'><details class='pick-fleet'><summary>車両（トラック・バン）を選ぶ <span id='pickTruckCount'></span></summary><div class='pad'><div class='bar'><p>実車の車番を選びます（1案件 <strong>最大 10 台</strong>まで・同じ型を複数台選択可）。追加の機材は点数の少ない号車から仮配分します。</p><div class='tools'>{}{}</div></div><div class='tools' style='margin:8px 0'><input name='fleetFilter' type='search' placeholder='車両名・車種区分・車番で検索' aria-label='車両を絞り込む'>{}</div><div id='fleetLimitNote'></div><div class='pick-cars'>{cars}</div>{order_block}</div></details><div class='pick-chosen' id='chosenCars'></div></section>
         <div class='bar pick-source'><span>{}　{updates}</span>{}</div>
         <div class='pick-action'><div aria-live='polite'><strong id='pickTotal'></strong><div id='pickHint'></div></div>{}</div>{web_key_note}",
         b("festival","新しいフェス"),b("duplicate","複製"),table("使用|機材名・登録寸法|保有在庫|必要数|在庫残",rows),
+        b("openPendingModal","＋ 車番未定の号車を追加"),b("openRentalModal","＋ レンタカー等の一時車両を追加"),
+        options("fleetKindFilter","",kind_filter_opts),
         if let Some(v)=s["catalog_edition"].as_u64(){format!("案件で使用中の元表　第{v}版")}else{"案件に保存された元表".into()},
         if self.confirmed_catalog.is_some() && !updates.is_empty(){b("catalogImport","確定済みの元表を取り込む")}else{String::new()},btn("stageSelection","選出を確定して会場設置へ →","primary"))
     }
@@ -454,6 +560,23 @@ impl App {
         }
         let vehicles = doc().query_selector_all(".pick-car input:checked").unwrap();
         let cars = vehicles.length();
+        // Enforce 10-vehicle limit cleanly at input time so users cannot exceed it.
+        let all_cars = doc().query_selector_all(".pick-car input[type=checkbox]").unwrap();
+        for i in 0..all_cars.length() {
+            if let Some(node) = all_cars.get(i).and_then(|n| n.dyn_into::<HtmlInputElement>().ok()) {
+                node.set_disabled(cars >= MAX_DISPATCHES as u32 && !node.checked());
+            }
+        }
+        html(
+            "#fleetLimitNote",
+            if cars >= MAX_DISPATCHES as u32 {
+                "<p class='edition-draft-note' role='status'><strong>上限（10台）に達しました。</strong>別の車両を選ぶには、選択中の車両を1台オフにしてください。</p>"
+            } else if cars >= 7 {
+                "<p class='hint-box'>7〜10台の運用です。スタッフ画面での取り違えを防ぐため、号車ごとの役割と担当者の記入をおすすめします。</p>"
+            } else {
+                ""
+            },
+        );
         let plates: Vec<_> = (0..cars)
             .filter_map(|i| {
                 vehicles
@@ -464,7 +587,7 @@ impl App {
             })
             .collect();
         text("#pickCount", &format!("{kinds} 種類・{all} 点"));
-        text("#pickTruckCount", &format!("{cars} 台"));
+        text("#pickTruckCount", &format!("{cars} / 10 台"));
         text(
             "#chosenGear",
             &if chosen.is_empty() {
@@ -506,6 +629,24 @@ impl App {
         );
     }
     pub fn selection_input(&mut self, target: &Element, name: &str) -> R {
+        if name == "fleetFilter" || name == "fleetKindFilter" {
+            let q = input("fleetFilter").to_lowercase();
+            let kf = input("fleetKindFilter");
+            let nodes = doc().query_selector_all(".pick-car").unwrap();
+            for i in 0..nodes.length() {
+                if let Some(row) = nodes.get(i).and_then(|n| n.dyn_into::<Element>().ok()) {
+                    let hay = row.get_attribute("data-car-search").unwrap_or_default();
+                    let kind = row.get_attribute("data-car-kind").unwrap_or_default();
+                    let ok = (q.is_empty() || hay.contains(&q)) && (kf.is_empty() || kind == kf);
+                    if ok {
+                        let _ = row.remove_attribute("hidden");
+                    } else {
+                        let _ = row.set_attribute("hidden", "");
+                    }
+                }
+            }
+            return Ok(());
+        }
         if name == "pickFilter" {
             let q = input("pickFilter").to_lowercase();
             for (i, u) in arr(&self.s["units"]).iter().enumerate() {
@@ -678,7 +819,7 @@ impl App {
     pub fn master_nav(&self, brand: &str) -> String {
         let home = format!("<button class='flow-brand' data-do='page:8' title='案件の表紙を開く'><svg aria-hidden='true' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round'><path d='M3 10L12 3L21 10V21H15V14H9V21H3Z'/></svg>{brand}<span>表紙へ</span></button>");
         if matches!(self.page, 2 | 3) {
-            let tabs = [(2, "機材・保有総数"), (3, "トラック・車番")]
+            let tabs = [(2, "機材・保有総数"), (3, "車両（トラック・バン）・車番")]
                 .into_iter()
                 .map(|(page, title)| {
                     let state = if self.page == page {
@@ -739,7 +880,7 @@ impl App {
         for i in [8, 3, 1, 0, 4, 6, 7] {
             let title = match i {
                 8 => "表紙",
-                3 => "トラック元表",
+                3 => "車両元表",
                 0 => "3D 積載計画",
                 _ => TABS[i],
             };

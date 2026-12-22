@@ -613,6 +613,47 @@ impl App {
                     let _ = el("output").set_attribute("hidden", "");
                 }
             }
+            "dispatchUp" => {
+                let mut s = self.s.clone();
+                if i > 0 {
+                    move_dispatch(&mut s, i, i - 1)?;
+                    let next = valid(s)?;
+                    let keep_page = self.page;
+                    self.show_dispatch(next, keep_page, true);
+                    toast("号車順を変更しました（車番・積荷はそのまま維持されます）");
+                }
+            }
+            "dispatchDown" => {
+                let mut s = self.s.clone();
+                if i + 1 < arr(&s["dispatches"]).len() {
+                    move_dispatch(&mut s, i, i + 1)?;
+                    let next = valid(s)?;
+                    let keep_page = self.page;
+                    self.show_dispatch(next, keep_page, true);
+                    toast("号車順を変更しました（車番・積荷はそのまま維持されます）");
+                }
+            }
+            "openPendingModal" => return self.open_pending_dispatch_modal(),
+            "commitPendingDispatch" => return self.commit_pending_dispatch(),
+            "openRentalModal" => return self.open_rental_modal(None),
+            "rentalPreset" => return self.open_rental_modal(Some(i)),
+            "commitRentalDispatch" => return self.commit_rental_dispatch(),
+            "promoteRental" => return self.promote_rental_to_catalog(i),
+            "applyPreset" => return self.apply_vehicle_preset(i),
+            "addPresetBlock" => return self.add_preset_block(i),
+            "addPlateRecord" => {
+                let list = el("#plateRecords");
+                need(list.child_element_count() < 100, "実車詳細は100件までです")?;
+                list.insert_adjacent_html("beforeend", &master::plate_record_row(&json!({})))
+                    .map_err(js_error)?;
+                return Ok(());
+            }
+            "removePlateRecord" => {
+                if let Ok(Some(row)) = target.closest(".plate-rec-row") {
+                    row.remove();
+                }
+                return Ok(());
+            }
             "addDispatch" => {
                 let mut s = self.s.clone();
                 add_dispatch(&mut s)?;
@@ -988,14 +1029,48 @@ impl App {
             return Ok(());
         }
         if name == "plateChoice" {
-            set_value("[name=dispatchPlate]", &input("plateChoice"));
+            let chosen = input("plateChoice");
+            set_value("[name=dispatchPlate]", &chosen);
+            if !chosen.is_empty() {
+                if let Some(cb) = find("[name=dispatchPlatePending]")
+                    .and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok())
+                {
+                    cb.set_checked(false);
+                }
+            }
         } else if name == "dispatchPlate" {
             set_value("[name=plateChoice]", "");
+            if !input("dispatchPlate").is_empty() {
+                if let Some(cb) = find("[name=dispatchPlatePending]")
+                    .and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok())
+                {
+                    cb.set_checked(false);
+                }
+            }
+        } else if name == "dispatchPlatePending" {
+            if find("[name=dispatchPlatePending]")
+                .and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok())
+                .is_some_and(|el| el.checked())
+            {
+                set_value("[name=dispatchPlate]", "");
+                set_value("[name=plateChoice]", "");
+            }
         } else if name == "vehicle" && self.page == 1 {
             html(
                 "#plateFields",
                 &self.plate_fields(truck_by_id(&self.s, &input("vehicle"))),
             );
+        }
+        if name == "jumpDispatch" && change {
+            if let Ok(idx) = input("jumpDispatch").parse::<usize>() {
+                let mut s = self.s.clone();
+                switch_dispatch(&mut s, idx)?;
+                let next = valid(s)?;
+                let keep_page = self.page;
+                self.show_dispatch(next, keep_page, self.dirty);
+                self.render();
+            }
+            return Ok(());
         }
         if name == "quickTruck" {
             if change {
@@ -1032,7 +1107,10 @@ impl App {
                 find("[data-stock][aria-invalid=true]").is_none(),
                 "先に保有総数を修正してください",
             )?;
-            self.sort = input("sort");
+            let s_val = input("sort");
+            if !s_val.is_empty() {
+                self.sort = s_val;
+            }
             html("#sheet", &self.sheet(&val("#filter")))
         }
         Ok(())

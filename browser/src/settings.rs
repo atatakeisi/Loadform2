@@ -1,7 +1,12 @@
 use super::*;
 pub const AXES: &str = include_str!("axes.html");
 fn truck_label(v: &V) -> String {
-    format!("{} ｜ {} ｜ {}", plate(v), t(&v["name"]), t(&v["id"]))
+    format!(
+        "{} ｜ {} ｜ {}",
+        plate(v),
+        truck_display_name(v),
+        t(&v["id"])
+    )
 }
 pub fn plate(v: &V) -> &str {
     let p = registered(v).next().unwrap_or("");
@@ -30,12 +35,17 @@ impl App {
     pub fn plate_fields(&self, v: &V) -> String {
         let s = &self.s;
         let active = id(&s["active_dispatch"]);
-        let value = if v["id"] == s["vehicle"] {
+        let pending = s["dispatches"]
+            .get(active)
+            .is_some_and(|d| d["plate_pending"] == true);
+        let value = if pending {
+            ""
+        } else if v["id"] == s["vehicle"] {
             active_plate(s)
         } else {
             free_plate(s, v, active)
         };
-        let mut choices = vec![(String::new(), "手入力・傭車".into())];
+        let mut choices = vec![(String::new(), "手入力・レンタカー・車番未定".into())];
         choices.extend(registered(v).map(|p| (p.to_owned(), p.to_owned())));
         let count = 1 + arr(&s["dispatches"])
             .iter()
@@ -48,7 +58,8 @@ impl App {
         } else {
             String::new()
         };
-        format!("{}<label>当日車番（手入力可）<input name='dispatchPlate' maxlength='40' value='{}' placeholder='例：品川 100 あ 10-01'>{warning}</label>",
+        let pending_checked = if pending { "checked" } else { "" };
+        format!("{}<label>当日車番（手入力可・空欄は車番未定）<input name='dispatchPlate' maxlength='40' value='{}' placeholder='例：品川 400 あ 11-11'>{warning}</label><label class='inline-check'><input type='checkbox' name='dispatchPlatePending' {pending_checked}> 車番未定のまま計画する（後から割り当て可）</label>",
             label("登録車番から選択", options("plateChoice",value,choices)),esc(value))
     }
     pub fn picker(&self) -> String {
@@ -70,7 +81,7 @@ impl App {
             }
         }
         format!(
-            "<label class='vehicle-picker'><span>トラック・搬入口</span>{}</label>",
+            "<label class='vehicle-picker'><span>車両・搬入口</span>{}</label>",
             options(
                 "quickTruck",
                 &format!("{}:{}", t(&self.s["vehicle"]), t(&self.s["entry"])),
@@ -87,7 +98,7 @@ impl App {
             "[name=quickTruck]",
             &format!("{}:{}", t(&self.s["vehicle"]), t(&self.s["entry"])),
         );
-        modal("トラックを選択",format!("{}<div id='truckPreview'></div><p>車両・搬入口の変更で先積みを解除し再計算します。</p>",label("車番・車両名・ID",self.vehicle_select("switchTruck",key))),btn("useTruck","この車両で再計算","primary"));
+        modal("車両（トラック・バン）を選択",format!("{}<div id='truckPreview'></div><p>車両・搬入口の変更で先積みを解除し再計算します。</p>",label("車番・車両名・車種・ID",self.vehicle_select("switchTruck",key))),btn("useTruck","この車両で再計算","primary"));
         self.switch_info(entry)
     }
     pub fn switch_info(&self, entry: &str) {
@@ -133,11 +144,14 @@ impl App {
         let s = &self.s;
         let active_idx = id(&s["active_dispatch"]);
         let dispatches = arr(&s["dispatches"]);
-        let cur_label = dispatches
-            .get(active_idx)
+        let cur_d = dispatches.get(active_idx);
+        let cur_label = cur_d
             .map(|d| txt(&d["label"]))
             .filter(|l| !l.is_empty())
             .unwrap_or_else(|| format!("{}号車", active_idx + 1));
+        let cur_role = cur_d.map(|d| txt(&d["role"])).unwrap_or_default();
+        let cur_zone_note = cur_d.map(|d| txt(&d["zone_note"])).unwrap_or_default();
+        let cur_assignee = cur_d.map(|d| txt(&d["assignee"])).unwrap_or_default();
         let mut dispatch_tabs = String::new();
         for (idx, d) in dispatches.iter().enumerate() {
             let lbl = if t(&d["label"]).is_empty() {
@@ -146,26 +160,67 @@ impl App {
                 txt(&d["label"])
             };
             let mark = if idx == active_idx { "● " } else { "○ " };
-            dispatch_tabs += &btn(
-                &format!("selectDispatch:{idx}"),
-                &format!("{mark}{}（{}）", esc(&lbl), esc(dispatch_plate(s, d))),
-                if idx == active_idx {
-                    "dispatch-btn on"
-                } else {
-                    "dispatch-btn"
-                },
+            let (stroke, fill) = venue::truck_color(idx);
+            dispatch_tabs += &format!(
+                "<button type='button' data-do='selectDispatch:{idx}' aria-pressed='{}' class='dispatch-btn {}' style='--truck:{stroke};--tint:{fill}'>{mark}{}（{}）</button>",
+                idx == active_idx,
+                if idx == active_idx { "on" } else { "" },
+                esc(&lbl),
+                esc(dispatch_plate_display(s, d))
             );
         }
+        let move_up_btn = if active_idx > 0 {
+            b(&format!("dispatchUp:{active_idx}"), "← 号車順を前へ")
+        } else {
+            "<button type='button' disabled>← 号車順を前へ</button>".into()
+        };
+        let move_down_btn = if active_idx + 1 < dispatches.len() {
+            b(&format!("dispatchDown:{active_idx}"), "号車順を後ろへ →")
+        } else {
+            "<button type='button' disabled>号車順を後ろへ →</button>".into()
+        };
         let remove_btn = if dispatches.len() > 1 {
             b("removeDispatch", "この号車を削除")
         } else {
             String::new()
         };
+        let promote_btn = if truck(s)["temp_vehicle"] == true
+            && arr(&self.inventory["trucks"])
+                .iter()
+                .all(|t0| t0["id"] != truck(s)["id"])
+        {
+            b(&format!("promoteRental:{active_idx}"), "この一時車両を元表へ登録")
+        } else {
+            String::new()
+        };
+        let add_disabled = dispatches.len() >= MAX_DISPATCHES;
+        let add_btn = if add_disabled {
+            "<button type='button' disabled>上限10台に到達</button>".into()
+        } else {
+            b("addDispatch", "＋ 号車を追加")
+        };
+        let pending_btn = if add_disabled {
+            String::new()
+        } else {
+            b("openPendingModal", "＋ 車番未定の号車")
+        };
+        let rental_btn = if add_disabled {
+            String::new()
+        } else {
+            b("openRentalModal", "＋ レンタカー一時追加")
+        };
+        let issued_change_note = if !self.relay.token.is_empty() {
+            "<p class='edition-draft-note' style='margin-top:8px'>発行済み案件です。車番未定の確定・車番変更・号車順変更は、改訂版としてスタッフへ届きます。</p>"
+        } else {
+            "<p class='hint-box' style='margin-top:8px'>号車順の入れ替え（前へ／後ろへ）では車番や積荷は変わりません。車番変更とは別操作です。1案件の上限は最大 10 台です。</p>"
+        };
         let mut out = format!(
-            "<section class='pad'><div class='bar'><h2>配車（トラック号車の管理 · 全 {} 台）</h2><div class='tools'>{}{remove_btn}</div></div><div class='dispatch-buttons' style='margin-top:10px'>{dispatch_tabs}</div><div class='form' style='margin-top:10px'>{}</div></section><section class='pad'><div class='bar'><h2>案件・条件（{} を編集中）</h2><div class='tools'>{}{}{}{}</div></div><div class='form'>",
+            "<section class='pad'><div class='bar'><h2>配車（案件で使う号車の管理 · 全 {} / 最大 10 台）</h2><div class='tools'>{add_btn}{pending_btn}{rental_btn}{move_up_btn}{move_down_btn}{promote_btn}{remove_btn}</div></div><div class='dispatch-buttons' style='margin-top:10px'>{dispatch_tabs}</div>{issued_change_note}<div class='form' style='margin-top:10px'>{}{}{}{}</div></section><section class='pad'><div class='bar'><h2>案件・条件（{} を編集中）</h2><div class='tools'>{}{}{}{}</div></div><div class='form'>",
             dispatches.len(),
-            b("addDispatch", "＋ 号車を追加"),
-            label("この号車の表示名（例：1号車 PA）", field("dispatchLabel", &cur_label, "text")),
+            label("号車表示名（例：1号車）", field("dispatchLabel", &cur_label, "text")),
+            label("役割（例：PA・メイン、照明）", field("dispatchRole", &cur_role, "text")),
+            label("担当設置場所（例：ステージ下手）", field("dispatchZoneNote", &cur_zone_note, "text")),
+            label("担当者（任意）", field("dispatchAssignee", &cur_assignee, "text")),
             esc(&cur_label),
             b("new", "新規"),
             b("duplicate", "案件複製"),
@@ -297,11 +352,15 @@ impl App {
         text(
             "#entryInfo",
             if entry == "後方" {
-                "後方開口から前方へ積みます"
+                "後方開口（バックドア）から前方へ積みます"
             } else if side(v, &entry).is_some() {
-                "ウイング開口の反対側へ積みます"
+                if is_van_like(v) {
+                    "側面スライドドアから反対側へ積みます"
+                } else {
+                    "ウイング／側面開口の反対側へ積みます"
+                }
             } else {
-                "選択した開口を先に登録してください"
+                "選択した開口を先に車両詳細で登録してください"
             },
         );
         text(
@@ -403,13 +462,39 @@ impl App {
         let mut s = self.s.clone();
         let active_idx = id(&s["active_dispatch"]);
         let new_label = input("dispatchLabel");
+        let new_plate = input("dispatchPlate");
+        let pending_checked = find("[name=dispatchPlatePending]")
+            .and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok())
+            .is_some_and(|el| el.checked());
         if let Some(slot) = s["dispatches"].get_mut(active_idx) {
-            slot["plate"] = json!(input("dispatchPlate"));
+            if pending_checked || new_plate.trim().is_empty() {
+                slot["plate"] = json!("");
+                slot["plate_pending"] = json!(true);
+            } else {
+                slot["plate"] = json!(new_plate.trim());
+                if let Some(obj) = slot.as_object_mut() {
+                    obj.remove("plate_pending");
+                }
+            }
             slot["label"] = json!(if new_label.is_empty() {
                 format!("{}号車", active_idx + 1)
             } else {
                 new_label
             });
+            for (in_name, key) in [
+                ("dispatchRole", "role"),
+                ("dispatchZoneNote", "zone_note"),
+                ("dispatchAssignee", "assignee"),
+            ] {
+                let val = input(in_name);
+                if val.is_empty() {
+                    if let Some(obj) = slot.as_object_mut() {
+                        obj.remove(key);
+                    }
+                } else {
+                    slot[key] = json!(val);
+                }
+            }
         }
         for k in [
             "team", "leader", "name", "venue", "address", "date", "time", "vehicle", "entry",
@@ -533,6 +618,245 @@ impl App {
             }
         }
         self.modified = false;
+        Ok(())
+    }
+
+    pub fn open_pending_dispatch_modal(&self) -> R {
+        self.require_editor()?;
+        need(
+            arr(&self.s["dispatches"]).len() < MAX_DISPATCHES,
+            "1案件の上限（10台）に達しています",
+        )?;
+        let truck_opts = arr(&self.s["trucks"]).iter().map(|v| {
+            (
+                txt(&v["id"]),
+                format!(
+                    "{}（{}×{}×{} mm・最大 {} kg）",
+                    truck_display_name(v),
+                    v["w"],
+                    v["d"],
+                    v["h"],
+                    kg(n(&v["max"]))
+                ),
+            )
+        });
+        let first_id = arr(&self.s["trucks"])
+            .first()
+            .map(|v| txt(&v["id"]))
+            .unwrap_or_default();
+        let body = format!(
+            "<p>当日使う車番がまだ決まっていない号車を追加します。同じ車両の型を複数台追加でき、後から車番を割り当てられます。</p>\
+             <div class='form'>\
+               {}\
+               <label>役割（任意・例：楽器、照明）<input name='pendRole' maxlength='60' placeholder='例：楽器搬入'></label>\
+               <label>担当設置場所（任意）<input name='pendZone' maxlength='80' placeholder='例：ステージ下手'></label>\
+               <label>担当者（任意）<input name='pendAssignee' maxlength='60' placeholder='例：佐藤'></label>\
+             </div>\
+             <p class='hint-box' style='margin-top:10px'>※ 発行済み案件で後から車番を確定・変更した場合は、改訂版としてスタッフへ届きます。</p>",
+            label("車両の型", options("pendVehicle", &first_id, truck_opts))
+        );
+        modal(
+            "車番未定の号車を追加",
+            body,
+            b("close", "キャンセル") + &btn("commitPendingDispatch", "車番未定で号車を追加", "primary"),
+        );
+        Ok(())
+    }
+
+    pub fn commit_pending_dispatch(&mut self) -> R {
+        self.require_editor()?;
+        let vid = input("pendVehicle");
+        let role = input("pendRole");
+        let zone = input("pendZone");
+        let assignee = input("pendAssignee");
+        let mut s = self.s.clone();
+        let idx = add_pending_dispatch(&mut s, &vid, &role, &assignee, &zone)?;
+        let next = valid(s)?;
+        let keep_page = self.page;
+        close();
+        self.show_dispatch(next, keep_page, true);
+        self.render();
+        toast(&format!(
+            "{}号車（車番未定）を追加しました。車番が決まったら後から割り当てできます",
+            idx + 1
+        ));
+        Ok(())
+    }
+
+    pub fn open_rental_modal(&self, preset: Option<usize>) -> R {
+        self.require_editor()?;
+        need(
+            arr(&self.s["dispatches"]).len() < MAX_DISPATCHES,
+            "1案件の上限（10台）に達しています",
+        )?;
+        let base = preset.map(master::preset_truck).unwrap_or_else(|| {
+            let mut b = master::preset_truck(0);
+            b["name"] = json!("レンタカー ハイエース");
+            b
+        });
+        let preset_btns: String = master::PRESET_LABELS
+            .iter()
+            .enumerate()
+            .map(|(idx, lbl)| b(&format!("rentalPreset:{idx}"), lbl))
+            .collect();
+        let kind = vehicle_kind(&base);
+        let rear_door = t(&base["rear_door"]);
+        let body = format!(
+            "<p>元表にないレンタカーや応援車両を、この案件だけに追加できます。会社の元表へ登録するかも選べます。</p>\
+             <div class='preset-bar'><small>代表的な型から参考値を入れる：</small><div class='tools'>{preset_btns}</div></div>\
+             <div class='edition-draft-note' role='alert'><strong>⚠ 実車寸法は年式・架装・座席・内張りで変わります。必ず実測して修正してください。</strong></div>\
+             <div class='form' style='margin-top:10px'>\
+               {}\
+               <label>車両名<input name='rentName' maxlength='60' value='{}' placeholder='例：レンタカー ハイエース'></label>\
+               <label>当日車番（空欄なら車番未定）<input name='rentPlate' maxlength='40' placeholder='例：練馬 400 わ 12-34'></label>\
+               <label>荷室幅 mm<input name='rentW' type='number' value='{}'></label>\
+               <label>荷室長（奥行）mm<input name='rentD' type='number' value='{}'></label>\
+               <label>荷室高 mm<input name='rentH' type='number' value='{}'></label>\
+               <label>後部開口幅 mm<input name='rentDoor' type='number' value='{}'></label>\
+               <label>後部開口高 mm<input name='rentHigh' type='number' value='{}'></label>\
+               <label>開口左端 mm<input name='rentLeft' type='number' value='{}'></label>\
+               {}\
+               <label>床面の高さ mm（任意）<input name='rentFloorH' type='number' value='{}'></label>\
+               <label>最大積載量 kg<input name='rentMax' type='number' step='0.001' value='{}'></label>\
+               <label>役割（任意）<input name='rentRole' maxlength='60' placeholder='例：楽器補助'></label>\
+               <label>担当設置場所（任意）<input name='rentZone' maxlength='80' placeholder='例：ステージ'></label>\
+               <label>担当者（任意）<input name='rentAssignee' maxlength='60' placeholder='例：田中'></label>\
+             </div>\
+             <label class='inline-check' style='margin-top:10px'><input type='checkbox' name='rentAddCatalog'> この車両を会社の元表（下書き）にも登録する（未チェックならこの案件だけで使用）</label>",
+            label("車種区分", select("rentKind", kind, &VEHICLE_KINDS)),
+            e(&base["name"]),
+            base["w"],
+            base["d"],
+            base["h"],
+            base["door"],
+            base["high"],
+            base["left"],
+            label("後部ドアの開き方", select("rentRearDoor", rear_door, &REAR_DOORS)),
+            n(&base["floor_h"]),
+            kg(n(&base["max"])).replace(',', ""),
+        );
+        modal(
+            "レンタカー等の一時車両を追加",
+            body,
+            b("close", "キャンセル") + &btn("commitRentalDispatch", "この車両を案件に追加", "primary"),
+        );
+        Ok(())
+    }
+
+    pub fn commit_rental_dispatch(&mut self) -> R {
+        self.require_editor()?;
+        let name = input("rentName");
+        need(!name.trim().is_empty(), "車両名を入力してください")?;
+        let kind = input("rentKind");
+        let plate = input("rentPlate");
+        let w = int("rentW")?;
+        let d = int("rentD")?;
+        let h = int("rentH")?;
+        let door = int("rentDoor")?;
+        let high = int("rentHigh")?;
+        let left = int("rentLeft")?;
+        let floor_h = input("rentFloorH").parse::<i64>().unwrap_or(0);
+        let max_g = grams(&input("rentMax"))?;
+        let rear_door = input("rentRearDoor");
+        let role = input("rentRole");
+        let zone = input("rentZone");
+        let assignee = input("rentAssignee");
+        let also_catalog = find("[name=rentAddCatalog]")
+            .and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok())
+            .is_some_and(|el| el.checked());
+
+        let tid = format!("R{}", new_id().chars().take(7).collect::<String>());
+        let mut tr = json!({
+            "id": tid,
+            "name": name.trim(),
+            "type": "RENT",
+            "w": w,
+            "d": d,
+            "h": h,
+            "left": left,
+            "door": door,
+            "high": high,
+            "max": max_g,
+            "blocks": [],
+            "side": [],
+            "notes": "一時追加（レンタカー等）",
+            "revision": 1,
+            "evidence": "案件一時登録・要実測",
+            "verified": ""
+        });
+        if !kind.is_empty() && kind != "未設定" {
+            tr["vehicle_kind"] = json!(kind);
+        }
+        if !rear_door.is_empty() {
+            tr["rear_door"] = json!(rear_door);
+        }
+        if floor_h > 0 {
+            tr["floor_h"] = json!(floor_h);
+        }
+        let mut s = self.s.clone();
+        let idx = add_rental_dispatch(&mut s, tr.clone(), &plate, &role, &assignee, &zone)?;
+        let next = valid(s)?;
+        if also_catalog {
+            self.append_truck_to_catalog(tr, &plate)?;
+        }
+        let keep_page = self.page;
+        close();
+        self.show_dispatch(next, keep_page, true);
+        self.render();
+        toast(&format!(
+            "{}号車として「{}」を案件に追加しました{}",
+            idx + 1,
+            name.trim(),
+            if also_catalog {
+                "（元表の下書きにも追加しました。「① 元表管理」で確定保存してください）"
+            } else {
+                "（この案件のみ・元表には未登録）"
+            }
+        ));
+        Ok(())
+    }
+
+    fn append_truck_to_catalog(&mut self, mut tr: V, plate: &str) -> R {
+        need(
+            arr(&self.inventory["trucks"]).len() < MAX_TRUCK_TYPES,
+            "元表の車両は最大300種類までです",
+        )?;
+        if self.catalog_locked() {
+            self.revising_catalog = true;
+            self.inventory = self.confirmed_catalog.clone().unwrap();
+        }
+        tr.as_object_mut().unwrap().remove("temp_vehicle");
+        tr["plate"] = json!(plate.trim());
+        tr["plates"] = if plate.trim().is_empty() {
+            json!([])
+        } else {
+            json!([plate.trim()])
+        };
+        tr["fleet_count"] = json!(1);
+        if arr(&self.inventory["trucks"])
+            .iter()
+            .all(|x| x["id"] != tr["id"])
+        {
+            self.inventory["trucks"].as_array_mut().unwrap().push(tr);
+            self.inventory_edited = true;
+        }
+        Ok(())
+    }
+
+    pub fn promote_rental_to_catalog(&mut self, dispatch_idx: usize) -> R {
+        self.require_editor()?;
+        let d = self.s["dispatches"]
+            .get(dispatch_idx)
+            .ok_or("号車が見つかりません")?;
+        let tr = truck_by_id(&self.s, t(&d["vehicle"])).clone();
+        need(!tr.is_null(), "車両が見つかりません")?;
+        let plate = dispatch_plate(&self.s, d).to_owned();
+        self.append_truck_to_catalog(tr.clone(), &plate)?;
+        self.render();
+        toast(&format!(
+            "「{}」を元表の下書きに追加しました。「① 元表管理」から確定保存できます",
+            t(&tr["name"])
+        ));
         Ok(())
     }
 }

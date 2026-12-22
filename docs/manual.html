@@ -588,13 +588,14 @@ footer {
       <div class="hero-kicker-links">
         <a href="#day-flow">現場の一日</a>
         <a href="#catalog-guide">機材・車両の登録</a>
+        <a href="#vehicle-guide">バン対応・台数上限</a>
         <a href="#mac-app">Macアプリ</a>
         <a href="guide.html#terms">利用条件・免責事項 ↗</a>
       </div>
     </div>
     <h1>Macがなくても、指揮者はWebで始められます</h1>
     <p class="hero-lead">
-      PC でも iPad でも、ブラウザだけで「会社で持っている機材と車両の一覧（元表）」の登録、案件の作成、3D 積載確認、スタッフへ指示を送る（発行する）操作まで進められます。
+      PC でも iPad でも、ブラウザだけで「会社で持っている機材と車両（トラック・バン・軽バン・レンタカー）の一覧（元表）」の登録、案件の作成、3D 積載確認、スタッフへ指示を送る（発行する）操作まで進められます。
     </p>
     <div class="hero-actions">
       <a class="cta-primary" href="https://atatakeisi.github.io/Loadform2/?sample=1" target="_blank" rel="noopener">まず見本で試す →</a>
@@ -866,7 +867,7 @@ footer {
       この「① 元表管理」の保有総数には <b>18</b> を入力します。次に「② フェス・機材選出」で必要数に <b>6</b> を入れると、在庫残は <b>12 点</b> と計算されます。</p>
     <ol>
       <li><strong>保有総数を入力する：</strong>初回は架空の見本が入っています。各機材の保有数を 0〜100000 の整数で入力します。寸法・重量・標準設置場所を変えるときは「詳細」または「新規登録」を使います。</li>
-      <li><strong>トラックと登録車番を確認する：</strong>「トラック・車番」へ切り替え、「詳細」で保管台数・登録車番（1 行に 1 台）・荷室寸法・開口・最大積載量を確認します。</li>
+      <li><strong>車両（トラック・バン）と登録車番を確認する：</strong>「車両（トラック・バン）・車番」へ切り替え、「＋ 車両を新規登録」または「詳細」で車種区分・保管台数・登録車番（1 行に 1 台）・荷室寸法・開口・障害物・最大積載量を確認します。</li>
       <li><strong>確定保存して格納する：</strong><span class="btn-chip">データを確定保存して格納</span> を押し、版・件数・保存先を確認して確定します。上部に「第1版・格納済み（閲覧専用）」と表示されたら完了です。</li>
       <li><strong>あとから保有数を変えるとき：</strong>右上の <span class="btn-chip">変更する・新版を作る</span> を押して修正し、再び確定保存すると第 2 版になります。既存の案件には自動反映されません（必要なときだけ「現在の案件へ取り込む」を使います）。</li>
       <li><strong>PC と iPad を切り替えるとき（元表の大元移動）：</strong>元表はこの端末内にだけ保存され、<strong>引き継ぎコードでは移りません</strong>。元表画面の上部に表示されている端末名・版・更新日時を確認し、<span class="btn-chip">元表を別の端末へ移す</span> でファイル保存 → 受け側で <span class="btn-chip">別の端末の元表を受け取る</span> を押します。現在の元表と受け取る元表を見比べてから新しい版として格納でき、両方で別々に変更されていた場合は自動で混ぜずに止まり、機材ごとに採用する側を選べます。</li>
@@ -874,6 +875,88 @@ footer {
     <div class="catalog-shots">
       <figure><a href="catalog-edit-052.png" target="_blank" rel="noopener"><img src="catalog-edit-052.png" width="1360" height="880" alt="編集中の元表。機材一覧の緑色の列にアンプの保有総数18点を入力した例"></a><figcaption>編集中：緑の列に保有総数を直接入力できます（クリックで拡大 ↗）</figcaption></figure>
       <figure><a href="catalog-saved-052.png" target="_blank" rel="noopener"><img src="catalog-saved-052.png" width="1360" height="880" alt="第1版の格納後。同じ列に18点と表示され、右上に変更する・新版を作るボタンがある例"></a><figcaption>確定後：閲覧専用になり、右上のボタンから新版を作れます（クリックで拡大 ↗）</figcaption></figure>
+    </div>
+  </section>
+
+  <!-- VEHICLE (VAN & TRUCK) GUIDE + MEASUREMENT DIAGRAM + LIMITS -->
+  <section class="sec" id="vehicle-guide">
+    <div class="sec-head">
+      <h2>トラックだけでなくバン・軽バン・レンタカーにも対応</h2>
+      <span class="sec-lead">ハイエース・キャラバン・ワゴン・軽バン・ボックス車・ウイング車・平ボディ・レンタカーを迷わず管理できます。</span>
+    </div>
+
+    <h3 style="margin:0 0 8px;font-size:15.5px">1. 車両は「3 つの層」で分けて考えます</h3>
+    <div class="info-grid" style="margin-top:0">
+      <table>
+        <thead><tr><th>層</th><th>例</th><th>ここで管理するもの</th></tr></thead>
+        <tbody>
+          <tr><td><strong>① 車両の型</strong></td><td>ハイエース標準、軽バン、2tボックス</td><td>車種区分、荷室寸法、後部・側面開口、最大積載量、タイヤハウスや座席などの障害物</td></tr>
+          <tr><td><strong>② 実車の車番</strong></td><td>品川 400 あ 11-11、品川 400 あ 22-22</td><td>同じ型に対して車番違いで複数台を登録（自社／レンタル・保管場所・メモ）</td></tr>
+          <tr><td><strong>③ 案件で使う号車</strong></td><td>1号車（PA）、2号車（楽器）</td><td>案件での順番、役割、担当設置場所、搬入出口、担当者、当日車番（車番未定も可）</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="margin:8px 0 14px;font-size:13px;color:var(--muted)">※ <strong>車番変更</strong>（代車への差し替え等）と<strong>号車順変更</strong>（1号車と2号車の入れ替え）は別操作です。号車順を変えても車番や積荷は変わりません。発行済み案件での変更はいずれも改訂版としてスタッフへ届きます。</p>
+
+    <h3 style="margin:12px 0 8px;font-size:15.5px">2. ハイエースなどのバンを登録する手順（6 ステップ）</h3>
+    <ol style="margin:0 0 10px;padding-left:1.5em;font-size:13.5px">
+      <li><strong>車種区分を選ぶ：</strong>「バン」「ワゴン」「軽バン」「ボックス車」「ウイング車」「平ボディ」「その他」から選びます（車種区分は見た目と案内のためであり、積載計算には寸法・開口・障害物・最大積載量を使います）。</li>
+      <li><strong>車両の型名を入れる：</strong>例「ハイエース標準ボディ」（内部 ID は自動採番されるため意識不要です）。</li>
+      <li><strong>寸法・開口・積載量を入れる：</strong>代表的な型（ハイエース標準／ロング、キャラバン、軽バン、2t／4t等）から参考値を 1 クリックで入れられます。<strong>ただし実車寸法は年式・架装・座席・内張りで変わるため、メーカー公称値を確定値にせず必ず実測してください。</strong></li>
+      <li><strong>実車の車番を入れる：</strong>同じ型を車番違いで複数台登録できます（1 行に 1 台）。所有区分や保管場所も任意で記録できます。</li>
+      <li><strong>側面スライドドア・障害物を足す：</strong>左右スライドドアの開口寸法と、タイヤハウス・座席・棚・仕切り（名称・種類・位置・幅・奥行・高さ・上載せ可否・座席可倒）を入れます。高さが分からない障害物は安全側（天井まで干渉）として判定します。</li>
+      <li><strong>確認図で照合する：</strong>荷室の上面図と後部開口図で寸法・障害物位置を確認し、「元表の下書きに反映」→「データを確定保存して格納」を押します。</li>
+    </ol>
+
+    <div class="diagram-box" style="margin:10px 0 14px">
+      <svg viewBox="0 0 760 225" role="img" aria-label="バン・トラックの荷室寸法、後部開口、タイヤハウス間幅、床面高の測り方図解">
+        <rect x="20" y="30" width="330" height="156" rx="10" fill="#eef4ff" stroke="#1d4ed8" stroke-width="2"/>
+        <text x="185" y="20" text-anchor="middle" fill="#13233e" font-size="13" font-weight="800">上から見た図（荷室長・幅・タイヤハウス間幅）</text>
+        <rect x="20" y="122" width="42" height="50" fill="#8a5a10" opacity="0.78"/>
+        <rect x="308" y="122" width="42" height="50" fill="#8a5a10" opacity="0.78"/>
+        <text x="185" y="54" text-anchor="middle" fill="#1d4ed8" font-size="12" font-weight="700">← 荷室幅（内張り間の有効幅）→</text>
+        <line x1="28" y1="62" x2="342" y2="62" stroke="#1d4ed8" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <text x="185" y="150" text-anchor="middle" fill="#8a5a10" font-size="12" font-weight="700">← タイヤハウス間幅（実測）→</text>
+        <line x1="65" y1="158" x2="305" y2="158" stroke="#8a5a10" stroke-width="1.8"/>
+        <line x1="20" y1="80" x2="20" y2="116" stroke="#14532d" stroke-width="6"/>
+        <text x="30" y="102" fill="#14532d" font-size="11" font-weight="700">側面スライドドア（前端からの位置・幅）</text>
+        <text x="185" y="206" text-anchor="middle" fill="#14532d" font-size="12" font-weight="700">前（座席側）→ 後（バックドア側）＝ 荷室長（奥行）</text>
+
+        <rect x="406" y="30" width="330" height="156" rx="10" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+        <text x="571" y="20" text-anchor="middle" fill="#13233e" font-size="13" font-weight="800">後ろから見た図（後部開口幅・高・床面高）</text>
+        <rect x="436" y="50" width="270" height="122" fill="#dbeafe" stroke="#2256cf" stroke-width="2"/>
+        <text x="571" y="88" text-anchor="middle" fill="#1d4ed8" font-size="12" font-weight="700">← 後部開口幅（ゴム枠の内側）→</text>
+        <text x="571" y="118" text-anchor="middle" fill="#1d4ed8" font-size="12" font-weight="700">↕ 後部開口高（床〜上枠）</text>
+        <text x="571" y="148" text-anchor="middle" fill="#475569" font-size="11">※ 荷室高は天井の最も低い有効高を実測</text>
+        <line x1="406" y1="198" x2="736" y2="198" stroke="#64748b" stroke-width="2"/>
+        <text x="571" y="214" text-anchor="middle" fill="#475569" font-size="11.5" font-weight="700">地面〜荷室床面 ＝ 床面の高さ（積卸し目安）</text>
+      </svg>
+    </div>
+
+    <h3 style="margin:12px 0 8px;font-size:15.5px">3. レンタカー・車番未定の扱いと台数上限</h3>
+    <div class="info-grid">
+      <div>
+        <table>
+          <thead><tr><th>項目</th><th>上限</th><th>理由と実用上の目安</th></tr></thead>
+          <tbody>
+            <tr><td><strong>車両の型（種類数）</strong></td><td>最大 <strong>300 種類</strong></td><td>元表検索・車種区分絞り込み対応。10 種類以上は検索機能をご利用ください。</td></tr>
+            <tr><td><strong>1 種類あたりの登録車番</strong></td><td>最大 <strong>100 台</strong></td><td>保管台数 1〜100 台・各車番 40 文字以内。重複車番は登録不可。</td></tr>
+            <tr><td><strong>元表全体の登録車番総数</strong></td><td><strong>直接上限なし</strong><br>（元表 8 MB まで）</td><td>理論最大 30,000 台（容量約 0.8 MB）。30 台以上は車種絞り込み・車番検索を推奨。</td></tr>
+            <tr><td><strong>1 案件で使う台数（号車）</strong></td><td>最大 <strong>10 台</strong></td><td>1〜10 号車すべて固有色。1〜6 台は一覧性最適、7〜10 台は担当号車切替・役割記入を推奨。上限到達時は入力時点で理由を表示して停止。</td></tr>
+            <tr><td><strong>1 台の積載点数／障害物</strong></td><td>機材 <strong>300 点</strong><br>障害物 <strong>100 件</strong></td><td>積載計算・3D 表示を実用速度（1 秒未満）に保つため。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <table>
+          <thead><tr><th>現場でよくある場面</th><th>操作方法</th></tr></thead>
+          <tbody>
+            <tr><td><strong>車番がまだ決まっていない</strong></td><td>車両選択または「案件・条件」で <span class="btn-chip">＋ 車番未定の号車を追加</span> を押します。計画と 3D 検証を進め、スタッフへ発行する前に実車の車番を確定してください。</td></tr>
+            <tr><td><strong>レンタカーを今回だけ使う</strong></td><td><span class="btn-chip">＋ レンタカー等の一時車両を追加</span> から追加できます。「この車両を会社の元表にも登録する」にチェックを入れなければ、元表を汚さずこの案件だけで使えます（後から「元表へ登録」も可能）。</td></tr>
+            <tr><td><strong>旧データ・旧版との互換性</strong></td><td>既存のトラック登録は「未設定」のまま自動で開けます（勝手にバン等へ分類しません）。新版で書き出した元表ファイルを旧版（v0.5.3 等）で開いた場合は、追加項目のみ無視され障害物は安全側（天井まで干渉）として読み込まれます。</td></tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </section>
 

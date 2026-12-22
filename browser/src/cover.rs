@@ -77,10 +77,66 @@ impl App {
                 "○"
             };
             let zones = dispatch_zones(s, d);
-            let zone_line = if zones.is_empty() {
+            let zone_note = t(&d["zone_note"]).trim();
+            let zone_combined = match (zone_note.is_empty(), zones.is_empty()) {
+                (true, true) => String::new(),
+                (false, true) => zone_note.to_owned(),
+                (true, false) => zones.join("・"),
+                (false, false) => format!("{zone_note}（{}）", zones.join("・")),
+            };
+            let zone_line = if zone_combined.is_empty() {
                 String::new()
             } else {
-                format!("<span>設置場所：{}</span>", esc(&zones.join("・")))
+                format!("<span>設置場所：{}</span>", esc(&zone_combined))
+            };
+            let role_tag = if t(&d["role"]).trim().is_empty() {
+                String::new()
+            } else {
+                format!(" <span class='pass'>{}</span>", e(&d["role"]))
+            };
+            let kind = vehicle_kind(v);
+            let kind_tag = if kind == "未設定" {
+                String::new()
+            } else {
+                format!(" <span class='pill'>{kind}</span>")
+            };
+            let assignee_line = if t(&d["assignee"]).trim().is_empty() {
+                String::new()
+            } else {
+                format!("<span>担当：{}</span>", e(&d["assignee"]))
+            };
+            let entry_txt = entry_label(v, t(&d["entry"]));
+            let mut notes = vec![];
+            if n(&v["floor_h"]) > 0 {
+                notes.push(format!("床面高 {} mm", v["floor_h"]));
+            }
+            let obs_cnt = arr(&v["blocks"]).len();
+            if obs_cnt > 0 {
+                let obs_names: Vec<String> = (0..obs_cnt)
+                    .map(|bi| {
+                        let (nm, kd, _, _, _) = obstacle_info(v, bi);
+                        if nm.is_empty() { kd } else { nm }
+                    })
+                    .take(3)
+                    .collect();
+                notes.push(format!("障害物：{obs_cnt}件（{}）", obs_names.join("・")));
+            }
+            if !t(&v["ceiling_note"]).trim().is_empty() {
+                notes.push(format!("天井/壁：{}", t(&v["ceiling_note"])));
+            }
+            if !t(&v["payload_note"]).trim().is_empty() {
+                notes.push(format!("積載注意：{}", t(&v["payload_note"])));
+            }
+            let van_note_line = if notes.is_empty() {
+                String::new()
+            } else {
+                format!("<small class='truck-door-note'>{}</small>", esc(&notes.join("｜")))
+            };
+            let plate_raw = dispatch_plate(s, d);
+            let plate_html = if plate_raw.is_empty() {
+                "<span class='plate-pending-tag'>車番未定（指揮者に確認）</span>".into()
+            } else {
+                format_plate_html(plate_raw)
             };
             let (stroke, fill) = venue::truck_color(idx);
             let changed = self.staff_session()
@@ -93,15 +149,16 @@ impl App {
             truck_cards += &format!(
                 "<button type='button' data-do='openDispatch:{idx}' aria-pressed='{}' style='--truck:{stroke};--tint:{fill}' class='cover-tier tier-truck {}'>\
                   <div class='tier-truck-head'>\
-                    <div class='tier-label'><span class='tier-no'>{}</span>{} {current_mark} {changed_tag}</div>\
+                    <div class='tier-label'><span class='tier-no'>{}</span>{}{role_tag} {current_mark} {changed_tag}</div>\
                     <span class='truck-jump'>3D 積載画面を開く →</span>\
                   </div>\
                   <div class='tier-truck-body'>\
-                    <div class='plate-super'>{}</div>\
+                    <div class='plate-super'>{plate_html}</div>\
                     <div class='tier-truck-meta'>\
-                      <b>{}</b>\
-                      {zone_line}\
-                      <span>{}搬入出 · {count} 点 · {} / {} kg</span>\
+                      <b>{}</b>{kind_tag}\
+                      {zone_line}{assignee_line}\
+                      <span><strong>{}から搬入出</strong> · {count} 点 · 積載 {} / 最大 {} kg</span>\
+                      {van_note_line}\
                       <div>{badge}</div>\
                     </div>\
                   </div>\
@@ -110,9 +167,8 @@ impl App {
                 if changed { "changed-truck" } else { "" },
                 idx + 1,
                 esc(&label),
-                format_plate_html(dispatch_plate(s, d)),
                 e(&v["name"]),
-                e(&d["entry"]),
+                esc(&entry_txt),
                 kg(mass),
                 kg(max_mass)
             );
@@ -145,7 +201,7 @@ impl App {
                   </div>\
                 </div>\
                 <div class='cover-trucks-group'>\
-                  <div class='tier-label' style='color:#146346;margin-bottom:8px;'><span class='tier-no' style='background:#146346;'>5</span>運搬用トラック車番（全 {} 台 · 各カードをタップして 3D 積載画面へ）</div>\
+                  <div class='tier-label' style='color:#146346;margin-bottom:8px;'><span class='tier-no' style='background:#146346;'>5</span>運搬用車両（トラック・バン）車番（全 {} 台 · 各カードをタップして 3D 積載画面へ）</div>\
                   <div class='cover-trucks-list'>{truck_cards}</div>\
                 </div>\
                 <div class='cover-tier tier-team'>\
@@ -180,7 +236,7 @@ impl App {
                     "<div class='cover-master-links'><span>マスター操作：</span>{}{}{}{}</div>",
                     b("returnTrip", "↩ 撤収便（帰り）を作成"),
                     btn("page:1", "案件・条件（入力・号車管理）", "link"),
-                    btn("page:3", "車両マスター", "link"),
+                    btn("page:3", "車両（トラック・バン）元表", "link"),
                     btn("page:5", "保存・履歴", "link")
                 )
             }

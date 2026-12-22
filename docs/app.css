@@ -2253,6 +2253,145 @@ body[data-role=field] header nav button.on,body[data-role=staff] header nav butt
   border-left: 5px solid #dc7800 !important;
   background: #fff7e6 !important;
 }
+.limits-strip {
+  padding: 10px 16px;
+  background: #f5f8fd;
+  border-bottom: 1px solid #d7e2f0;
+  font-size: 13px;
+  color: #1d3557;
+}
+.vehicle-wizard {
+  display: grid;
+  gap: 14px;
+}
+.vw-step {
+  padding: 12px 14px;
+  border: 1px solid #d5e0ee;
+  border-radius: 10px;
+  background: #fbfdff;
+}
+.vw-step h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  color: #13233e;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.vw-num {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #14532d;
+  color: white;
+  font-size: 12.5px;
+  font-weight: 800;
+  flex: none;
+}
+.preset-bar {
+  margin-bottom: 8px;
+}
+.preset-bar .tools {
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.measure-guide {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid #cddbee;
+  border-radius: 8px;
+  background: white;
+}
+.measure-guide summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #1844ad;
+}
+.advanced-fields {
+  padding: 10px 12px;
+  border: 1px dashed #c4d0e0;
+  border-radius: 8px;
+  background: #f8fafd;
+}
+.advanced-fields summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #465872;
+}
+.dispatch-order-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid #cddbee;
+  border-radius: 10px;
+  background: #f6f9fe;
+}
+.dispatch-order-box > small {
+  display: block;
+  color: #465872;
+  margin: 2px 0 8px;
+}
+.dispatch-order-row {
+  padding: 7px 8px;
+  border-top: 1px solid #e2e9f4;
+  flex-wrap: wrap;
+}
+.inline-check {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+.inline-check input[type=checkbox] {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.plate-pending-tag {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #fff0ce;
+  color: #783900;
+  border: 1.5px solid #dc7800;
+  font-size: 16px;
+  font-weight: 800;
+}
+.truck-door-note {
+  display: block;
+  margin-top: 4px;
+  color: #364b68;
+  font-size: 12px;
+}
+.van-caution-strip {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #fff6e6;
+  border: 1px solid #e6be7d;
+  border-left: 5px solid #dc7800;
+  color: #6b3b00;
+  font-size: 13px;
+}
+.verify-matrix ul {
+  margin: 8px 0 0;
+  padding-left: 1.4em;
+  display: grid;
+  gap: 5px;
+}
+.dispatch-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+@media (max-width: 760px) {
+  .dispatch-order-row { flex-direction: column; align-items: flex-start; }
+  .limits-strip { font-size: 12px; padding: 8px 12px; }
+}
 .prep-key-note {
   margin: 12px 0 0;
   padding: 10px 14px;

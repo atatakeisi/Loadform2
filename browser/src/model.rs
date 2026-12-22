@@ -3,6 +3,86 @@ use std::collections::HashSet;
 pub type R<T = ()> = Result<T, String>;
 pub const NOTICE: &str = "試作・実運搬不可／参考シミュレーション";
 pub const SAMPLE: &str = include_str!("../../docs/sample.json");
+pub const MAX_DISPATCHES: usize = 10;
+pub const MAX_TRUCK_TYPES: usize = 300;
+pub const MAX_PLATES_PER_TYPE: usize = 100;
+pub const VEHICLE_KINDS: [&str; 8] = [
+    "未設定",
+    "バン",
+    "ワゴン",
+    "軽バン",
+    "ボックス車",
+    "ウイング車",
+    "平ボディ",
+    "その他",
+];
+pub const REAR_DOORS: [&str; 5] = ["", "跳ね上げ", "観音開き", "スライド", "その他"];
+pub const OBSTACLE_KINDS: [&str; 5] = ["タイヤハウス", "座席", "棚", "仕切り", "その他"];
+pub const OWNERSHIPS: [&str; 3] = ["自社", "レンタル", "その他"];
+
+pub fn vehicle_kind(tr: &V) -> &str {
+    let k = t(&tr["vehicle_kind"]).trim();
+    if k.is_empty() {
+        "未設定"
+    } else {
+        k
+    }
+}
+pub fn is_van_like(tr: &V) -> bool {
+    matches!(vehicle_kind(tr), "バン" | "ワゴン" | "軽バン")
+}
+pub fn entry_label(tr: &V, entry: &str) -> String {
+    match entry {
+        "後方" => {
+            let rd = t(&tr["rear_door"]).trim();
+            if rd.is_empty() {
+                "後方".into()
+            } else {
+                format!("後方（{rd}）")
+            }
+        }
+        "左側" => {
+            if is_van_like(tr) {
+                "左側スライドドア".into()
+            } else {
+                "左側（ウイング／側面）".into()
+            }
+        }
+        "右側" => {
+            if is_van_like(tr) {
+                "右側スライドドア".into()
+            } else {
+                "右側（ウイング／側面）".into()
+            }
+        }
+        other => other.into(),
+    }
+}
+pub fn obstacle_info(tr: &V, idx: usize) -> (String, String, Option<i64>, bool, bool) {
+    let m = arr(&tr["obstacle_meta"]).get(idx);
+    let name = m.map(|x| t(&x["name"]).trim()).unwrap_or("").to_owned();
+    let kind = m
+        .map(|x| t(&x["kind"]).trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("その他")
+        .to_owned();
+    let h = m
+        .and_then(|x| x.get("h"))
+        .and_then(V::as_i64)
+        .filter(|&v| v > 0);
+    let stackable = m.is_some_and(|x| x["stackable"] == true);
+    let foldable = m.is_some_and(|x| x["foldable"] == true);
+    (name, kind, h, stackable, foldable)
+}
+pub fn truck_display_name(tr: &V) -> String {
+    let name = t(&tr["name"]).trim();
+    let kind = vehicle_kind(tr);
+    if kind == "未設定" {
+        name.to_owned()
+    } else {
+        format!("{name}〔{kind}〕")
+    }
+}
 pub fn n(v: &V) -> i64 {
     v.as_i64().unwrap_or(0)
 }
@@ -225,6 +305,51 @@ pub fn master_ok(v: &V, is_truck: bool) -> R {
                 }),
             "保管台数は1〜100台、登録車番は100件まで、各40文字以内です",
         )?;
+        need(
+            v.get("vehicle_kind")
+                .is_none_or(|x| x.is_string() && (t(x).is_empty() || VEHICLE_KINDS.contains(&t(x))))
+                && v.get("rear_door")
+                    .is_none_or(|x| x.is_string() && REAR_DOORS.contains(&t(x)))
+                && v.get("floor_h").is_none_or(|x| range(x, 0, 3000))
+                && v.get("preset_used").is_none_or(V::is_boolean)
+                && v.get("temp_vehicle").is_none_or(V::is_boolean)
+                && ["ceiling_note", "dim_note", "payload_note"]
+                    .iter()
+                    .all(|k| v.get(*k).is_none_or(|x| x.is_string() && t(x).encode_utf16().count() <= 200)),
+            "車種区分・ドア形式・床面高・補足欄を確認してください",
+        )?;
+        if let Some(om) = v.get("obstacle_meta") {
+            need(
+                om.is_array()
+                    && arr(om).len() <= 100
+                    && arr(om).iter().all(|m| {
+                        m.is_object()
+                            && m.get("name").is_none_or(|x| x.is_string() && t(x).encode_utf16().count() <= 60)
+                            && m.get("kind").is_none_or(|x| x.is_string() && OBSTACLE_KINDS.contains(&t(x)))
+                            && m.get("h").is_none_or(|x| x.is_null() || range(x, 1, h))
+                            && m.get("stackable").is_none_or(V::is_boolean)
+                            && m.get("foldable").is_none_or(V::is_boolean)
+                    }),
+                "障害物の名称・種類・高さを確認してください",
+            )?;
+        }
+        if let Some(pr) = v.get("plate_records") {
+            need(
+                pr.is_array()
+                    && arr(pr).len() <= 100
+                    && arr(pr).iter().all(|r| {
+                        r.is_object()
+                            && r.get("plate").is_some_and(valid_plate)
+                            && r.get("ownership")
+                                .is_none_or(|x| x.is_string() && OWNERSHIPS.contains(&t(x)))
+                            && r.get("depot")
+                                .is_none_or(|x| x.is_string() && t(x).encode_utf16().count() <= 60)
+                            && r.get("note")
+                                .is_none_or(|x| x.is_string() && t(x).encode_utf16().count() <= 120)
+                    }),
+                "実車リスト（所有区分・保管場所・メモ）を確認してください",
+            )?;
+        }
         return need(
             range(&v["left"], 0, w)
                 && range(&v["door"], 1, w - n(&v["left"]))
@@ -332,6 +457,9 @@ pub fn registered(v: &V) -> impl Iterator<Item = &str> {
 pub fn dispatch_plate<'a>(s: &'a V, d: &'a V) -> &'a str {
     let p = t(&d["plate"]).trim();
     if p.is_empty() {
+        if d["plate_pending"] == true {
+            return "";
+        }
         let default = registered(truck_by_id(s, t(&d["vehicle"])))
             .next()
             .unwrap_or("");
@@ -343,6 +471,14 @@ pub fn dispatch_plate<'a>(s: &'a V, d: &'a V) -> &'a str {
         } else {
             default
         }
+    } else {
+        p
+    }
+}
+pub fn dispatch_plate_display<'a>(s: &'a V, d: &'a V) -> &'a str {
+    let p = dispatch_plate(s, d);
+    if p.is_empty() {
+        "車番未定"
     } else {
         p
     }
@@ -385,9 +521,10 @@ pub fn dispatch_from_top(s: &V, label: &str) -> V {
     for u in arr(&s["units"]) {
         qs.insert(txt(&u["id"]), u["q"].clone());
     }
-    json!({
+    let active_d = s["dispatches"].get(id(&s["active_dispatch"]));
+    let mut out = json!({
         "id": dispatch_id(s),
-        "plate": t(&s["dispatches"][id(&s["active_dispatch"])]["plate"]),
+        "plate": active_d.map(|d| t(&d["plate"])).unwrap_or(""),
         "label": label,
         "vehicle": s["vehicle"],
         "entry": s["entry"],
@@ -396,7 +533,15 @@ pub fn dispatch_from_top(s: &V, label: &str) -> V {
         "edges": s["edges"],
         "choices": s["choices"],
         "selected": s["selected"]
-    })
+    });
+    if let (Some(src), Some(dst)) = (active_d, out.as_object_mut()) {
+        for k in ["role", "zone_note", "assignee", "plate_pending", "temp_vehicle"] {
+            if let Some(val) = src.get(k) {
+                dst.insert(k.into(), val.clone());
+            }
+        }
+    }
+    out
 }
 pub fn sync_active_dispatch(s: &mut V) {
     let idx = id(&s["active_dispatch"]);
@@ -479,6 +624,159 @@ fn append_dispatch(s: &mut V) -> R<usize> {
     if let Some(list) = s["dispatches"].as_array_mut() {
         list.push(new_d);
     }
+    Ok(len)
+}
+pub fn move_dispatch(s: &mut V, from: usize, to: usize) -> R {
+    sync_active_dispatch(s);
+    let len = arr(&s["dispatches"]).len();
+    need(from < len && to < len, "号車番号を確認してください")?;
+    if from == to {
+        return Ok(());
+    }
+    let active_id = dispatch_id(s).to_owned();
+    if let Some(list) = s["dispatches"].as_array_mut() {
+        let item = list.remove(from);
+        list.insert(to, item);
+        for (idx, d) in list.iter_mut().enumerate() {
+            let lbl = t(&d["label"]).trim().to_owned();
+            if lbl.is_empty()
+                || (lbl.ends_with("号車")
+                    && lbl.trim_end_matches("号車").chars().all(|c| c.is_ascii_digit()))
+            {
+                d["label"] = json!(format!("{}号車", idx + 1));
+            }
+        }
+    }
+    let next_active = arr(&s["dispatches"])
+        .iter()
+        .position(|d| t(&d["id"]) == active_id)
+        .unwrap_or(0);
+    load_dispatch(s, next_active)
+}
+pub fn add_pending_dispatch(
+    s: &mut V,
+    vehicle_id: &str,
+    role: &str,
+    assignee: &str,
+    zone_note: &str,
+) -> R<usize> {
+    sync_active_dispatch(s);
+    let len = arr(&s["dispatches"]).len();
+    need(len < MAX_DISPATCHES, "配車は最大10台までです")?;
+    need(
+        !truck_by_id(s, vehicle_id).is_null(),
+        "車両の型を選択してください",
+    )?;
+    let label = (1..=len + 1)
+        .map(|i| format!("{i}号車"))
+        .find(|name| arr(&s["dispatches"]).iter().all(|d| d["label"] != *name))
+        .unwrap_or_else(|| format!("{}号車", len + 1));
+    let mut new_d = json!({
+        "id": new_id(),
+        "label": label,
+        "vehicle": vehicle_id,
+        "plate": "",
+        "plate_pending": true,
+        "entry": "後方",
+        "extra": 0,
+        "q": {},
+        "edges": [[], []],
+        "choices": [],
+        "selected": 0
+    });
+    if !role.trim().is_empty() {
+        new_d["role"] = json!(role.trim());
+    }
+    if !assignee.trim().is_empty() {
+        new_d["assignee"] = json!(assignee.trim());
+    }
+    if !zone_note.trim().is_empty() {
+        new_d["zone_note"] = json!(zone_note.trim());
+    }
+    if let Some(list) = s["dispatches"].as_array_mut() {
+        list.push(new_d);
+    }
+    s["select_trucks"] = json!(false);
+    load_dispatch(s, len)?;
+    Ok(len)
+}
+pub fn add_rental_dispatch(
+    s: &mut V,
+    mut truck_obj: V,
+    plate: &str,
+    role: &str,
+    assignee: &str,
+    zone_note: &str,
+) -> R<usize> {
+    sync_active_dispatch(s);
+    let len = arr(&s["dispatches"]).len();
+    need(len < MAX_DISPATCHES, "配車は最大10台までです")?;
+    need(
+        arr(&s["trucks"]).len() < MAX_TRUCK_TYPES,
+        "車両の型は最大300種類までです",
+    )?;
+    let trimmed_plate = plate.trim();
+    if !trimmed_plate.is_empty() {
+        need(
+            trimmed_plate.encode_utf16().count() <= 40,
+            "車番は40文字以内です",
+        )?;
+        need(
+            arr(&s["dispatches"])
+                .iter()
+                .all(|d| plate_key(dispatch_plate(s, d)) != plate_key(trimmed_plate)),
+            "当日車番が他の号車と重複しています",
+        )?;
+    }
+    let tid = txt(&truck_obj["id"]);
+    need(
+        arr(&s["trucks"]).iter().all(|tr| t(&tr["id"]) != tid),
+        "同じIDの車両が既に存在します",
+    )?;
+    truck_obj["temp_vehicle"] = json!(true);
+    truck_obj["plate"] = json!(trimmed_plate);
+    truck_obj["plates"] = if trimmed_plate.is_empty() {
+        json!([])
+    } else {
+        json!([trimmed_plate])
+    };
+    truck_obj["fleet_count"] = json!(1);
+    master_ok(&truck_obj, true)?;
+    if let Some(trucks) = s["trucks"].as_array_mut() {
+        trucks.push(truck_obj);
+    }
+    let label = (1..=len + 1)
+        .map(|i| format!("{i}号車"))
+        .find(|name| arr(&s["dispatches"]).iter().all(|d| d["label"] != *name))
+        .unwrap_or_else(|| format!("{}号車", len + 1));
+    let mut new_d = json!({
+        "id": new_id(),
+        "label": label,
+        "vehicle": tid,
+        "plate": trimmed_plate,
+        "plate_pending": trimmed_plate.is_empty(),
+        "temp_vehicle": true,
+        "entry": "後方",
+        "extra": 0,
+        "q": {},
+        "edges": [[], []],
+        "choices": [],
+        "selected": 0
+    });
+    if !role.trim().is_empty() {
+        new_d["role"] = json!(role.trim());
+    }
+    if !assignee.trim().is_empty() {
+        new_d["assignee"] = json!(assignee.trim());
+    }
+    if !zone_note.trim().is_empty() {
+        new_d["zone_note"] = json!(zone_note.trim());
+    }
+    if let Some(list) = s["dispatches"].as_array_mut() {
+        list.push(new_d);
+    }
+    s["select_trucks"] = json!(false);
+    load_dispatch(s, len)?;
     Ok(len)
 }
 pub fn remove_dispatch(s: &mut V, target: usize) -> R {
@@ -1620,8 +1918,16 @@ fn validate_dispatches(mut s: V) -> R<V> {
             "号車の形式が不正です",
         )?;
         need(
-            d.get("plate").is_none_or(valid_plate),
-            "当日車番は40文字以内です",
+            d.get("plate").is_none_or(valid_plate)
+                && d.get("role")
+                    .is_none_or(|x| x.is_string() && t(x).encode_utf16().count() <= 60)
+                && d.get("zone_note")
+                    .is_none_or(|x| x.is_string() && t(x).encode_utf16().count() <= 80)
+                && d.get("assignee")
+                    .is_none_or(|x| x.is_string() && t(x).encode_utf16().count() <= 60)
+                && d.get("plate_pending").is_none_or(V::is_boolean)
+                && d.get("temp_vehicle").is_none_or(V::is_boolean),
+            "号車の車番・役割・担当者を確認してください",
         )?;
         if d.get("id").is_none() {
             d["id"] = json!(new_id());
@@ -2158,5 +2464,82 @@ mod tests {
         let meta_back = extract_catalog_meta(&packed, &loaded);
         assert_eq!(meta_back.device_name, "事務所PC");
         assert_eq!(meta_back.ancestors, vec![h1]);
+    }
+
+    #[test]
+    fn van_vehicle_metadata_compatibility_and_dispatch_order_pending_rental() {
+        // Legacy truck without vehicle_kind stays "未設定" and never mutates snapshot identity
+        let base = valid(parse(SAMPLE).unwrap()).unwrap();
+        assert_eq!(vehicle_kind(&base["trucks"][0]), "未設定");
+        assert!(!is_van_like(&base["trucks"][0]));
+
+        // Van with rear_door, floor_h, side doors, obstacle_meta (known + unknown h), plate_records
+        let mut van = json!({
+            "id": "VAN01",
+            "name": "ハイエース標準",
+            "type": "VAN",
+            "vehicle_kind": "バン",
+            "rear_door": "跳ね上げ",
+            "floor_h": 620,
+            "ceiling_note": "リアクーラー張り出しあり",
+            "dim_note": "内張り間実測",
+            "payload_note": "運転手2名＋満タンで実質850kg目安",
+            "preset_used": true,
+            "plate": "品川 400 あ 11-11",
+            "fleet_count": 2,
+            "plates": ["品川 400 あ 11-11", "品川 400 あ 22-22"],
+            "plate_records": [
+                {"plate": "品川 400 あ 11-11", "ownership": "自社", "depot": "本社倉庫", "note": ""},
+                {"plate": "品川 400 あ 22-22", "ownership": "自社", "depot": "第2倉庫", "note": "スタッドレス"}
+            ],
+            "w": 1520,
+            "d": 3000,
+            "h": 1320,
+            "left": 90,
+            "door": 1340,
+            "high": 1220,
+            "max": 1000000,
+            "blocks": [[0, 1750, 180, 700], [1340, 1750, 180, 700], [0, 0, 1520, 600]],
+            "obstacle_meta": [
+                {"name": "左タイヤハウス", "kind": "タイヤハウス", "h": 320, "stackable": true, "foldable": false},
+                {"name": "右タイヤハウス", "kind": "タイヤハウス", "h": 320, "stackable": true, "foldable": false},
+                {"name": "2列目座席", "kind": "座席", "h": null, "stackable": false, "foldable": true}
+            ],
+            "side": [["L", 350, 950, 1180], ["R", 350, 950, 1180]],
+            "notes": "",
+            "revision": 1,
+            "evidence": "実測",
+            "verified": "2026-12-22"
+        });
+        master_ok(&van, true).unwrap();
+        assert_eq!(vehicle_kind(&van), "バン");
+        assert!(is_van_like(&van));
+        assert_eq!(entry_label(&van, "後方"), "後方（跳ね上げ）");
+        assert_eq!(entry_label(&van, "左側"), "左側スライドドア");
+        assert_eq!(obstacle_info(&van, 0).0, "左タイヤハウス");
+        assert_eq!(obstacle_info(&van, 0).2, Some(320));
+        assert_eq!(obstacle_info(&van, 2).2, None);
+
+        // Add van to case + add pending-plate dispatch + add case-only rental + reorder dispatches
+        let mut s = base.clone();
+        s["trucks"].as_array_mut().unwrap().push(van.clone());
+        let p_idx = add_pending_dispatch(&mut s, "VAN01", "楽器搬入", "佐藤", "ステージ下手").unwrap();
+        assert_eq!(dispatch_plate(&s, &s["dispatches"][p_idx]), "");
+        assert_eq!(dispatch_plate_display(&s, &s["dispatches"][p_idx]), "車番未定");
+        assert_eq!(t(&s["dispatches"][p_idx]["role"]), "楽器搬入");
+
+        van["id"] = json!("RENT01");
+        van["name"] = json!("レンタカー ハイエース");
+        let r_idx = add_rental_dispatch(&mut s, van, "練馬 400 わ 99-99", "照明補助", "鈴木", "FOH").unwrap();
+        assert_eq!(dispatch_plate(&s, &s["dispatches"][r_idx]), "練馬 400 わ 99-99");
+        assert_eq!(s["dispatches"][r_idx]["temp_vehicle"], true);
+
+        // Reorder dispatch 3 -> 0 without swapping plates
+        let before_plate = dispatch_plate(&s, &s["dispatches"][r_idx]).to_owned();
+        move_dispatch(&mut s, r_idx, 0).unwrap();
+        assert_eq!(dispatch_plate(&s, &s["dispatches"][0]), before_plate);
+        let validated = valid(s).unwrap();
+        assert_eq!(dispatch_plate(&validated, &validated["dispatches"][0]), before_plate);
+        assert_eq!(t(&validated["dispatches"][0]["role"]), "照明補助");
     }
 }

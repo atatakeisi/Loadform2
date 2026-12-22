@@ -313,12 +313,21 @@ impl App {
                 c,
             )
         }
-        for b in arr(&v["blocks"]) {
+        for (bi, b) in arr(&v["blocks"]).iter().enumerate() {
+            let (_, kind, bh_opt, _, _) = obstacle_info(v, bi);
+            let bh = bh_opt.map(|hv| (hv as f64).min(h)).unwrap_or(h);
+            let (fill, edge) = match kind.as_str() {
+                "タイヤハウス" => (0xa0702a, 0x5c3c0e),
+                "座席" => (0x6b5094, 0x3b2360),
+                "棚" => (0x2b7a7c, 0x104749),
+                "仕切り" => (0x4b5b6e, 0x223040),
+                _ => (0x748397, 0x293d57),
+            };
             mesh.block(
                 [n(&b[0]) as f64, n(&b[1]) as f64, 0.],
-                [n(&b[2]) as f64, n(&b[3]) as f64, h],
-                0x748397,
-                0x293d57,
+                [n(&b[2]) as f64, n(&b[3]) as f64, bh],
+                fill,
+                edge,
             )
         }
         let a = units(&self.s);

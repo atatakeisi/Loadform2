@@ -386,6 +386,62 @@ impl App {
             (true, false) => time_str.to_string(),
             (false, false) => format!("{date_str}　{time_str}"),
         };
+        let active_d = s["dispatches"].get(id(&s["active_dispatch"]));
+        let d_label = active_d
+            .map(|d| txt(&d["label"]))
+            .filter(|l| !l.is_empty())
+            .unwrap_or_else(|| format!("{}号車", id(&s["active_dispatch"]) + 1));
+        let d_role = active_d.map(|d| txt(&d["role"])).unwrap_or_default();
+        let d_assignee = active_d.map(|d| txt(&d["assignee"])).unwrap_or_default();
+        let kind = vehicle_kind(v);
+        let kind_badge = if kind == "未設定" {
+            String::new()
+        } else {
+            format!(" <span class='pill'>{kind}</span>")
+        };
+        let entry_disp = entry_label(v, t(&s["entry"]));
+        let load_mass: i64 = n(&s["extra"])
+            + arr(&s["units"])
+                .iter()
+                .map(|u| n(&u["q"]) * n(&u["g"]))
+                .sum::<i64>();
+        let mut van_notes = vec![];
+        if !t(&v["rear_door"]).trim().is_empty() {
+            van_notes.push(format!("後部ドア：{}", t(&v["rear_door"])));
+        }
+        if n(&v["floor_h"]) > 0 {
+            van_notes.push(format!("床面高：{} mm", v["floor_h"]));
+        }
+        let obs_list: Vec<String> = (0..arr(&v["blocks"]).len())
+            .map(|bi| {
+                let (nm, kd, bh, stackable, foldable) = obstacle_info(v, bi);
+                let title = if nm.is_empty() { kd.clone() } else { format!("{nm}（{kd}）") };
+                let h_txt = bh
+                    .map(|hv| format!("高{hv}mm"))
+                    .unwrap_or_else(|| "高さ不明・安全側判定".into());
+                let st_txt = if stackable { "上載せ可" } else { "上載せ不可" };
+                let fl_txt = if foldable { "・可倒" } else { "" };
+                format!("{title}［{h_txt}・{st_txt}{fl_txt}］")
+            })
+            .collect();
+        if !obs_list.is_empty() {
+            van_notes.push(format!("荷室内障害物：{}", obs_list.join("、")));
+        }
+        if !t(&v["ceiling_note"]).trim().is_empty() {
+            van_notes.push(format!("天井/壁の張り出し：{}", t(&v["ceiling_note"])));
+        }
+        if !t(&v["payload_note"]).trim().is_empty() {
+            van_notes.push(format!("積載量注意：{}", t(&v["payload_note"])));
+        }
+        let van_caution_box = if van_notes.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "<div class='van-caution-strip'><strong>車両・搬入の注意（{}から搬入出）：</strong>{}</div>",
+                esc(&entry_disp),
+                esc(&van_notes.join(" ／ "))
+            )
+        };
         let plate_changed = self.staff_session()
             && self
                 .relay
@@ -396,6 +452,22 @@ impl App {
         } else {
             String::new()
         };
+        let plate_raw = active_plate(&self.s);
+        let plate_hero_html = if plate_raw.is_empty() {
+            "<span class='plate-pending-tag'>車番未定（指揮者に確認してください）</span>".into()
+        } else {
+            format_plate_html(plate_raw)
+        };
+        let role_suffix = if d_role.is_empty() {
+            String::new()
+        } else {
+            format!("（{}）", esc(&d_role))
+        };
+        let assignee_suffix = if d_assignee.is_empty() {
+            String::new()
+        } else {
+            format!(" · 担当 {}", esc(&d_assignee))
+        };
         let mut out = format!(
             "{date_warn}<section class='pad field-header'>\
             <div class='field-meta-grid'>\
@@ -403,17 +475,21 @@ impl App {
               <div><small>フェス名称</small><b>{}</b></div>\
               <div><small>会場名称・住所</small><b>{}</b></div>\
               <div><small>運搬チーム名（作業指揮者）</small><b>{}</b></div>\
-              <div class='field-plate-box {}'><small>運搬用トラック車番（フル表記）{plate_changed_badge}</small><div class='plate-hero'>{}</div><small>{} · {}搬入出</small></div>\
+              <div class='field-plate-box {}'><small>{}{role_suffix} 運搬用車両車番（フル表記）{plate_changed_badge}</small><div class='plate-hero'>{plate_hero_html}</div><small>{}{kind_badge} · <strong>{}から搬入出</strong> · {} 点 · 積載 {} / 最大 {} kg{assignee_suffix}</small></div>\
             </div>\
+            {van_caution_box}\
             </section>",
             esc(&datetime_label),
             e(&s["name"]),
             esc(&place_text),
             esc(&team_label),
             if plate_changed { "changed-truck" } else { "" },
-            format_plate_html(active_plate(&self.s)),
+            esc(&d_label),
             e(&v["name"]),
-            e(&s["entry"])
+            esc(&entry_disp),
+            a.len(),
+            kg(load_mass),
+            kg(n(&v["max"]))
         );
 
         if self.field_master {

@@ -54,14 +54,19 @@ pub fn issue(v: &V, a: &[V]) -> String {
         "STRICT" => format!("厳守順に違反　{x} / {y}（{}）", phase(3)),
         "GRIP" => format!("取っ手の空間不足　{x}（{}）", phase(2)),
         "PATH_COLUMN" => format!("経路上に障害物　{x}（{}）", phase(2)),
-        "MASS" => format!("重量超過 {} / {} kg", kg(n(&v[1])), kg(n(&v[2]))),
+        "MASS" => format!(
+            "最大積載量を超えています：積載 {} kg ／ 最大積載量 {} kg（{} kg 超過）",
+            kg(n(&v[1])),
+            kg(n(&v[2])),
+            kg((n(&v[1]) - n(&v[2])).max(0))
+        ),
         code => format!(
             "{x}　{}",
             match code {
-                "COLUMN" => "障害物に重なっています",
-                "DOOR" => "開口の余裕不足",
-                "BOUNDS" => "荷室の範囲外",
-                "ROT" => "許可されていない回転",
+                "COLUMN" => "荷室内の障害物（タイヤハウス・座席・棚等）に当たります",
+                "DOOR" => "搬入口（後部開口または側面スライドドア）を通過できません（幅・高さ不足）",
+                "BOUNDS" => "荷室寸法（幅・奥行・高さ）を超えています",
+                "ROT" => "許可されていない回転角度です",
                 _ => code,
             }
         ),
@@ -227,7 +232,99 @@ impl App {
     fn report(&self) -> String {
         let c = self.current();
         let r = &c["report"];
-        format!("{}{}<section><div class='head bar'><h2>独立検証　{}</h2>{}</div><div class='legend-bar'><b>判定の意味：</b><span><span class='pass'>PASS</span> モデル内OK</span><span><span class='bad'>FAIL</span> 違反・干渉あり</span><span><span class='pill'>UNKNOWN</span> 情報不足</span><span><span class='pill'>NOT_EVALUATED</span> 対象外・未評価</span><span><span class='pill'>UNSUPPORTED</span> 未対応</span></div>{}<p class='hint-box'>「取っ手空間」は警告扱いのため、FAIL でもモデル内必須条件の通過判定・連続再生には影響しません。</p></section><section class='pad'><h2>検証記録</h2>Engine 0.1.0　seed {}　予算 {}　試行 {}　{}<p>重量 {} / {} kg　片側余裕 {} mm　最小隙間 {} mm　逆転 {} 件</p>{}<details><summary>判定データ（工程 0＝積込、1＝荷降）</summary><pre>{}</pre></details></section>",self.problems(),self.heavy_notice(),status(c),b("print","印刷"),self.checks(),self.s["seed"],self.s["budget"],e(&c["trial"]),e(&c["state"]),kg(n(&r["mass"])),kg(n(&truck(&self.s)["max"])),self.s["gap"],self.s["spacing"],r["inversions"],self.issues(c),esc(&serde_json::to_string_pretty(&json!([r["issues"],r["warnings"]])).unwrap()))
+        let v = truck(&self.s);
+        let issues = arr(&r["issues"]);
+        let has = |codes: &[&str]| {
+            issues
+                .iter()
+                .any(|x| codes.contains(&x[0].as_str().unwrap_or("")))
+        };
+        let entry_disp = entry_label(v, t(&self.s["entry"]));
+        let obs_cnt = arr(&v["blocks"]).len();
+        let mut unknown_h = 0usize;
+        let mut stackable_list = vec![];
+        for bi in 0..obs_cnt {
+            let (nm, kd, bh, stackable, _) = obstacle_info(v, bi);
+            let lbl = if nm.is_empty() { kd } else { format!("{nm}（{kd}）") };
+            if bh.is_none() {
+                unknown_h += 1;
+            }
+            if stackable {
+                let ht = bh
+                    .map(|hv| format!("高 {hv} mm"))
+                    .unwrap_or_else(|| "高さ不明".into());
+                stackable_list.push(format!("{lbl}・{ht}"));
+            }
+        }
+        let fit_txt = if has(&["BOUNDS", "ROT", "FLOOR"]) {
+            "NG：荷室寸法または許可回転の範囲外です"
+        } else {
+            "OK：荷室の有効寸法内に収まっています"
+        };
+        let door_txt = if has(&["DOOR"]) {
+            format!("NG：{entry_disp}を通過できない機材があります（幅または高さ不足）")
+        } else {
+            format!("OK：{entry_disp}を通過できます")
+        };
+        let obs_txt = if has(&["COLUMN", "PATH_COLUMN"]) {
+            format!("NG：障害物に当たる機材または経路干渉があります（登録障害物 {obs_cnt} 件）")
+        } else if unknown_h > 0 {
+            format!("OK：障害物と干渉なし（高さ不明の障害物 {unknown_h} 件は安全側で天井まで干渉扱い）")
+        } else {
+            format!("OK：障害物と干渉なし（登録障害物 {obs_cnt} 件）")
+        };
+        let stack_txt = if stackable_list.is_empty() {
+            "床置き限定（上載せ可の障害物登録なし／自動配置では障害物の上に載せません）".into()
+        } else {
+            format!(
+                "床置き自動計算では安全側回避（上載せ可の登録あり：{}。実車で上載せするか指揮者が判断してください）",
+                stackable_list.join("、")
+            )
+        };
+        let mass_txt = if has(&["MASS"]) {
+            format!(
+                "NG：最大積載量を超過しています（{} / {} kg）",
+                kg(n(&r["mass"])),
+                kg(n(&v["max"]))
+            )
+        } else {
+            let extra_note = if !t(&v["payload_note"]).trim().is_empty() {
+                format!("｜注意：{}", t(&v["payload_note"]))
+            } else {
+                String::new()
+            };
+            format!(
+                "OK：最大積載量以内（{} / {} kg{extra_note}）",
+                kg(n(&r["mass"])),
+                kg(n(&v["max"]))
+            )
+        };
+        let path_txt = if has(&["BLOCKED", "STRICT"]) {
+            "NG：直進経路が塞がれているか、厳守順に違反しています"
+        } else {
+            "OK（床置き・直進経路のみ確認済。軸重・偏荷重・固縛・人体動作・法令適合は未評価）"
+        };
+        let matrix = format!(
+            "<section class='pad verify-matrix'>\
+              <h3>積載検証の 6 項目区分（理由付き判定）</h3>\
+              <ul>\
+                <li><b>① 荷室に入るか：</b>{}</li>\
+                <li><b>② 開口を通るか：</b>{}</li>\
+                <li><b>③ 障害物に当たらないか：</b>{}</li>\
+                <li><b>④ 障害物の上に載せられるか：</b>{}</li>\
+                <li><b>⑤ 最大積載量を超えていないか：</b>{}</li>\
+                <li><b>⑥ 搬入経路が現実的か：</b>{}</li>\
+              </ul>\
+              <p class='prototype' style='margin:8px 0 0'>△ 床置き・直進限定シミュレーションです。バン・トラックとも軸重・偏荷重・固縛・人体動作・法令適合は判定しません。</p>\
+            </section>",
+            esc(fit_txt),
+            esc(&door_txt),
+            esc(&obs_txt),
+            esc(&stack_txt),
+            esc(&mass_txt),
+            esc(path_txt)
+        );
+        format!("{}{}<section><div class='head bar'><h2>独立検証　{}</h2>{}</div><div class='legend-bar'><b>判定の意味：</b><span><span class='pass'>PASS</span> モデル内OK</span><span><span class='bad'>FAIL</span> 違反・干渉あり</span><span><span class='pill'>UNKNOWN</span> 情報不足</span><span><span class='pill'>NOT_EVALUATED</span> 対象外・未評価</span><span><span class='pill'>UNSUPPORTED</span> 未対応</span></div>{}<p class='hint-box'>「取っ手空間」は警告扱いのため、FAIL でもモデル内必須条件の通過判定・連続再生には影響しません。</p></section>{matrix}<section class='pad'><h2>検証記録</h2>Engine 0.1.0　seed {}　予算 {}　試行 {}　{}<p>重量 {} / {} kg　片側余裕 {} mm　最小隙間 {} mm　逆転 {} 件</p>{}<details><summary>判定データ（工程 0＝積込、1＝荷降）</summary><pre>{}</pre></details></section>",self.problems(),self.heavy_notice(),status(c),b("print","印刷"),self.checks(),self.s["seed"],self.s["budget"],e(&c["trial"]),e(&c["state"]),kg(n(&r["mass"])),kg(n(&truck(&self.s)["max"])),self.s["gap"],self.s["spacing"],r["inversions"],self.issues(c),esc(&serde_json::to_string_pretty(&json!([r["issues"],r["warnings"]])).unwrap()))
     }
     fn instructions(&self) -> String {
         format!("{}{}<section class='sheet'><div class='head bar'><h2>{}手順書　{} 点</h2>{}<div class='tools'>{}{}{}</div></div>{AXES}<div class='sheet-gaps'>通過時の片側余裕 {} mm　機材間の最小隙間 {} mm</div><div class='orders'>{}</div></section>",self.problems(),self.heavy_notice(),PHASE[self.phase],self.seq().len(),status(self.current()),tabs("phase",self.phase,&PHASE),b("order","順序 CSV"),btn("print","印刷 / PDF保存","primary"),self.s["gap"],self.s["spacing"],self.orders(false))
@@ -426,7 +523,31 @@ impl App {
                 esc(&self.last_action)
             )
         }
-        s += &format!("<div class='diagram-key'>機材の色　{legend}</div><small class='pad'>");
+        let v_cur = truck(&self.s);
+        let obs_summary = if !arr(&v_cur["blocks"]).is_empty() {
+            let items: Vec<String> = (0..arr(&v_cur["blocks"]).len())
+                .map(|bi| {
+                    let (nm, kd, bh, stackable, _) = obstacle_info(v_cur, bi);
+                    let title = if nm.is_empty() { kd } else { format!("{nm}({kd})") };
+                    let h_str = bh
+                        .map(|hv| format!("高{hv}mm"))
+                        .unwrap_or_else(|| "高不明→安全側判定".into());
+                    let st_str = if stackable { "上載せ可〔自動では回避〕" } else { "上載せ不可" };
+                    format!("{title}:{h_str}・{st_str}")
+                })
+                .collect();
+            format!(
+                "<div class='diagram-key'><b>搬入口：</b>{}　<b>障害物：</b>{}</div>",
+                esc(&entry_label(v_cur, t(&self.s["entry"]))),
+                esc(&items.join(" ／ "))
+            )
+        } else {
+            format!(
+                "<div class='diagram-key'><b>搬入口：</b>{}</div>",
+                esc(&entry_label(v_cur, t(&self.s["entry"])))
+            )
+        };
+        s += &format!("<div class='diagram-key'>機材の色　{legend}</div>{obs_summary}<small class='pad'>");
         s += if self.viewer_only {
             "閲覧専用。背景をドラッグして視点を回転"
         } else if self.step.is_none() {
@@ -708,21 +829,45 @@ impl App {
             && matches!(self.page, 0 | 1 | 4 | 6 | 7 | 9)
         {
             let active_idx = id(&s["active_dispatch"]);
+            let dispatches_list = arr(&s["dispatches"]);
             let mut btns = String::new();
-            for (idx, d) in arr(&s["dispatches"]).iter().enumerate() {
+            let mut jump_opts = Vec::new();
+            for (idx, d) in dispatches_list.iter().enumerate() {
                 let lbl = if t(&d["label"]).is_empty() {
                     format!("{}号車", idx + 1)
                 } else {
                     txt(&d["label"])
                 };
-                let (_, main_no) = plate_parts(dispatch_plate(s, d));
+                let p_raw = dispatch_plate(s, d);
+                let main_no = if p_raw.is_empty() {
+                    "車番未定"
+                } else {
+                    plate_parts(p_raw).1
+                };
+                let role_hint = if t(&d["role"]).is_empty() {
+                    String::new()
+                } else {
+                    format!("・{}", t(&d["role"]))
+                };
                 let mark = if idx == active_idx { "● " } else { "○ " };
                 let (stroke, fill) = venue::truck_color(idx);
                 let selected = idx == active_idx;
                 let on = if selected { "on" } else { "" };
-                btns += &format!("<button data-do='selectDispatch:{idx}' aria-pressed='{selected}' class='dispatch-btn {on}' style='--truck:{stroke};--tint:{fill}'>{mark}{}（{}）</button>",esc(&lbl),esc(main_no));
+                btns += &format!("<button data-do='selectDispatch:{idx}' aria-pressed='{selected}' class='dispatch-btn {on}' style='--truck:{stroke};--tint:{fill}'>{mark}{}{}（{}）</button>",esc(&lbl),esc(&role_hint),esc(main_no));
+                jump_opts.push((
+                    idx.to_string(),
+                    format!("{lbl}{role_hint}（{}）", dispatch_plate_display(s, d)),
+                ));
             }
-            format!("<div class='dispatch-switcher'><span>号車切替：</span><div class='dispatch-buttons'>{btns}</div></div>")
+            let jump_box = if dispatches_list.len() >= 6 {
+                format!(
+                    "<label class='dispatch-jump'><span>担当号車へ切替</span>{}</label>",
+                    options("jumpDispatch", &active_idx.to_string(), jump_opts)
+                )
+            } else {
+                String::new()
+            };
+            format!("<div class='dispatch-switcher'><span>号車切替：</span>{jump_box}<div class='dispatch-buttons'>{btns}</div></div>")
         } else {
             String::new()
         };

@@ -3,13 +3,17 @@ use planning::full;
 use std::collections::HashMap;
 use web_sys::PointerEvent;
 
-const TRUCK_COLORS: [(&str, &str); 6] = [
+const TRUCK_COLORS: [(&str, &str); 10] = [
     ("#146346", "#e6f7ef"),
     ("#1d4ed8", "#e8f0fe"),
     ("#66518c", "#f3ecfa"),
     ("#526117", "#f4f8dc"),
     ("#0e7490", "#e6f7fa"),
     ("#475569", "#eff3f7"),
+    ("#0f766e", "#e6f7f5"),
+    ("#4338ca", "#ecebff"),
+    ("#6d28d9", "#f4edff"),
+    ("#1e40af", "#e8efff"),
 ];
 
 const ZONE_PRESETS: [(&str, &str, i64, i64, i64); 7] = [
