@@ -117,6 +117,13 @@ async function checkSelection(page, touch) {
   assert(await page.locator(".staff-start .primary").evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
   assert(await page.locator("header nav").evaluate(el=>el.scrollWidth<=el.clientWidth));
   await fits();
+  const dateParts=page.locator(".tier-date .tier-xl span");
+  assert.equal(await dateParts.count(),2);
+  assert(await dateParts.evaluateAll(parts=>parts.every(part=>{
+    const range=document.createRange();
+    range.selectNodeContents(part);
+    return range.getClientRects().length===1;
+  })));
   const van=page.locator(".plate-super").filter({hasText:"30-03"});
   for (const part of [".plate-prefix",".plate-main"]) {
     assert(await van.locator(part).evaluate(el=>{
@@ -142,7 +149,32 @@ async function checkSelection(page, touch) {
   }
   await act("page:6");
   await fits();
-  if(page.viewportSize().width<690) assert.match(await page.innerText(".staff-order"),/kg.*注意/s);
+  if(page.viewportSize().width<690) {
+    const steps=page.locator(".staff-order li");
+    assert.equal(await steps.count(),16);
+    for(const row of await steps.allInnerTexts()) assert.match(row,/×1台.*設置場所.*kg.*注意なし/s);
+    await act("page:9");
+    const pin=page.locator("#venueSvg .vitem").first();
+    await pin.scrollIntoViewIfNeeded();
+    const original=await pin.getAttribute("transform");
+    const box=await pin.boundingBox();
+    const x=box.x+box.width/2, y=box.y+box.height/2;
+    const finger=await page.context().newCDPSession(page);
+    const send=(type,delta=0)=>finger.send("Input.dispatchTouchEvent",{
+      type,touchPoints:type==="touchEnd"?[]:[{x:x+delta,y}]
+    });
+    for(const gesture of ["tap","hold","drag"]) {
+      await send("touchStart");
+      if(gesture==="hold") await page.waitForTimeout(700);
+      if(gesture==="drag") await send("touchMove",55);
+      await send("touchEnd");
+      assert.equal(await pin.getAttribute("transform"),original);
+    }
+    await finger.detach();
+    await act("fieldHelp");
+    await page.waitForSelector("dialog .qg-fresh");
+    await act("close");
+  }
   await act("page:7");
   await act("selectDispatch:2");
   await page.waitForSelector(".plate-main:text-is('30-03')");

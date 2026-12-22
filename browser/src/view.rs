@@ -360,12 +360,21 @@ impl App {
             } else {
                 e(&u["zone"])
             };
-            let note = if t(&u["notes"]).trim().is_empty() {
-                "なし".into()
+            let quantity = if n(&u["q"]) > 0 {
+                "×1台"
             } else {
-                e(&u["notes"])
+                "数量未登録"
             };
-            out+=&format!("<li><strong>{}</strong><div><b>{} ×1台</b>　{}<small>{label} ｜ 設置場所：{zone}</small><span>{} kg ｜ 注意：{note}</span></div></li>",pos+1,e(&u["name"]),e(&u["key"]),kg(n(&u["g"])));
+            let note = if t(&u["notes"]).trim().is_empty() {
+                "注意なし".to_owned()
+            } else {
+                format!("注意：{}", e(&u["notes"]))
+            };
+            out += &format!(
+                "<li><strong>{}</strong><div><b>{} <span class='step-qty'>{quantity}</span></b>　{}\
+                 <small>{label} ｜ 設置場所：{zone}</small><span class='step-note'>{} kg ｜ {note}</span></div></li>",
+                pos+1, e(&u["name"]), e(&u["key"]), kg(n(&u["g"]))
+            );
         }
         out + "</ol></section>"
     }

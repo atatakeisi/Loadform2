@@ -203,7 +203,9 @@ impl App {
               </div>\
             </section>",
             dispatches.len(),
-            esc(&date_display),
+            if self.viewer_only && !date_str.is_empty() && !time_str.is_empty() {
+                format!("<span>{}</span> <span>{}</span>",esc(date_str),esc(time_str))
+            } else {esc(&date_display)},
             e(&s["name"]),
             dispatches.len(),
             btn("page:9", "🗺 会場見取り図を見る", "tactile-sync-btn"),

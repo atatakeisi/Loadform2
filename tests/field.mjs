@@ -176,6 +176,11 @@ try {
   await click(master,"close");
   const line = await master.locator(".relay-issued textarea").inputValue();
   assert.match(line, /代車 90-01/);
+  assert(line.endsWith(link));
+  for (const text of ["サマーライブ 2027","ベイホール（架空）","2027-07-24","第1版"]) {
+    assert(line.includes(text));
+    assert((await master.innerText(".relay-issued .issued-caption")).includes(text));
+  }
   assert(!line.includes(code) && !line.includes(secret));
 
   const p = await page();
@@ -207,7 +212,8 @@ try {
   await unlock(code);
   await lock(p);
   await click(p, "page:9");
-  await p.waitForSelector("#venueSvg [data-vitem]");
+  await p.waitForSelector("#venueSvg .vitem");
+  assert.equal(await p.locator("#venueSvg [data-vitem],#venueSvg [data-vzone],#venueSvg [data-vresize]").count(),0);
   assert.equal(await p.locator(".venue-palette, [data-do^='venueAddZone:'], [data-do='venueDeleteItem']").count(), 0);
   await click(p, "venueSelectItem:0");
   await p.waitForSelector("[data-do='venueJump3d:0']");

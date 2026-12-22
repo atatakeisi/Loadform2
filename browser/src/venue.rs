@@ -499,10 +499,10 @@ impl App {
             let zone_click = if self.viewer_only {
                 format!(" data-do='venueSelectZone:{idx}'")
             } else {
-                String::new()
+                format!(" data-vzone='{idx}'")
             };
             svg += &format!(
-                "<g class='vzone {} {}' data-vzone='{idx}'{zone_click}>\
+                "<g class='vzone {} {}'{zone_click}>\
                   <rect class='vzone-rect' x='{x:.1}' y='{y:.1}' width='{w:.1}' height='{h:.1}' rx='10' fill='{color}1c' stroke='{color}' stroke-width='{sw}' stroke-dasharray='{dash}'/>\
                   <rect class='vzone-tag' x='{:.1}' y='{:.1}' width='{:.1}' height='24' rx='6' fill='{color}'/>\
                   <text class='vzone-lbl' x='{:.1}' y='{:.1}' fill='#ffffff' font-size='12' font-weight='700'>{}</text>\
@@ -567,10 +567,10 @@ impl App {
             let item_click = if self.viewer_only {
                 format!(" data-do='venueSelectItem:{idx}'")
             } else {
-                String::new()
+                format!(" data-vitem='{idx}'")
             };
             svg += &format!(
-                "<g class='vitem {} {}' data-vitem='{idx}'{item_click} transform='translate({cx:.1},{cy:.1})'>\
+                "<g class='vitem {} {}'{item_click} transform='translate({cx:.1},{cy:.1})'>\
                   <rect x='-52' y='-22' width='104' height='44' rx='10' fill='{fill}' stroke='{stroke}' stroke-width='{sw}'/>\
                   <rect x='-52' y='-22' width='22' height='16' rx='5' fill='{stroke}'/>\
                   <text x='-41' y='-10' text-anchor='middle' fill='#ffffff' font-size='10' font-weight='800'>{}号</text>\
