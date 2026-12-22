@@ -1120,7 +1120,15 @@ nav button {
   border: 2px solid #146346 !important;
   background: #f4fff8 !important;
 }
+.field-plate-box strong, .van-caution-strip strong {
+  display: inline-block;
+  max-width: 100%;
+  text-wrap: balance;
+}
 .plate-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   margin-top: 4px;
   color: #0b4630;
   line-height: 1.2;
@@ -1129,6 +1137,7 @@ nav button {
   font-size: 16px;
 }
 .plate-hero .plate-main {
+  white-space: nowrap;
   font-size: 32px;
 }
 .plate-preview {
@@ -1993,6 +2002,13 @@ main:has(.workflow-links) { padding-top: 0; }
 .pick-toggle input:checked + span::after { transform:translateX(18px); }
 .pick-toggle input:focus-visible + span { outline:3px solid #5289f8; outline-offset:2px; }
 .pick-toggle input:disabled + span { opacity:.4; }
+@media (any-pointer: coarse) {
+  /* Use the row padding for the hit area without shifting adjacent controls. */
+  .pick-toggle input { inset:-9px -7px; width:60px; height:48px; }
+  .pick-toggle span { flex:none; width:50px; height:30px; }
+  .pick-toggle span::after { width:24px; height:24px; }
+  .pick-toggle input:checked + span::after { transform:translateX(20px); }
+}
 .pick-action { background:#142744; color:white; border-radius:12px; padding:12px 18px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; position:sticky; bottom:10px; z-index:4; margin-top:14px; box-shadow:0 4px 12px #0a1a3330; }
 .pick-action strong { font-size:16px; }
 .flow-load { display:grid; grid-template-columns:minmax(0,1.5fr) 1fr auto; gap:16px; align-items:center; overflow-wrap:anywhere; }

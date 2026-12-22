@@ -59,6 +59,63 @@ try {
     console.log("PASS", width, height, await turn.innerText());
     await page.close();
   }
+  for (const [width,height] of [[768,1024],[1024,768],[820,1180],[1180,820],[1024,1366],[1366,1024],[1440,900]]) {
+    const touch = width !== 1440;
+    const page = await browser.newPage({viewport:{width,height}, hasTouch:touch, isMobile:touch});
+    page.setDefaultTimeout(4000);
+    await checkSelection(page,touch);
+    console.log("PASS switches and plate",width,height);
+    await page.close();
+  }
 } finally {
   await browser.close();
+}
+
+async function checkSelection(page, touch) {
+  const act = action => page.locator(`[data-do="${action}"]`).first().click();
+  const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  async function toggle(input, on) {
+    await input.evaluate(el => el.scrollIntoView({block:"center", behavior:"instant"}));
+    const box = await input.boundingBox();
+    if (touch) {
+      assert(box.height >= 44 && box.width >= 44);
+      await page.touchscreen.tap(box.x + box.width/2, box.y + (on ? 3 : box.height-3));
+    } else await input.click();
+    assert.equal(await input.isChecked(), on);
+  }
+  await page.goto("http://127.0.0.1:8766/?office=1");
+  await act("page:3");
+  await act("catalogSave");
+  await act("approve");
+  await page.waitForSelector("#catalogState:has-text('第1版')");
+  await act("festival");
+  await page.click(".pick-list summary");
+  const gear = page.locator("[name=unit0]");
+  await toggle(gear,true);
+  await page.click("[name=qty0]");
+  assert(await gear.isChecked());
+  await fits();
+  await toggle(gear,false);
+  await page.click(".pick-fleet summary");
+  for (const n of [1,0]) {
+    await toggle(page.locator("[name=car0]"), Boolean(n));
+    assert.equal(await page.innerText("#pickTruckCount"), n+" / 10 台");
+    assert.equal(await page.locator(".dispatch-order-row").count(), n);
+    await fits();
+  }
+  await page.goto("http://127.0.0.1:8766/?mode=viewer");
+  await act("page:7");
+  await act("selectDispatch:2");
+  await page.waitForSelector(".plate-main:text-is('30-03')");
+  for (const selector of [".plate-main", "strong"]) {
+    const item = page.locator(".field-plate-box "+selector).first();
+    assert(await item.evaluate(el => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const card = el.closest(".field-plate-box").getBoundingClientRect();
+      const rect = range.getBoundingClientRect();
+      return range.getClientRects().length === 1 && rect.left >= card.left && rect.right <= card.right;
+    }), await item.innerText());
+  }
+  await fits();
 }
