@@ -53,9 +53,6 @@ pub fn close() {
     dialog().close();
     html("dialog", "")
 }
-pub fn confirm(s: &str) -> bool {
-    win().confirm_with_message(s).unwrap_or(false)
-}
 pub fn esc(v: &str) -> String {
     v.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -130,9 +127,10 @@ pub fn toast(s: &str) {
     text("output", s);
     let o = el("output");
     let _ = o.remove_attribute("hidden");
-    let message = s.to_string();
+    let stamp = js_sys::Date::now().to_string();
+    let _ = o.set_attribute("data-notice", &stamp);
     later(4500, move || {
-        if o.text_content().as_deref() == Some(&message) {
+        if o.get_attribute("data-notice").as_ref() == Some(&stamp) {
             let _ = o.set_attribute("hidden", "");
         }
     })
@@ -156,13 +154,24 @@ pub fn download(name: &str, s: &str) -> R {
     a.set_download(name);
     a.set_href(&url);
     a.click();
+    toast(&format!(
+        "ファイルの出力を開始しました。保存先をご確認ください。\n{name}"
+    ));
     later(3000, move || {
         let _ = web_sys::Url::revoke_object_url(&url);
     });
     Ok(())
 }
 pub fn js_error(v: JsValue) -> String {
-    format!("ブラウザ処理エラー {v:?}")
+    v.as_string()
+        .or_else(|| {
+            js_sys::Reflect::get(&v, &"message".into())
+                .ok()?
+                .as_string()
+        })
+        .unwrap_or_else(|| {
+            "処理に失敗しました。保存先の空き容量やアクセス権を確認してください".into()
+        })
 }
 pub fn is_master_app() -> bool {
     #[cfg(target_arch = "wasm32")]

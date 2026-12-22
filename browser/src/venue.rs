@@ -960,17 +960,23 @@ impl App {
 
     pub fn venue_populate(&mut self) -> R {
         self.require_editor()?;
-        if !arr(&self.s["venue_layout"]["items"]).is_empty()
-            && !confirm("現在の見取り図の機材配置を、各号車の配車内容から作り直しますか？")
-        {
-            return Ok(());
+        let populate = |app: &mut App| {
+            let mut s = app.s.clone();
+            populate_venue_from_dispatches(&mut s)?;
+            app.venue.sel = None;
+            app.commit_venue(s, false, false)?;
+            toast("現在の配車から見取り図へ展開しました");
+            Ok(())
+        };
+        if !arr(&self.s["venue_layout"]["items"]).is_empty() {
+            self.ask(
+                "現在の見取り図の機材配置を、各号車の配車内容から作り直しますか？",
+                "配置を作り直す",
+                populate,
+            )
+        } else {
+            populate(self)
         }
-        let mut s = self.s.clone();
-        populate_venue_from_dispatches(&mut s)?;
-        self.venue.sel = None;
-        self.commit_venue(s, false, false)?;
-        toast("現在の配車から見取り図へ展開しました");
-        Ok(())
     }
 
     pub fn venue_add_item_at(&mut self, unit_idx: usize, pt: Option<(i64, i64)>) -> R {

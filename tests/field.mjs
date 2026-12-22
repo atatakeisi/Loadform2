@@ -277,6 +277,12 @@ try {
       core: {
         invoke: async (cmd, args) => {
           if (cmd === "save_catalog_local") {
+            if (!window.attempts) {
+              window.attempts = 1;
+              throw Error("試験用の書き込みエラー");
+            }
+            window.attempts++;
+            await new Promise(resolve => { window.finishCatalog = resolve; });
             window.testCatalog = JSON.parse(args.content);
             return;
           }
@@ -312,8 +318,22 @@ try {
   assert((await mac.locator("dialog [data-copy=url]").inputValue()).startsWith("https://atatakeisi.github.io/Loadform2/?session="));
   await click(mac, "close");
   await click(mac, "page:2");
-  mac.once("dialog", d => d.accept());
+  await mac.evaluate(() => { window.confirm = () => { throw Error("native confirm unavailable"); }; });
   await click(mac, "catalogSave");
+  assert.match(await mac.innerText("dialog"), /第1版.*[\s\S]*登録車番[\s\S]*このMac/);
+  await mac.getByRole("button",{name:"キャンセル"}).click();
+  assert.equal(await mac.evaluate(() => window.attempts),undefined);
+  await click(mac, "catalogSave");
+  await click(mac, "approve");
+  await mac.waitForSelector("#catalogError:has-text('試験用の書き込みエラー')");
+  await click(mac, "catalogSave");
+  await click(mac, "approve");
+  await mac.waitForFunction(() => !!window.finishCatalog);
+  assert(await mac.locator("[data-do=catalogSave]").isDisabled());
+  assert.match(await mac.innerText("[data-do=catalogSave]"), /保存中/);
+  await mac.evaluate(() => window.finishCatalog());
+  await mac.waitForSelector(".inventory-intro:has-text('第1版・格納済み')");
+  assert.equal(await mac.evaluate(() => window.attempts),2);
   await mac.waitForSelector("output:has-text('保有マスターを保存')");
   const base = await mac.evaluate(() => window.testCatalog);
   assert.equal(base.schema, "loadform-catalog-v1");
@@ -324,8 +344,8 @@ try {
   await click(mac, "returnTrip");
   await mac.waitForSelector("h1:has-text('撤収便')");
   await click(mac, "page:1");
-  mac.once("dialog", d => d.accept());
   await click(mac, "new");
+  await click(mac, "approve");
   await mac.waitForSelector("#stockSum0:has-text('0 / 37')");
   // Resume the second edition in the issuing browser.
   const office = master;

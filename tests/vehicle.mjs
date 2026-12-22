@@ -75,6 +75,7 @@ try {
   assert.equal(await input("g").inputValue(),"32.125");
   await click("close");
   await click("catalogSave");
+  await click("approve");
   await p.waitForSelector("output:has-text('保有マスターを保存')");
   await click("catalogImport");
   await p.waitForSelector("output:has-text('取り込みました')");

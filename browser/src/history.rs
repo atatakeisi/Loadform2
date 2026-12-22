@@ -291,6 +291,7 @@ fn start(action: Action, initial: bool) {
                     }) {
                         a.dirty = true
                     }
+                    toast("保存履歴から削除しました");
                     start(Action::Read, false)
                 }
             }
@@ -386,7 +387,10 @@ fn master_save_case(_s: V) {}
 #[cfg(target_arch = "wasm32")]
 pub fn master_open_dir() {
     spawn_local(async move {
-        let _ = master_call("openDir", &Array::new()).await;
+        match master_call("openDir", &Array::new()).await {
+            Ok(_) => toast("Finder に保存フォルダを開くよう依頼しました"),
+            Err(e) => toast(&format!("保存フォルダを開けませんでした。{e}")),
+        }
     });
 }
 #[cfg(not(target_arch = "wasm32"))]
@@ -407,6 +411,9 @@ pub fn master_load_case(filename: String) {
 pub fn master_load_case(_filename: String) {}
 impl App {
     pub fn catalog_action(&mut self, action: &str) -> R {
+        self.run_catalog(action, false)
+    }
+    fn run_catalog(&mut self, action: &str, approved: bool) -> R {
         self.require_editor()?;
         need(!self.catalog_busy, "保有マスターの処理中です")?;
         let save = if action == "catalogSave" {
@@ -432,10 +439,25 @@ impl App {
             record["edition"] = json!(edition);
             let content = record.to_string();
             need(content.len() <= 8_000_000, "保有マスターは8 MBまでです")?;
-            if !confirm(
-                &format!("機材・在庫・車番・寸法を第{edition}版として格納しますか？ 格納後は編集できません。以前の版と既存案件は保持されます。"),
-            ) {
-                return Ok(());
+            if !approved {
+                let units = arr(&record["units"]);
+                let stock: i64 = units.iter().map(|u| n(&u["stock"])).sum();
+                let cars: usize = arr(&record["trucks"])
+                    .iter()
+                    .map(|t| registered(t).count())
+                    .sum();
+                let place = if is_master_app() {
+                    "このMacの「書類」内の Loadform2 フォルダ"
+                } else {
+                    "このブラウザ内"
+                };
+                let reviewed = self.inventory.clone();
+                return self.ask_in_app(&format!("データ元表を第{edition}版として保存しますか？"),
+                    &format!("機材 {} 種類・在庫 {stock} 点・登録車番 {cars} 台\n保存先　{place}\n\n格納後はこの版を編集できません。修正するときは新版を作成します。既存の案件と以前の版は変わりません。",units.len()),
+                    "確定保存して格納", move |app| {
+                        need(app.catalog_revision.checked_add(1) == Some(edition) && app.inventory == reviewed, "内容が変わりました。もう一度確認してください")?;
+                        app.run_catalog("catalogSave", true)
+                    });
             }
             Some(content)
         } else {
@@ -455,12 +477,13 @@ impl App {
                 self.confirmed_catalog.is_some(),
                 "先にデータタブで元表を確定保存してください",
             )?;
-            if (self.dirty || self.modified || !self.relay.token.is_empty())
-                && !confirm(
+            if !approved && (self.dirty || self.modified || !self.relay.token.is_empty()) {
+                let action = action.to_owned();
+                return self.ask(
                     "新しいフェスを開くと未保存の変更と現在の配布画面は閉じます。続けますか？",
-                )
-            {
-                return Ok(());
+                    "新しく作成する",
+                    move |app| app.run_catalog(&action, true),
+                );
             }
         }
         let saved_catalog = self.inventory.clone();
@@ -468,12 +491,32 @@ impl App {
         let page = self.page;
         let edited = self.modified;
         self.catalog_busy = true;
+        if action_is_save {
+            if let Some(button) = find("[data-do=catalogSave]") {
+                button.set_text_content(Some("元表を保存中…"));
+                let _ = button.set_attribute("disabled", "");
+            }
+            toast("機材・在庫・トラック・車番を保存中です…");
+        } else {
+            toast("保有マスターを読み込んでいます…");
+        }
         spawn_local(async move {
             let result = catalog_io(save).await;
             event(move |app| {
                 app.catalog_busy = false;
                 app.require_editor()?;
-                let c = result.map_err(|e| format!("保有マスターの処理に失敗しました。{e}"))?;
+                let c = result.map_err(|e| {
+                    if action_is_save {
+                        app.render();
+                        let msg = format!(
+                            "元表を保存できませんでした。編集内容は画面に残っています。{e}"
+                        );
+                        text("#catalogError", &msg);
+                        msg
+                    } else {
+                        format!("保有マスターの読み込みに失敗しました。{e}")
+                    }
+                })?;
                 if action_is_save {
                     app.catalog_revision += 1;
                     app.revising_catalog = false;
@@ -527,22 +570,30 @@ impl App {
                     s["venue_pending"] = json!(true);
                     s["select_trucks"] = json!(true);
                     app.replace(valid(s)?, if guided { 10 } else { 1 }, true);
+                    toast("新しいフェスを作成しました。案件名を入力してください");
                     app.render();
                     win().scroll_to_with_x_and_y(0., 0.);
                 } else {
                     let (base, edition) = c.ok_or("保有マスターが未保存です")?;
                     let mut next = incorporate(snapshot, base.clone())?;
                     next["catalog_edition"] = json!(edition);
-                    app.catalog_revision = edition;
-                    app.revising_catalog = false;
-                    app.confirmed_catalog = Some(base.clone());
-                    app.inventory = base;
+                    let adopt = move |app: &mut App| {
+                        app.catalog_revision = edition;
+                        app.revising_catalog = false;
+                        app.confirmed_catalog = Some(base.clone());
+                        app.inventory = base;
+                    };
                     if next == app.s {
+                        adopt(app);
                         toast("保有マスターは最新です");
-                    } else if confirm("全号車に最新の在庫・仕様と標準設置場所を取り込み、配置を再検証しますか？ 寸法変更時は再計算してください。") {
-                        app.replace(next,page,true);
-                        app.render();
-                        toast("取り込みました。寸法・仕様が変わった号車は再計算してください");
+                    } else {
+                        return app.ask("全号車に最新の在庫・仕様と標準設置場所を取り込み、配置を再検証しますか？ 寸法変更時は再計算してください。", "取り込む", move |app| {
+                            adopt(app);
+                            app.replace(next,page,true);
+                            app.render();
+                            toast("取り込みました。寸法・仕様が変わった号車は再計算してください");
+                            Ok(())
+                        });
                     }
                 }
                 Ok(())
@@ -581,29 +632,36 @@ impl App {
     pub fn save(&mut self) -> R {
         self.require_editor()?;
         if self.saving {
+            toast("案件を保存中です。完了までお待ちください");
             return Ok(());
         }
         if self.modified {
             if self.page == 10 {
-                self.apply_selection(false)?;
+                return self.apply_selection_then(false, App::save);
             } else {
                 self.apply(false)?;
             }
         }
         self.saving = true;
+        toast("案件を保存中です…");
         start(Action::Save(self.s.clone()), false);
         Ok(())
     }
-    pub fn remove(&self, i: usize) -> R {
+    pub fn remove(&mut self, i: usize) -> R {
         let row = self.hist.get(i).ok_or("履歴なし")?;
-        if confirm(&format!(
-            "{} v{} を履歴から削除しますか？元に戻せません。",
-            t(&row["s"]["name"]),
-            row["s"]["version"]
-        )) {
-            start(Action::Remove(id(&row["key"]) as u32), false)
-        }
-        Ok(())
+        let key = id(&row["key"]) as u32;
+        self.ask(
+            &format!(
+                "{} v{} を履歴から削除しますか？元に戻せません。",
+                t(&row["s"]["name"]),
+                row["s"]["version"]
+            ),
+            "履歴から削除",
+            move |_| {
+                start(Action::Remove(key), false);
+                Ok(())
+            },
+        )
     }
     pub fn history(&self) -> String {
         let mut s = self.relay_panel();

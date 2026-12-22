@@ -31,6 +31,7 @@ try {
   await field("stock").fill("3");
   await act("commit");
   await act("catalogSave");
+  await act("approve");
   await p.waitForSelector("output:has-text('保有マスターを保存')");
   await act("page:1");
   assert.match(await p.innerText("#stockSum0"), /4 \/ 12/);
@@ -118,6 +119,7 @@ try {
   await field("stock").fill("1");
   await act("commit");
   await act("catalogSave");
+  await act("approve");
   await p.waitForSelector("output:has-text('保有マスターを保存')");
   await act("page:5");
   assert.equal(await p.locator(".edition-draft-note").count(),0);
@@ -128,6 +130,7 @@ try {
   assert.equal(await field("qty0").getAttribute("max"), "1");
   await p.waitForSelector(".pick-source:has-text('第1版')");
   await peer.click("[data-do=catalogSave]");
+  await peer.click("[data-do=approve]");
   await peer.waitForSelector("output:has-text('別タブ')");
   await peer.click("[data-do=catalogCancel]");
   await peer.close();
@@ -180,6 +183,7 @@ try {
   await next(".flow-home", /データを登録/);
   await next(".inventory-intro", /トラック/);
   await next(".inventory-intro", /確定保存/);
+  await next("dialog", /確定保存/);
   await next(".inventory-intro", /新しいフェス/);
   await next(".pick-action", /フェス名称/);
   assert.equal(await first.evaluate(() => document.activeElement.name), "name");

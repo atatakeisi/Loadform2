@@ -110,9 +110,13 @@ export function setup(start, restore, unpublished) {
       $("connection").textContent = "";
       if (m.role === "field") {
         const r = await window.masterRequest("/"+m.token+"/monitor",m.monitor_key);
-        if (current !== m || r.status !== 200) return;
+        if (current !== m) return;
+        if (r.status !== 200) {
+          $("connection").textContent = "進捗を取得できませんでした。前回の表示を確認し、再試行してください。";
+          return;
+        }
         const events = r.data.events;
-        $("progress").textContent = m.case_snapshot.dispatches.map(d => {
+        $("progress").textContent = "子機の進捗　"+new Date().toLocaleTimeString("ja-JP")+" 確認済み\n"+m.case_snapshot.dispatches.map(d => {
           const rows = events.filter(e=>e.dispatch_id === d.id);
           return d.label+"　車番確認 "+rows.filter(e=>e.type==="plate_verified").length+
             "件　チェック済み "+rows.filter(e=>e.type==="item_check" && e.checked).length+"件";
@@ -179,13 +183,25 @@ export function setup(start, restore, unpublished) {
       const code = (m.token+data.secret).match(/.{4}/g).join("-");
       element(out,"strong",label(!field)+"\n"+code);
       element(out,"p","指揮者だけに送ってください。子機用確認コードとは別に送ります。再発行すると前のコードは無効です。");
-      button(out,label(!field)+"をコピー",()=>navigator.clipboard.writeText(code));
+      const copied = element(out,"div");
+      copied.setAttribute("role","status");
+      button(out,label(!field)+"をコピー",async()=>{
+        try {
+          await navigator.clipboard.writeText(code);
+          copied.textContent = label(!field)+"をコピーしました。";
+        } catch {
+          copied.textContent = "コピーできませんでした。上のコードを選択してコピーしてください。";
+        }
+      });
     });
     element(area,"div").id = "issued";
     element(panel,"strong").id = "pending";
     button(panel,"未使用の引き継ぎ・戻しを取り消す",async()=>{
       await api(m.token,m.owner,"cancel",m.edition);
-      if (current === m) freeze(null);
+      if (current === m) {
+        freeze(null);
+        $("pending").textContent = "取り消しました。発行したコードは使用できません。";
+      }
     }).id = "cancelOffer";
     freeze(m.pending);
     sync();
@@ -194,7 +210,11 @@ export function setup(start, restore, unpublished) {
     const s = m.case_snapshot;
     element(panel,"strong",summary(s));
     element(panel,"p","子機の進捗").id = "progress";
-    button(panel,"進捗を確認する",sync);
+    const refresh = button(panel,"進捗を確認する",async()=>{
+      refresh.textContent = "進捗を確認中…";
+      try { await sync(); }
+      finally { refresh.textContent = "進捗を確認する"; }
+    });
     const form = element(panel,"fieldset");
     form.id = "changes";
     element(form,"legend","車番を変更する（数量・順番・配置の修正は事務所へ）");

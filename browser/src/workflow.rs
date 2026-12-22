@@ -558,7 +558,14 @@ impl App {
         self.pick_preview();
         Ok(())
     }
-    pub fn apply_selection(&mut self, advance: bool) -> R {
+    fn apply_selection(&mut self, advance: bool) -> R {
+        self.apply_selection_then(advance, |_| Ok(()))
+    }
+    pub fn apply_selection_then(
+        &mut self,
+        advance: bool,
+        after: impl FnOnce(&mut App) -> R + 'static,
+    ) -> R {
         self.require_editor()?;
         need(self.page == 10, "選出画面を開いてください")?;
         let mut s = self.s.clone();
@@ -615,17 +622,22 @@ impl App {
             assign(&mut s, &cars, &qty)?;
         }
         let next = valid(s)?;
-        if self.s["venue_layout"]["items"]!=next["venue_layout"]["items"] && !arr(&self.s["venue_layout"]["items"]).is_empty()
-            && !confirm("選出した必要数と車両に合わせて配車と見取り図を更新します。減らした分のマーカーは外れます。続けますか？"){
-            return Err("選出内容を確認してください".into());
+        let moved = self.s["venue_layout"]["items"] != next["venue_layout"]["items"]
+            && !arr(&self.s["venue_layout"]["items"]).is_empty();
+        let apply = move |app: &mut App| {
+            let changed = next != app.s;
+            app.replace(next, if advance { 9 } else { 10 }, app.dirty || changed);
+            app.render();
+            if advance {
+                win().scroll_to_with_x_and_y(0., 0.);
+            }
+            after(app)
+        };
+        if moved {
+            self.ask("選出した必要数と車両に合わせて配車と見取り図を更新します。減らした分のマーカーは外れます。続けますか？","更新する",apply)
+        } else {
+            apply(self)
         }
-        let changed = next != self.s;
-        self.replace(next, if advance { 9 } else { 10 }, self.dirty || changed);
-        self.render();
-        if advance {
-            win().scroll_to_with_x_and_y(0., 0.);
-        }
-        Ok(())
     }
     pub fn confirm_map(&mut self) -> R {
         self.require_editor()?;
@@ -833,7 +845,7 @@ impl App {
                     let stock:i64 = units.iter().map(|u|n(&u["stock"])).sum();
                     let cars:usize = arr(&self.inventory["trucks"]).iter().map(|t|registered(t).count()).sum();
                     let action = if self.initial_demo(){btn("festival","② 新しいフェスを作る →","primary")}else{btn("page:10","② 現在のフェスに戻る →","primary")};
-                    return format!("<section class='pad inventory-intro'><div class='bar'><div><h1>保有データ</h1><span class='pass'>第{}版・格納済み</span></div>{action}</div><p>機材 {} 種類・在庫 {stock} 点　／　登録車番 {cars} 台</p><p>この版は変更できません。在庫の増減や寸法の訂正は新版に記録します。作成済みのフェスには自動反映されません。</p><div class='tools'>{}{}</div></section>", self.catalog_revision,units.len(),b("catalogRevise","複製して新版を作る"),b("catalogImport",if self.initial_demo() {"デモに取り込む"}else{"現在の案件へ取り込む"}))
+                    return format!("<section class='pad inventory-intro'><div class='bar'><div><h1>保有データ</h1><span class='pass'>✓ 第{}版・格納済み</span></div>{action}</div><p>機材 {} 種類・在庫 {stock} 点　／　登録車番 {cars} 台</p><p>保存先　{}</p><p>この版は変更できません。在庫の増減や寸法の訂正は新版に記録します。作成済みのフェスには自動反映されません。</p><div class='tools'>{}{}</div></section>", self.catalog_revision,units.len(),if is_master_app() {"このMacの「書類」内の Loadform2 フォルダ"} else {"このブラウザ内"},b("catalogRevise","複製して新版を作る"),b("catalogImport",if self.initial_demo() {"デモに取り込む"}else{"現在の案件へ取り込む"}))
                 }
                 let status=if !self.catalog_ready {"元表の読み込みを確認中"}else if self.revising_catalog{"新版の下書き"}else if self.inventory_dirty(){"未確定の編集あり"}else{"初回・架空サンプル"};
                 let (hint,action) = if self.page == 2 {
@@ -841,7 +853,7 @@ impl App {
                 } else {
                     ("「詳細」で荷室の寸法・車番を確認します。格納後、この版は編集できません。",btn("catalogSave","データを確定保存して格納 →","primary"))
                 };
-                format!("<section class='pad inventory-intro'><div class='bar'><div><h1>データ元表</h1><span class='pill'>{status}</span></div><div class='tools'>{}{action}</div></div><p>{hint}</p><div class='tools'>{}{}{}</div></section>",
+                format!("<section class='pad inventory-intro'><div class='bar'><div><h1>データ元表</h1><span class='pill'>{status}</span></div><div class='tools'>{}{action}</div></div><div id='catalogError' class='error' role='alert'></div><p>{hint}</p><div class='tools'>{}{}{}</div></section>",
                     if self.page==2 {b("catalogSave","データを確定保存して格納")}else{String::new()},
                     btn("page:2","機材・在庫",if self.page==2{"inv-current"}else{""}),
                     btn("page:3","トラック・車番",if self.page==3{"inv-current"}else{""}),

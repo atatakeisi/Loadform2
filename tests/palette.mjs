@@ -37,6 +37,7 @@ try {
   await input("stock").fill("5");
   await click("commit");
   await click("catalogSave");
+  await click("approve");
   await p.waitForSelector("output:has-text('保有マスターを保存')");
   await p.reload();
   await click("page:1");

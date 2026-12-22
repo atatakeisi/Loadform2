@@ -24,7 +24,9 @@ use view::{PHASE, TABS, VIEWS};
 use wasm_bindgen::prelude::*;
 use web_sys::{Element, Event};
 thread_local! {static APP:RefCell<Option<App>>=const{RefCell::new(None)};}
+type Approval = Box<dyn FnOnce(&mut App) -> R>;
 struct App {
+    approval: Option<Approval>,
     s: V,
     page: usize,
     view: usize,
@@ -82,6 +84,7 @@ struct App {
 impl App {
     fn new(s: V) -> Self {
         Self {
+            approval: None,
             demo_id: txt(&s["case_id"]),
             inventory: catalog(&s),
             inventory_edited: false,
@@ -196,15 +199,56 @@ impl App {
         self.restore_progress();
         close()
     }
+    // WKWebView can dismiss a JavaScript confirm without presenting it.
+    // Keep the pending operation separate from the buttons and consume it once.
+    fn ask(&mut self, message: &str, label: &str, run: impl FnOnce(&mut App) -> R + 'static) -> R {
+        if !is_master_app() {
+            return if win().confirm_with_message(message).map_err(js_error)? {
+                run(self)
+            } else {
+                Ok(())
+            };
+        }
+        self.ask_in_app("操作の確認", message, label, run)
+    }
+    fn ask_in_app(
+        &mut self,
+        title: &str,
+        message: &str,
+        label: &str,
+        run: impl FnOnce(&mut App) -> R + 'static,
+    ) -> R {
+        self.require_editor()?;
+        need(!dialog().open(), "先に開いている画面を閉じてください")?;
+        modal(
+            title,
+            format!("<p class='confirm-message'>{}</p>", esc(message)),
+            b("close", "キャンセル") + &btn("approve", label, "primary"),
+        );
+        need(
+            dialog().open(),
+            "確認画面を開けませんでした。操作は実行していません",
+        )?;
+        self.approval = Some(Box::new(run));
+        Ok(())
+    }
     fn open(&mut self, v: V) -> R {
+        self.open_snapshot(v, false)
+    }
+    fn open_snapshot(&mut self, v: V, history: bool) -> R {
         self.require_editor()?;
         let next = import_snapshot(v)?;
-        if !self.dirty || confirm("未保存の作業を置き換えますか？") {
-            self.saved_version = None;
-            self.replace(next, 8, false);
-            self.render()
+        let apply = move |app: &mut App| {
+            app.saved_version = history.then(|| (txt(&next["case_id"]), n(&next["version"])));
+            app.replace(next, 8, false);
+            app.render();
+            Ok(())
+        };
+        if self.dirty {
+            self.ask("未保存の作業を置き換えますか？", "置き換えて開く", apply)
+        } else {
+            apply(self)
         }
-        Ok(())
     }
     fn catalog_locked(&self) -> bool {
         self.confirmed_catalog.is_some() && !self.revising_catalog
@@ -280,6 +324,21 @@ impl App {
             };
             need(allowed, "子機モードでは変更できません")?;
         }
+        if a == "close" && self.approval.take().is_some() {
+            close();
+            toast("キャンセルしました。変更はありません");
+            return Ok(());
+        }
+        if a == "approve" {
+            self.require_editor()?;
+            need(
+                dialog().open() && find("dialog .confirm-message").is_some(),
+                "確認画面を開き直してください",
+            )?;
+            let run = self.approval.take().ok_or("確認済みです")?;
+            close();
+            return run(self);
+        }
         if !self.viewer_only {
             if matches!(
                 a,
@@ -304,19 +363,26 @@ impl App {
                     return Ok(());
                 }
                 if a != commit {
-                    if a == "page" && confirm("見取り図の未反映の入力を破棄して移動しますか？")
-                    {
-                        self.venue_edit = None;
-                    } else {
-                        return Err("先に見取り図の編集欄で変更を反映してください".into());
+                    if a == "page" {
+                        let (key, target) = (key.to_owned(), target.clone());
+                        return self.ask(
+                            "見取り図の未反映の入力を破棄して移動しますか？",
+                            "破棄して移動",
+                            move |app| {
+                                app.venue_edit = None;
+                                app.action(&key, &target)
+                            },
+                        );
                     }
+                    return Err("先に見取り図の編集欄で変更を反映してください".into());
                 }
             }
             if self.page == 10
                 && self.modified
                 && matches!(a, "page" | "catalogImport" | "duplicate")
             {
-                self.apply_selection(false)?;
+                let (key, target) = (key.to_owned(), target.clone());
+                return self.apply_selection_then(false, move |app| app.action(&key, &target));
             }
         }
         if self.modified
@@ -334,8 +400,16 @@ impl App {
         {
             if matches!(a, "duplicate" | "returnTrip") {
                 self.apply(false)?
-            } else if !confirm("編集中の条件を破棄しますか？") {
-                return Ok(());
+            } else {
+                let (key, target) = (key.to_owned(), target.clone());
+                return self.ask(
+                    "編集中の条件を破棄しますか？",
+                    "破棄して続ける",
+                    move |app| {
+                        app.modified = false;
+                        app.action(&key, &target)
+                    },
+                );
             }
         }
         match a {
@@ -393,11 +467,7 @@ impl App {
             "save" => return self.save(),
             "open" => {
                 let saved = self.hist.get(i).ok_or("履歴なし")?["s"].clone();
-                self.open(saved.clone())?;
-                if self.s == saved && !self.dirty {
-                    self.saved_version = Some((txt(&saved["case_id"]), n(&saved["version"])));
-                }
-                return Ok(());
+                return self.open_snapshot(saved, true);
             }
             "removeVersion" => return self.remove(i),
             "sample" => return self.open(parse(SAMPLE)?),
@@ -497,6 +567,9 @@ impl App {
                 let next = valid(s)?;
                 let target_page = if a == "openDispatch" { 0 } else { self.page };
                 self.show_dispatch(next, target_page, self.dirty);
+                if a == "openDispatch" {
+                    let _ = el("output").set_attribute("hidden", "");
+                }
             }
             "addDispatch" => {
                 let mut s = self.s.clone();
@@ -506,14 +579,19 @@ impl App {
                 toast("新しい号車を追加しました");
             }
             "removeDispatch" => {
-                if confirm("表示中の号車を削除しますか？") {
-                    let mut s = self.s.clone();
-                    let cur = id(&s["active_dispatch"]);
-                    remove_dispatch(&mut s, cur)?;
-                    let next = valid(s)?;
-                    self.replace(next, 1, true);
-                    toast("号車を削除しました");
-                }
+                return self.ask(
+                    "表示中の号車を削除しますか？",
+                    "号車を削除",
+                    |app| {
+                        let mut s = app.s.clone();
+                        let cur = id(&s["active_dispatch"]);
+                        remove_dispatch(&mut s, cur)?;
+                        app.replace(valid(s)?, 1, true);
+                        app.render();
+                        toast("号車を削除しました");
+                        Ok(())
+                    },
+                );
             }
             "moveOverflow" => {
                 let mut s = self.s.clone();
@@ -619,13 +697,23 @@ impl App {
                 self.inventory = self.confirmed_catalog.clone().unwrap();
             }
             "catalogCancel" if self.revising_catalog && !self.catalog_busy => {
-                if self.inventory_dirty()
-                    && !confirm("未確定の変更を取り消して格納済みの版に戻りますか？")
-                {
-                    return Ok(());
-                }
-                self.revising_catalog = false;
-                self.inventory = self.confirmed_catalog.clone().unwrap();
+                let cancel = |app: &mut App| {
+                    app.revising_catalog = false;
+                    app.inventory = app.confirmed_catalog.clone().unwrap();
+                    app.inventory_edited = false;
+                    app.render();
+                    toast("格納済みの元表に戻りました");
+                    Ok(())
+                };
+                return if self.inventory_dirty() {
+                    self.ask(
+                        "未確定の変更を取り消して格納済みの版に戻りますか？",
+                        "変更を取り消す",
+                        cancel,
+                    )
+                } else {
+                    cancel(self)
+                };
             }
             "edit" | "copy" | "add" => return self.edit(a, i),
             "commit" => return self.commit(),
@@ -913,6 +1001,14 @@ pub fn start() -> Result<(), JsValue> {
     }));
     let s = valid(parse(SAMPLE)?)?;
     APP.with(|state| *state.borrow_mut() = Some(App::new(s)));
+    on(&dialog(), "cancel", |_| {
+        event(|a| {
+            if a.approval.take().is_some() {
+                toast("キャンセルしました。変更はありません");
+            }
+            Ok(())
+        })
+    });
     on(&doc(), "click", |ev| {
         let Some(target) = element(&ev) else { return };
         if let Ok(Some(b)) = target.closest("[data-do]") {
